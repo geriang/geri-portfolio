@@ -13,7 +13,7 @@ Make the owner's AI usage visible to the public: the activity section appears un
 Merge order: US-6 first; US-7 and US-8 follow in either order. One story, one branch, one PR.
 
 ## Precondition (start gate)
-`docs/ux/` exists and is approved — `tokens.json`, the heatmap/preview/totals mockups and the owner-approved OQ-6 copy (heading, intro, loading placeholder, zero-usage and empty-day wording). Per the owner's sprint-3 planning decision (2026-11-29), `/ux` runs before any implementation PR starts; US-6/7/8 implementation must not begin without it.
+`docs/ux/` exists and is approved — `tokens.json`, the heatmap/preview/totals mockups and the owner-approved OQ-6 copy (heading, intro, loading placeholder, zero-usage and empty-day wording). Per the owner's sprint-3 planning decision, `/ux` runs before any implementation PR starts; US-6/7/8 implementation must not begin without it.
 
 ## Exit condition
 All three stories are merged into main and the review confirms each of the following:
@@ -22,7 +22,8 @@ All three stories are merged into main and the review confirms each of the follo
 - `npm test` in `frontend/` is green, including: US-6's reserved-height/no-layout-shift and single-fetch tests with the deferred-response paint check (AC-1, AC-2, AC-5), one-cell-per-day rendering with empty days filled in order (AC-3) and DOM marker scan (AC-6); US-7's hover/tap/keyboard detail tests, zero-usage day test, no-shift overlay test and marker scans (AC-1 to AC-6); US-8's totals-vs-fixture sums, four-pattern streak table, `day_local`-only grouping test, zero-state test and formatter boundary tests (AC-1 to AC-5); all pre-existing frontend tests pass unchanged.
 - The section issues exactly one `/activity` request per page load with no polling or retry loop, keeping every visitor inside the US-5 60/min limit (US-6/AC-5), and client code treats `day_local` as authoritative with no timestamp re-parsing (US-7/AC-5, US-8/AC-3; BR-4, NFR-11).
 - A review of each merged diff finds no real personal data, hostnames, real model names from live logs, or prompt/response marker text in code, tests, fixtures or commits.
-- The owner has performed the Manual (user) checks: US-6/AC-7, US-7/AC-7 and US-8/AC-6 at `http://localhost:3000` (observations and agreement only, never values), plus the four gates carried over from sprint-2 because they were not yet performed at sprint-3 planning (2026-11-29): US-23/AC-6 (fresh real scratch import, 0 brace-containing `model` values, counts only), US-4/AC-9 (API totals match importer summary), US-5/AC-5 (tunnel `200` for `/activity`, `404`/`403` for non-activity paths) and the NFR-2 latency-target confirmation (the confirmation, not the number, is the gate).
+- The owner has performed the Manual (user) checks: US-6/AC-7, US-7/AC-7 and US-8/AC-6 at `http://localhost:3000` (observations and agreement only, never values), plus the four gates carried over from sprint-2 because they were not yet performed at sprint-3 planning: US-23/AC-6 (fresh real scratch import, 0 brace-containing `model` values, counts only), US-4/AC-9 (API totals match importer summary), US-5/AC-5 (tunnel `200` for `/activity`, `404`/`403` for non-activity paths) and the NFR-2 latency-target confirmation (the confirmation, not the number, is the gate).
+- US-6's home-page client JS size report passes within its planning stand-in (+30 KB gzipped over the pre-story baseline) and the owner has confirmed the NFR-1 target against the requirements wording (as with NFR-2: the confirmation, not the number, is the gate).
 
 ## Out of scope
 - Measure switch and model/task splits (US-9), filters (US-10), offline fallback and empty states (US-11), full keyboard access and table alternative (US-12) — all sprint-4 candidates.

@@ -29,7 +29,7 @@ US-6 (scheduled in this sprint — its PR must merge before US-8's is taken). US
 no: pure derivation and presentation addition inside the component tree US-6 establishes; aggregation is a testable module with no new interface, data model or endpoint.
 
 ## Branch name
-agent/us-8-totals-streaks
+agent/us-8-totals-and-streaks
 
 ## Notes
 - Source data is the same in-memory US-4 payload as US-6/US-7; no additional fetches (US-5 rate limit). Totals are sums over `rows`; a day counts as "used" for streaks when its aggregated `prompt_count` > 0.
