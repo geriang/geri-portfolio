@@ -37,7 +37,7 @@ Explicitly **not** here (per story Out of scope): hover/tap/focus per-day behavi
 | Backend `timeRange.ts` semantics | `addMonths` (calendar-month, clamp to month end) and inclusive-range rules are mirrored as a client-side pure module and unit-tested against the backend's own documented cases (`2028-02-29 → 2027-02-28`, `2026-03-31 → 2025-03-31`). |
 | `backend/tests/fixtures/activitySeed.ts` pattern | Frontend fixture mirrors its generated-only constants (`fixture-tool-a/b`, `example-provider/example-model-a`, `fixture-model-a`, `unknown`, `Coding/implementation`, `Debugging/fixing`, `Uncategorised`, `MK-…` marker bait). No real personal data, prompts or logs anywhere. |
 | `scripts/verifyLazy.js` | Post-build Node script pattern (reads `.next`/`out` artefacts, exits non-zero on breach) — the size report follows it. |
-| Test setup as found | jest + ts-jest + jsdom + RTL 16 (`src/setupTests.ts`), Playwright config `testDir: './tests/e2e'` with `test:e2e` = build static export + `serve -s out` + wait-on + `playwright test`. |
+| Test setup as found | jest + ts-jest + jsdom + RTL 16 (`src/setupTests.ts`), Playwright config `testDir: './tests/e2e'` with `test:e2e` = build static export + `serve -s out` + wait-on + `playwright test`. Caveat (owner-approved Option A, 2026-11-30): main's jest run is red — 9 suites fail to run under the bare ts-jest transform because `tsconfig.json` sets `"jsx": "preserve"` (fixed by the single transform override in Impact analysis); `src/components/__tests__/ChatOverlay.test.tsx` carries two pre-existing failures that cannot pass (spy on nonexistent `global.fetch`; stale committed snapshot) — file off-limits, stays red, listed as pre-existing red in the PR body; follow-up cleanup story recommended to the product owner. |
 
 ### Impact analysis (files and modules)
 
@@ -45,7 +45,7 @@ Explicitly **not** here (per story Out of scope): hover/tap/focus per-day behavi
 |---|---|
 | `frontend/src/app/page.tsx` | +2 meaningful lines: import and render `<ActivitySection />` after the hero section. Additive only. |
 | `frontend/src/components/activity/**` | New (10 modules + fixtures + tests, listed in Design). |
-| `frontend/jest.config.js` | Add a CSS module mock to `moduleNameMapper` (`^.+\.css$`) so client-component CSS imports don't break jest. |
+| `frontend/jest.config.js` | Add a CSS module mock to `moduleNameMapper` (`^.+\.css$`) so client-component CSS imports don't break jest; **and** apply the owner-approved (2026-11-30, Option A) ts-jest transform override `'^(.+)\\.(ts|tsx)$': ['ts-jest', { tsconfig: { jsx: 'react-jsx' } }]` — a single transform-option change (the committed `tsconfig.json` sets `"jsx": "preserve"`, so bare ts-jest emits raw JSX and every tsx suite fails to run on main); no other jest config changes. |
 | `frontend/package.json` | `test:e2e`: bake `NEXT_PUBLIC_API_URL=http://localhost:8080` into the build step; add `size-report` script. No new dependencies. |
 | `frontend/scripts/sizeReport.js`, `frontend/scripts/size-baseline.json` | New: NFR-1 measurement (see below). |
 | Untouched | `Layout.tsx`, `globals.css`, all legacy routes (`/portfolio`, `/resume`, `/skill`, framework), chat overlay, all backend files. |
@@ -297,6 +297,8 @@ Security/privacy: the section renders **no** payload-derived text (cells are `<s
 | Mocking | RTL/jest: hand-rolled `global.fetch = jest.fn()` (no `fetch-mock` package — jsdom has no fetch anyway; keeps NFR-1 weight at zero); fixture module is the only payload source. Playwright: `page.route('http://localhost:8080/activity')` with fixture JSON; chat e2e verified against the real API on 8080 | — |
 | Manual | AC-7 / UI-8: owner runs the story branch with a seeded scratch `activity.db`; observation report only, never values (see spec task) | AC-7 |
 
+Jest run note (owner-approved Option A, 2026-11-30): the green criterion for the suites above is "all suites pass except the two pre-existing `ChatOverlay.test.tsx` failures, which are red on main and stay untouched" (see Reuse table and spec Assumptions).
+
 How each acceptance criterion is verified is mapped one-to-one in the spec's task list; AC-7 stays Manual (user).
 
 ## NFR-1 size measurement (method + baseline)
@@ -337,3 +339,4 @@ None. (Same single component as planned; ADR-1/ADR-5 followed; no new dependency
 | Change | Reason |
 |---|---|
 | Initial version (draft) | US-6 design from approved story/sprint/UX/ADR set; baseline 98,636 B measured at 8b920b1 in-container |
+| 2026-11-30 spec amendment (this file: Impact analysis + Reuse + Test strategy notes) | Owner-approved remedy Option A for the pre-existing jest red on main: single ts-jest transform override (`jsx: 'react-jsx'`) permitted in `jest.config.js`; the two `ChatOverlay.test.tsx` failures documented as pre-existing red (file off-limits; cleanup story recommended to the product owner). No AC/UI/copy changes |
