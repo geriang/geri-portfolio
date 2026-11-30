@@ -1,6 +1,6 @@
 # US-6 screen: Activity section with heatmap below the hero
 
-Status: draft
+Status: approved
 
 ## Story and traceability
 - Story: `docs/product/stories/US-6-activity-heatmap-section.md` (Status: approved)
@@ -131,3 +131,4 @@ Not used in US-6 (later stories): tooltip, day panel, legend, meter row, table, 
 |---|---|
 | Initial version | Screen spec for US-6 from the approved baseline + owner answers (single card, grid-shaped skeleton, note deferred) |
 | Review round 1 | Reviewer FIX verdict: arrow-key-scroll claim corrected (key handler is US-12), container label moved to proposed copy pending owner sign-off (OQ-U6-4), label column snapped to `spacing.8` (32 px, was non-token 28 px), md+ no-inner-scroll wording fixed, OQ-U6-2 default now US-11 per backlog FR-18 coverage, baseline-state deviations surfaced as OQ-U6-5 |
+| Round 2 | Owner set Status: approved (2026-11-30); OQ-U6-1..5 stand as recorded — approval read as accepting the suggested defaults. |
