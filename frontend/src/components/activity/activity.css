@@ -1,0 +1,213 @@
+/*
+ * US-6 activity section stylesheet — geometry only. Every colour, font stack
+ * and focus colour enters through CSS custom properties set from the
+ * activityTokens facade (see ActivitySection.tsx); NO HEX LITERALS live here
+ * (design "token-gated stylesheet" pattern) and every px number is
+ * token-derived — tokenPurity.test.ts parses this file and fails on drift.
+ *
+ * Geometry table (docs/design/US-6-activity-heatmap-section.md):
+ *   fine   cell 12 gap 3 pitch 15 → 7 rows 102 + month band 16 + gap 4 = 122
+ *   coarse cell 20 gap 4 pitch 24 → 7 rows 164 + month band 16 + gap 4 = 184
+ * Pointer variants are CSS media queries (never JS matchMedia) so first
+ * paint already carries the right height — no post-mount reflow (NFR-8).
+ */
+
+/* Section: page gutter 16 + container max 1140; outer padding 32 / 48 md+. */
+.activity-section {
+  box-sizing: border-box;
+  padding: 32px 0;
+}
+@media (min-width: 768px) {
+  .activity-section {
+    padding: 48px 0;
+  }
+}
+.activity-inner {
+  box-sizing: border-box;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+/* R1 Card: surface fill, 1 px border (UX spec), radius lg 8, padding 16 / 24 md+. */
+.activity-card {
+  box-sizing: border-box;
+  background-color: var(--a-surface);
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+  padding: 16px;
+}
+@media (min-width: 768px) {
+  .activity-card {
+    padding: 24px;
+  }
+}
+
+/* R1a Heading: 28 px, 36 px from md; line-height tight 1.2; mb 8. */
+.activity-heading {
+  font-family: var(--a-font-heading);
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1.2;
+  color: var(--a-text);
+  margin: 0 0 8px 0;
+}
+@media (min-width: 768px) {
+  .activity-heading {
+    font-size: 36px;
+  }
+}
+
+/* R1b Intro: base 16 px, line-height 1.5, 65ch measure; mb 16 / 24 md+. */
+.activity-intro {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--a-text);
+  max-width: 65ch;
+  margin: 0 0 16px 0;
+}
+@media (min-width: 768px) {
+  .activity-intro {
+    margin-bottom: 24px;
+  }
+}
+
+/*
+ * R1c Grid block: fixed height in every state (skeleton and ready) —
+ * the reserved height AC-1/AC-2 assert. Custom properties drive the cell
+ * grid so fine/coarse never needs a JS branch.
+ */
+.activity-grid-block {
+  box-sizing: border-box;
+  width: 100%;
+  height: 122px;
+  --heat-cell: 12px;
+  --heat-gap: 3px;
+}
+@media (pointer: coarse) {
+  .activity-grid-block {
+    height: 184px;
+    --heat-cell: 20px;
+    --heat-gap: 4px;
+  }
+}
+
+.activity-grid-flex {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+/* Weekday label column: 32 px + 4 px gap, does not scroll, labels on rows 2/4/6. */
+.activity-weekday-col {
+  flex: 0 0 32px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: repeat(7, var(--heat-cell));
+  align-content: start;
+  margin: 20px 4px 0 0;
+}
+.activity-weekday-label {
+  font-family: var(--a-font-body);
+  font-size: 12px;
+  line-height: var(--heat-cell);
+  color: var(--a-muted);
+}
+
+/* Scroll container: inner horizontal scroll only (page never scrolls sideways). */
+.activity-grid-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.activity-grid-scroll:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+
+.activity-canvas {
+  width: max-content;
+}
+
+/* Month band: 16 px row + 4 px gap above the cell grid, same column template. */
+.activity-month-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--heat-cell);
+  column-gap: var(--heat-gap);
+  height: 16px;
+  margin-bottom: 4px;
+}
+.activity-month-label {
+  font-family: var(--a-font-body);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--a-muted);
+  white-space: nowrap;
+}
+
+/* Cell grid: columns = weeks, rows = days Sunday→Saturday (A-8). */
+.activity-cell-grid {
+  display: grid;
+  grid-template-rows: repeat(7, var(--heat-cell));
+  grid-auto-flow: column;
+  grid-auto-columns: var(--heat-cell);
+  gap: var(--heat-gap);
+}
+
+.activity-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+}
+
+/* Skeleton: month bars + raised cells at the exact cell size/pitch. */
+.activity-skel-bar {
+  display: block;
+  height: 16px;
+  opacity: 0.5;
+}
+.activity-skel-cell {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  animation: heat-pulse 200ms ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-skel-cell {
+    animation: none;
+  }
+}
+@keyframes heat-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/*
+ * Visually hidden (role="status" loading text): 0-size clip technique —
+ * content stays in the accessibility tree, nothing is painted, and no off-
+ * token px value sneaks in via a 1 px hack.
+ */
+.activity-sr-only {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
