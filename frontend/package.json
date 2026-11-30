@@ -9,6 +9,7 @@
     "test": "jest",
     "export": "echo \"Static export handled by next build\"",
     "verify-lazy": "npm run build && node scripts/verifyLazy.js",
+    "size-report": "NEXT_PUBLIC_API_URL=http://localhost:8080 next build && node scripts/sizeReport.js",
     "lighthouse": "echo skip",
 
     "test:e2e": "npm run build && npx serve -s out -l 3000 & SERVER_PID=$! && npx wait-on http://localhost:3000 && playwright test && kill $SERVER_PID",
