@@ -69,12 +69,16 @@ test('AC-1: 122 px reserved block holds the footer y-position across fill', asyn
   const heightBefore = (await block.boundingBox())?.height;
   const footerYBefore = (await page.locator('footer').boundingBox())?.y;
   expect(heightBefore).toBe(122);
+  // guard the y-compare against vacuous undefined-vs-undefined passes
+  // (Playwright's expect has no toBeTypeOf matcher — assert typeof directly)
+  expect(typeof footerYBefore).toBe('number');
 
   fulfill(fixtureBody());
   await expect(page.locator('[data-day]')).toHaveCount(366);
   const heightAfter = (await block.boundingBox())?.height;
   const footerYAfter = (await page.locator('footer').boundingBox())?.y;
   expect(heightAfter).toBe(122);
+  expect(typeof footerYAfter).toBe('number');
   expect(footerYAfter).toBe(footerYBefore); // ±0 — no layout shift (NFR-8)
 });
 
