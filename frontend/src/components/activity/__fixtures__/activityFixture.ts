@@ -1,0 +1,196 @@
+/**
+ * US-6 deterministic 12-month activity payload (jest + Playwright single
+ * payload source — design §Modules). Every value below is generated from a
+ * seeded LCG: no Math.random, no wall clock, no real names, hostnames,
+ * accounts or prompt/response text anywhere (NFR-5 posture mirrors
+ * backend/tests/fixtures/activitySeed.ts).
+ *
+ * Vocabulary is the approved US-4 fixture set only:
+ *   tools  — fixture-tool-a | fixture-tool-b
+ *   models — example-provider/example-model-a | fixture-model-a | unknown
+ *   tasks  — Coding/implementation | Debugging/fixing | Uncategorised
+ * Marker bait uses the approved `MK-activity-*` shapes.
+ */
+import type { ActivityGroupRow, ActivityPayload } from '../activityTypes';
+
+/** Default-range `to` (= metadata.asOfDate) the fixture is anchored at. */
+export const FIXTURE_TO_DAY = '2026-11-27';
+/** addMonths(FIXTURE_TO_DAY, -12): the US-4 default-range `from`. */
+export const FIXTURE_FROM_DAY = '2025-11-27';
+/** metadata.timeZone per the US-4 contract (BR-4 authority). */
+export const FIXTURE_TIME_ZONE = 'Asia/Singapore';
+/** import_run finished_at instant mirroring the US-4 seed (late UTC day). */
+export const FIXTURE_LAST_UPDATED = '2026-11-27T15:30:00.000Z';
+
+export const FIXTURE_TOOLS = ['fixture-tool-a', 'fixture-tool-b'] as const;
+export const FIXTURE_MODELS = [
+  'example-provider/example-model-a',
+  'fixture-model-a',
+  'unknown',
+] as const;
+export const FIXTURE_TASK_TYPES = [
+  'Coding/implementation',
+  'Debugging/fixing',
+  'Uncategorised',
+] as const;
+
+/** Inclusive served-range length: 2025-11-27 → 2026-11-27. */
+export const FIXTURE_RANGE_DAYS = 366;
+/** Recent days that carry rows; the remaining 106 older days stay empty. */
+export const FIXTURE_ACTIVE_DAYS = 260;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TO_DAY_UTC_MS = Date.parse(`${FIXTURE_TO_DAY}T00:00:00Z`);
+
+/** Day index 0 = FIXTURE_TO_DAY, one calendar day back per step (UTC maths). */
+function dayForIndex(i: number): string {
+  return new Date(TO_DAY_UTC_MS - i * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Seeded LCG (numerical recipes constants): deterministic, re-seeded per build. */
+function createRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (1103515245 * state + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+}
+
+/**
+ * Day totals form an arithmetic ladder (100 + 7k for ladder step k, oldest
+ * active day first) with deliberate duplicate totals: ladder steps 40/41 and
+ * 200/201 share a value, so the AC-4 "same bucket ⇒ same colour" tests have
+ * real ties to compare.
+ */
+function ladderTotal(k: number): number {
+  if (k === 41) {
+    return 100 + 7 * 40;
+  }
+  if (k === 201) {
+    return 100 + 7 * 200;
+  }
+  return 100 + 7 * k;
+}
+
+function sortedDistinct(values: readonly string[]): string[] {
+  return [...new Set(values)].sort();
+}
+
+function buildFixture(): { payload: ActivityPayload; dayTotals: Map<string, number> } {
+  const rand = createRandom(0x2cf65079);
+  const rows: ActivityGroupRow[] = [];
+  const dayTotals = new Map<string, number>();
+
+  // k counts the ladder from the OLDEST active day (k = 0) to the newest.
+  for (let k = 0; k < FIXTURE_ACTIVE_DAYS; k += 1) {
+    const age = FIXTURE_ACTIVE_DAYS - 1 - k;
+    const dayLocal = dayForIndex(age);
+    const total = ladderTotal(k);
+    const rowCount = (age % 2) + 1; // 1–2 grouped rows per active day
+    let assigned = 0;
+    for (let j = 0; j < rowCount; j += 1) {
+      const part = j === rowCount - 1 ? total - assigned : Math.floor(total / rowCount);
+      assigned += part;
+      const inputTokens = Math.floor(part * 0.6);
+      rows.push({
+        day_local: dayLocal,
+        tool: FIXTURE_TOOLS[j % 2],
+        model: FIXTURE_MODELS[(k + j) % 3],
+        task_type: FIXTURE_TASK_TYPES[(2 * k + j) % 3],
+        input_tokens: inputTokens,
+        output_tokens: part - inputTokens,
+        prompt_count: 1 + Math.floor(rand() * 4),
+      });
+    }
+    dayTotals.set(dayLocal, total);
+  }
+
+  const payload: ActivityPayload = {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: FIXTURE_TO_DAY,
+      lastUpdated: FIXTURE_LAST_UPDATED,
+      from: FIXTURE_FROM_DAY,
+      to: FIXTURE_TO_DAY,
+      taskTypes: sortedDistinct(rows.map(r => r.task_type)),
+      models: sortedDistinct(rows.map(r => r.model)),
+      tools: sortedDistinct(rows.map(r => r.tool)),
+    },
+    rows,
+  };
+  return { payload, dayTotals };
+}
+
+const BUILT = buildFixture();
+
+/** The frozen-shape 12-month payload (metadata + grouped rows). */
+export function fixturePayload(): ActivityPayload {
+  return JSON.parse(JSON.stringify(BUILT.payload)) as ActivityPayload;
+}
+
+/** day_local → summed (input+output) tokens, for the active days only. */
+export function fixtureDayTotals(): Map<string, number> {
+  return new Map(BUILT.dayTotals);
+}
+
+/**
+ * Known days for each non-zero heat bucket, used by the AC-4 unit test to
+ * map a fixture total through the quartile contract and onto the exact
+ * `color.heat.level*` token value.
+ */
+export const FIXTURE_BUCKET_DAYS: {
+  level1: string;
+  level2: string;
+  level3: string;
+  level4: string;
+} = computeBucketDays(BUILT.dayTotals);
+
+function computeBucketDays(dayTotals: Map<string, number>): typeof FIXTURE_BUCKET_DAYS {
+  const sorted = [...dayTotals.values()].sort((a, b) => a - b);
+  const at = (fraction: number) => sorted[Math.floor((sorted.length - 1) * fraction)];
+  const dayWithTotal = (total: number): string => {
+    for (const [day, value] of dayTotals) {
+      if (value === total) {
+        return day;
+      }
+    }
+    throw new Error(`fixture ladder lost total ${total}`);
+  };
+  return {
+    level1: dayWithTotal(sorted[0]),
+    level2: dayWithTotal(at(0.5)),
+    level3: dayWithTotal(at(0.75)),
+    level4: dayWithTotal(sorted[sorted.length - 1]),
+  };
+}
+
+/** Approved bait marker shape (mirrors SEED_MARKER from the US-4 seed). */
+export const FIXTURE_MARKER = 'MK-activity-content-7c41d9e3';
+
+/**
+ * Payload carrying `MK-…` bait in every free-text field, an unknown top-level
+ * key, an unknown metadata key, an unknown row key and one malformed
+ * `day_local`. The allow-list parser must reject it outright (unknown keys),
+ * so nothing it contains may ever reach the DOM (AC-6).
+ */
+export function markerFixture(): ActivityPayload {
+  const base = buildFixture().payload;
+  const rows = base.rows.map((row, i) => ({
+    ...row,
+    tool: `${row.tool}-${FIXTURE_MARKER}-${i}`,
+    model: `${row.model}-${FIXTURE_MARKER}-${i}`,
+    task_type: `${row.task_type}-${FIXTURE_MARKER}-${i}`,
+    unexpected_row_key: `${FIXTURE_MARKER}-row-${i}`,
+    ...(i === 0 ? { day_local: `${FIXTURE_MARKER}-not-a-date` } : {}),
+  }));
+  return {
+    ...base,
+    rows,
+    metadata: {
+      ...base.metadata,
+      timeZone: `${base.metadata.timeZone} ${FIXTURE_MARKER}-tz`,
+      unexpected_metadata_key: `${FIXTURE_MARKER}-meta`,
+    },
+    unexpected_top_level_key: `${FIXTURE_MARKER}-top`,
+  } as unknown as ActivityPayload;
+}

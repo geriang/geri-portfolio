@@ -1,4 +1,5 @@
 import Layout from '@/components/Layout';
+import ActivitySection from '@/components/activity/ActivitySection';
 import { SocialLinks } from '@/components/SocialLinks';
 import { Typed } from '@/components/Typed';
 import { SITE } from '@/data/content';
@@ -16,6 +17,7 @@ export default function Home() {
           <SocialLinks variant="hero" />
         </div>
       </section>
+      <ActivitySection />
     </Layout>
   );
 }
