@@ -118,4 +118,12 @@ Ordered; each ends with its verification and the AC(s) it serves. Follow the des
 
 ## Progress log
 
-(empty)
+- Task 1 (branch setup): branch `agent/us-6-activity-heatmap-section` created from `fc957a4` (spec/design doc base, per orchestrator note — not from main, so the docs ride along); `npm ci` in frontend OK; `node_modules/.bin/next` present. `node_modules/next/dist/docs/` confirmed absent (design OQ-D4 applies).
+- Task 2 (fixtures): `__fixtures__/activityFixture.ts` written (seeded LCG, no Math.random); verified with node round-trip: two `fixturePayload()` serializations byte-identical; 390 rows over 260 active days, 106 no-row days in the fixed 366-day range 2025-11-27 → 2026-11-27; bucket days 2026-03-13/07-20/09-23/11-27 (totals 100/1003/1458/1913); deliberate duplicate-total pairs present; vocabulary grep clean (approved US-4 set only).
+- Task 3 (dayGrid): `dayGrid.ts` + `__tests__/dayGrid.test.ts` — `npx jest dayGrid` green.
+- Task 4 (intensity): `intensity.ts` + `__tests__/intensity.test.ts` (with token facade) — `npx jest intensity` green.
+- Task 5 (activityTypes): `activityTypes.ts` + `__tests__/activityTypes.test.ts` — `npx jest activityTypes` green. (3 suites, 65 tests total.)
+- Task 6 (tokens + copy): `activityTokens.ts` + `activityCopy.ts`; `npx tsc --noEmit` adds no new errors; `node -e` assert: `heatColor(2)` === tokens.json `color.heat.level2`, `tokenPx('heatCellFine')` === 12, `tokenValue('motion.base')` === '200ms'. `npm run lint` exit 0.
+- Task 7 (fetch hook): `useActivity.ts`; `grep -n "setTimeout\|setInterval\|retry" src/components/activity/useActivity.ts` → no matches (exit 1). tsc/lint unchanged.
+- Task 8 (components + css): `ActivitySkeleton.tsx`, `ActivityGrid.tsx`, `ActivitySection.tsx`, `activity.css`; `npx tsc --noEmit` adds no new errors; hex scan over activity `*.ts/*.tsx` (excluding facade/fixtures/tests) → 0 hits. `npm run lint` exit 0. Visual sanity deferred to tasks 12–13 per spec.
+- Baseline note (owner-approved Option A, 2026-11-30): `npx tsc --noEmit` exit 2 with exactly ONE pre-existing error in `src/components/__tests__/ChatOverlay.test.tsx(23,69)` (TS2345) exists on **main** (verified by stashing all story files and re-running); the off-limits file's compile-time manifestation of the already-ruled pre-existing red. This story adds **zero** new tsc errors; "tsc clean" is measured as "identical to main's baseline".
