@@ -45,18 +45,23 @@ export function useActivity(): ActivityState {
       setState({ status: 'ready', payload });
     };
 
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/activity`)
-      .then(response => (response.ok ? response.json() : null))
-      .then((json: unknown) => {
-        if (cancelled || json === null) {
-          return;
-        }
+    // async wrapper: a missing/unreachable fetch surfaces as a swallowed
+    // rejection, never a synchronous throw out of the effect (NFR-4).
+    const request = async (): Promise<void> => {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/activity`);
+      if (!response.ok) {
+        return;
+      }
+      const json: unknown = await response.json();
+      if (!cancelled) {
         accept(json);
-      })
-      .catch(() => {
-        // Silent by design: rejected fetch, non-JSON body, parse fallout.
-        // US-11 replaces this interim state with real failure handling.
-      });
+      }
+    };
+
+    request().catch(() => {
+      // Silent by design: rejected fetch, non-JSON body, parse fallout.
+      // US-11 replaces this interim state with real failure handling.
+    });
 
     return () => {
       cancelled = true;

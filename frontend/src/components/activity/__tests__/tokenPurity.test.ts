@@ -1,0 +1,151 @@
+/**
+ * US-6 task 9: token purity + parity (AC-4 lint check; design "token-gated
+ * stylesheet" pattern).
+ *
+ * (a) no `#hex` literal anywhere under src/components/activity/** in .ts/.tsx
+ *     — except the single read-point activityTokens.ts, the fixture module
+ *     and these tests (marker bait needs marker-shaped strings);
+ * (b) every px number in activity.css must be a value that exists in
+ *     docs/ux/tokens.json or a documented arithmetic derivation from it —
+ *     any drift between the hand-written stylesheet and the tokens fails
+ *     the build;
+ * (c) activity.css itself carries no hex: colours arrive via CSS custom
+ *     properties set from the facade.
+ */
+import * as fs from 'fs';
+import * as path from 'path';
+import tokens from '../../../../../docs/ux/tokens.json';
+import { heatColor, surfaceColor, tokenPx, tokenValue } from '../activityTokens';
+
+const ACTIVITY_DIR = path.join(__dirname, '..');
+const CSS_FILE = path.join(ACTIVITY_DIR, 'activity.css');
+
+/** Single read-point + generated data + tests are the only allowed hex homes. */
+const HEX_SCAN_EXEMPT = ['activityTokens.ts'];
+
+function listSourceFiles(dir: string): string[] {
+  const found: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === '__tests__' || entry.name === '__fixtures__') {
+        continue;
+      }
+      found.push(...listSourceFiles(full));
+    } else if (/\.tsx?$/.test(entry.name) && !HEX_SCAN_EXEMPT.includes(entry.name)) {
+      found.push(full);
+    }
+  }
+  return found;
+}
+
+describe('hex purity (AC-4 lint scan)', () => {
+  test('no #hex literals in any component or pure module', () => {
+    const offenders = listSourceFiles(ACTIVITY_DIR)
+      .filter(file => /#[0-9a-fA-F]{3,8}/.test(fs.readFileSync(file, 'utf8')))
+      .map(file => path.relative(ACTIVITY_DIR, file));
+    expect(offenders).toEqual([]);
+  });
+
+  test('the stylesheet carries no hex either (colours are CSS custom properties)', () => {
+    expect(fs.readFileSync(CSS_FILE, 'utf8')).not.toMatch(/#[0-9a-fA-F]{3,8}/);
+  });
+});
+
+/** Every px value that appears verbatim in tokens.json. */
+function tokenPxValues(node: unknown, acc: number[] = []): number[] {
+  if (typeof node === 'string') {
+    const match = /^(\d+(?:\.\d+)?)px$/.exec(node);
+    if (match) {
+      acc.push(Number(match[1]));
+    }
+  } else if (Array.isArray(node)) {
+    for (const item of node) {
+      tokenPxValues(item, acc);
+    }
+  } else if (typeof node === 'object' && node !== null) {
+    for (const value of Object.values(node)) {
+      tokenPxValues(value, acc);
+    }
+  }
+  return acc;
+}
+
+describe('activity.css px ↔ tokens.json parity', () => {
+  const cellFine = tokenPx('heatCellFine');
+  const gapFine = tokenPx('heatGapFine');
+  const cellCoarse = tokenPx('heatCellCoarse');
+  const gapCoarse = tokenPx('heatGapCoarse');
+  const bandHeight = Number(String(tokenValue('font.size.base')).replace('px', ''));
+  const bandGap = tokenPx('heatGapCoarse'); // spacing.1 equals 4 as well
+
+  // Design Grid-geometry table — each derived number is proven here, so a
+  // token change forces the stylesheet (and this test) to move with it.
+  const gridHeightFine = 7 * cellFine + 6 * gapFine;
+  const gridHeightCoarse = 7 * cellCoarse + 6 * gapCoarse;
+  const derived: Record<number, string> = {};
+  const allow = (value: number, why: string): void => {
+    derived[value] = why;
+  };
+
+  test('design-table derivations hold against the tokens', () => {
+    expect(gridHeightFine).toBe(102);
+    expect(gridHeightCoarse).toBe(164);
+    expect(bandHeight + bandGap + gridHeightFine).toBe(122);
+    expect(bandHeight + bandGap + gridHeightCoarse).toBe(184);
+    expect(cellFine + gapFine).toBe(15); // fine pitch
+    expect(cellCoarse + gapCoarse).toBe(24); // coarse pitch
+  });
+
+  const allowedSet = (): Map<number, string> => {
+    const map = new Map<number, string>();
+    for (const value of tokenPxValues(tokens)) {
+      map.set(value, 'tokens.json');
+    }
+    allow(cellFine + gapFine, 'fine pitch = heatCellFine + heatGapFine');
+    allow(gridHeightFine, 'fine 7-row grid = 7*cell + 6*gap (design geometry table)');
+    allow(gridHeightCoarse, 'coarse 7-row grid = 7*cell + 6*gap (design geometry table)');
+    allow(bandHeight + bandGap + gridHeightFine, 'fine grid block = band + gap + grid');
+    allow(bandHeight + bandGap + gridHeightCoarse, 'coarse grid block = band + gap + grid');
+    allow(1, 'card 1 px border (UX screen spec R1: "1 px color.border")');
+    for (const [value, why] of Object.entries(derived)) {
+      map.set(Number(value), why);
+    }
+    return map;
+  };
+
+  test('every px in activity.css is a token value or a documented derivation', () => {
+    const allowed = allowedSet();
+    const css = fs.readFileSync(CSS_FILE, 'utf8');
+    const used = [...css.matchAll(/(\d+(?:\.\d+)?)px/g)].map(match => Number(match[1]));
+    expect(used.length).toBeGreaterThan(25); // the stylesheet really is written
+    const drifted = used.filter(value => !allowed.has(value));
+    expect(drifted.map(value => `${value}px (${allowed.get(value) ?? 'UNKNOWN'})`)).toEqual([]);
+  });
+
+  test('the frozen block heights are actually present in the stylesheet', () => {
+    const css = fs.readFileSync(CSS_FILE, 'utf8');
+    expect(css).toMatch(/height:\s*122px/);
+    expect(css).toMatch(/height:\s*184px/);
+    expect(css).toMatch(/pointer:\s*coarse/);
+    expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);
+    expect(css).toMatch(/animation:\s*heat-pulse\s+200ms\s+ease-out\s+infinite/);
+  });
+
+  test('the facade returns tokens.json values byte-for-byte', () => {
+    expect(heatColor(0)).toBe(tokens.color.heat.level0);
+    expect(heatColor(1)).toBe(tokens.color.heat.level1);
+    expect(heatColor(2)).toBe(tokens.color.heat.level2);
+    expect(heatColor(3)).toBe(tokens.color.heat.level3);
+    expect(heatColor(4)).toBe(tokens.color.heat.level4);
+    expect(surfaceColor('surfaceRaised')).toBe(tokens.color.surfaceRaised);
+    expect(surfaceColor('surface')).toBe(tokens.color.surface);
+    expect(surfaceColor('border')).toBe(tokens.color.border);
+    expect(surfaceColor('focusRing')).toBe(tokens.color.focusRing);
+    expect(tokenPx('heatCellFine')).toBe(12);
+    expect(tokenPx('heatGapFine')).toBe(3);
+    expect(tokenPx('heatCellCoarse')).toBe(20);
+    expect(tokenPx('heatGapCoarse')).toBe(4);
+    expect(tokenValue('motion.base')).toBe(tokens.motion.base);
+  });
+});
