@@ -54,13 +54,13 @@ jobs:
       # Start backend for e2e tests
       - name: Start backend container for Playwright
         run: |
-          docker run -d --name backend-test -p 8081:8080 gach-backend
-          echo "NEXT_PUBLIC_API_URL=http://localhost:8081" >> $GITHUB_ENV
+          docker run -d --name backend-test -p 8080:8080 gach-backend
+          echo "NEXT_PUBLIC_API_URL=http://localhost:8080" >> $GITHUB_ENV
       # Run Playwright tests
       - name: Health check backend
         run: |
           sleep 5
-          curl -f http://localhost:8081/health
+          curl -f http://localhost:8080/health
       - name: Echo health check passed
         run: echo "Health check passed" > health-check.log
       - name: Upload health check log
