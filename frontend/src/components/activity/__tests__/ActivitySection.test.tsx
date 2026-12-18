@@ -1,0 +1,348 @@
+/**
+ * US-6 task 9(c): ActivitySection RTL suite (AC-1..AC-6 component halves).
+ * Mocking policy per spec: `global.fetch = jest.fn()` (jsdom ships none),
+ * and the single fixtures module is the only payload source.
+ *
+ * jsdom has no layout: px assertions live in the Playwright suite; here we
+ * assert DOM order, classes/attributes and inline styles. jsdom serialises
+ * inline colours to `rgb(…)`, so comparisons go through a hex→rgb helper.
+ */
+import { render, screen, waitFor, act } from '@testing-library/react';
+import HomePage from '@/app/page';
+import ActivitySection from '../ActivitySection';
+import { enumerateDays, addMonths, todayInTimeZone, weekdayOfYmd } from '../dayGrid';
+import { heatColor } from '../activityTokens';
+import { ACTIVITY_HEADING, ACTIVITY_INTRO, LOADING_TEXT } from '../activityCopy';
+import {
+  FIXTURE_BUCKET_DAYS,
+  FIXTURE_FROM_DAY,
+  FIXTURE_TO_DAY,
+  fixtureDayTotals,
+  fixturePayload,
+  markerFixture,
+} from '../__fixtures__/activityFixture';
+import type { ActivityPayload } from '../activityTypes';
+
+process.env.NEXT_PUBLIC_API_URL = 'http://api.test';
+const ACTIVITY_URL = 'http://api.test/activity';
+
+type FetchMock = jest.Mock;
+
+let fetchMock: FetchMock;
+
+beforeEach(() => {
+  fetchMock = jest.fn();
+  (global as unknown as { fetch: unknown }).fetch = fetchMock;
+});
+
+afterEach(() => {
+  delete (global as unknown as { fetch?: unknown }).fetch;
+});
+
+/** Mock a successful 200 with a JSON body (payload re-cloned per call). */
+function servePayload(payload: ActivityPayload): void {
+  fetchMock.mockImplementation(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => JSON.parse(JSON.stringify(payload)) as ActivityPayload,
+  }));
+}
+
+/** jsdom serialises inline colours as rgb(); compare through one helper. */
+function cssColor(hex: string): string {
+  const value = parseInt(hex.slice(1), 16);
+  return `rgb(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255})`;
+}
+
+const cellEls = (container: HTMLElement): HTMLElement[] =>
+  Array.from(container.querySelectorAll<HTMLElement>('[data-day]'));
+
+const cellDays = (container: HTMLElement): string[] => cellEls(container).map(el => el.getAttribute('data-day') as string);
+
+async function renderReady(): Promise<HTMLElement> {
+  const view = render(<ActivitySection />);
+  await waitFor(() => expect(cellEls(view.container)).toHaveLength(366));
+  return view.container;
+}
+
+describe('AC-1: placement and reserved height container', () => {
+  test('section sits directly after the hero, before the footer, with the fixed block present before data', async () => {
+    let release: ((value: unknown) => void) | undefined;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        }),
+    );
+    const { container } = render(<HomePage />);
+
+    const hero = container.querySelector('main > section:first-of-type');
+    const activity = container.querySelector('main section[aria-labelledby="activity-heading"]');
+    const footer = container.querySelector('footer');
+    expect(hero).not.toBeNull();
+    expect(activity).not.toBeNull();
+    expect(footer).not.toBeNull();
+
+    // hero → activity → footer document order (section is the hero's next sibling)
+    expect(hero!.compareDocumentPosition(activity as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(activity!.compareDocumentPosition(footer as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(activity?.previousElementSibling).toBe(hero);
+
+    // aria wiring
+    const labelledBy = activity?.getAttribute('aria-labelledby');
+    expect(labelledBy).toBe('activity-heading');
+    expect(activity?.querySelector('h2')?.id).toBe('activity-heading');
+    expect(screen.getByRole('heading', { level: 2, name: ACTIVITY_HEADING })).toBeInTheDocument();
+
+    // reserved geometry present while the fetch is still pending
+    expect(container.querySelector('.activity-grid-block')).not.toBeNull();
+    expect(container.querySelector('.activity-grid-flex')).not.toBeNull();
+    expect(container.querySelector('.activity-skel-cell')).not.toBeNull();
+    expect(cellEls(container)).toHaveLength(0);
+
+    await act(async () => {
+      release?.({ ok: false, status: 503, json: async () => ({}) });
+    });
+  });
+});
+
+describe('AC-2: placeholder paints while the fetch is pending', () => {
+  test('heading, intro and the status skeleton are in the document before the response resolves', async () => {
+    let release: ((value: unknown) => void) | undefined;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        }),
+    );
+    const { container } = render(<ActivitySection />);
+
+    // Response has NOT resolved yet:
+    expect(screen.getByRole('heading', { level: 2, name: ACTIVITY_HEADING })).toBeInTheDocument();
+    expect(screen.getByText(ACTIVITY_INTRO)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(LOADING_TEXT);
+    expect(container.querySelector('.activity-grid-block')).not.toBeNull();
+    expect(cellEls(container)).toHaveLength(0);
+
+    await act(async () => {
+      release?.({
+        ok: true,
+        status: 200,
+        json: async () => JSON.parse(JSON.stringify(fixturePayload())) as ActivityPayload,
+      });
+    });
+    await waitFor(() => expect(cellEls(container)).toHaveLength(366));
+  });
+});
+
+describe('AC-3: one cell per served day from the fixture', () => {
+  beforeEach(() => servePayload(fixturePayload()));
+
+  test('366 cells, data-day sequence == enumerated range, empties level 0', async () => {
+    const container = await renderReady();
+    const days = cellDays(container);
+    const expected = enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
+    expect(days).toHaveLength(366);
+    expect(days).toEqual(expected);
+
+    // rendered set == payload day_local set ∪ fills == the full range
+    const payloadDays = new Set(fixturePayload().rows.map(r => r.day_local));
+    const rendered = new Set(days);
+    for (const day of payloadDays) {
+      expect(rendered.has(day)).toBe(true);
+    }
+    expect(rendered.size).toBe(366);
+
+    const totals = fixtureDayTotals();
+    for (const el of cellEls(container)) {
+      const day = el.getAttribute('data-day') as string;
+      const level = el.getAttribute('data-level');
+      if (totals.has(day)) {
+        expect(level).not.toBe('0');
+        expect(Number(level)).toBeGreaterThanOrEqual(1);
+      } else {
+        expect(level).toBe('0');
+        expect(el.style.backgroundColor).toBe(cssColor(heatColor(0)));
+      }
+    }
+  });
+
+  test('first cell carries the weekday gridRowStart of the range start (no phantom cells)', async () => {
+    const container = await renderReady();
+    const first = cellEls(container)[0];
+    expect(first.style.gridRowStart).toBe(String(weekdayOfYmd(FIXTURE_FROM_DAY) + 1));
+  });
+
+  test('a row with a malformed (marker) day_local is dropped; all 366 real days still render', async () => {
+    const payload = fixturePayload();
+    payload.rows.push({
+      day_local: 'MK-activity-not-a-date',
+      tool: 'fixture-tool-a',
+      model: 'fixture-model-a',
+      task_type: 'Uncategorised',
+      input_tokens: 10,
+      output_tokens: 10,
+      prompt_count: 1,
+    });
+    fetchMock.mockClear();
+    servePayload(payload);
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(cellEls(container)).toHaveLength(366));
+    expect(container.innerHTML).not.toMatch(/MK-/);
+  });
+});
+
+describe('AC-4: shades come from the token intensity scale', () => {
+  beforeEach(() => servePayload(fixturePayload()));
+
+  test('fixture bucket days receive their exact heat values', async () => {
+    const container = await renderReady();
+    const byDay = new Map(cellEls(container).map(el => [el.getAttribute('data-day'), el]));
+    const expectations = [
+      ['level1', 1],
+      ['level2', 2],
+      ['level3', 3],
+      ['level4', 4],
+    ] as const;
+    for (const [key, level] of expectations) {
+      const el = byDay.get(FIXTURE_BUCKET_DAYS[key]) as HTMLElement;
+      expect(el).toBeDefined();
+      expect(el.getAttribute('data-level')).toBe(String(level));
+      expect(el.style.backgroundColor).toBe(cssColor(heatColor(level)));
+    }
+  });
+
+  test('same-bucket days share the exact same backgroundColor value', async () => {
+    const container = await renderReady();
+    const totals = fixtureDayTotals();
+    const byTotal = new Map<number, string[]>();
+    for (const [day, total] of totals) {
+      byTotal.set(total, [...(byTotal.get(total) ?? []), day]);
+    }
+    const tiedGroups = [...byTotal.values()].filter(days => days.length > 1);
+    expect(tiedGroups.length).toBeGreaterThan(0);
+    const byDay = new Map(cellEls(container).map(el => [el.getAttribute('data-day'), el]));
+    for (const days of tiedGroups) {
+      const colors = new Set(days.map(day => (byDay.get(day) as HTMLElement).style.backgroundColor));
+      expect(colors.size).toBe(1);
+    }
+  });
+
+  test('every painted cell uses one of the five heat values', async () => {
+    const container = await renderReady();
+    const allowed = new Set([0, 1, 2, 3, 4].map(level => cssColor(heatColor(level as 0 | 1 | 2 | 3 | 4))));
+    for (const el of cellEls(container)) {
+      expect(allowed.has(el.style.backgroundColor)).toBe(true);
+    }
+  });
+});
+
+describe('AC-5: exactly one parameterless request per page load', () => {
+  test('single GET to {NEXT_PUBLIC_API_URL}/activity; still one call after fake timers advance 10 min', async () => {
+    servePayload(fixturePayload());
+    const container = await renderReady();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]).toEqual([ACTIVITY_URL]);
+    const url = new URL(fetchMock.mock.calls[0][0] as string);
+    expect(url.search).toBe(''); // no client-sent from/to ever
+
+    jest.useFakeTimers();
+    try {
+      act(() => {
+        jest.advanceTimersByTime(10 * 60 * 1000);
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(cellEls(container)).toHaveLength(366);
+  });
+
+  test('failed fetch (429) keeps the placeholder silently, still one request', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchMock.mockImplementation(async () => ({ ok: false, status: 429, json: async () => ({}) }));
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-day]')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent(LOADING_TEXT);
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  test('non-JSON body keeps the placeholder silently', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('bad json');
+      },
+    }));
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-day]')).toBeNull();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  test('null metadata range renders the all-empty grid over the client default range', async () => {
+    const payload = fixturePayload();
+    payload.metadata.from = null;
+    payload.metadata.to = null;
+    payload.metadata.taskTypes = [];
+    payload.metadata.models = [];
+    payload.metadata.tools = [];
+    payload.rows = [];
+    servePayload(payload);
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(cellEls(container).length).toBeGreaterThan(300));
+    const today = todayInTimeZone(new Date());
+    expect(cellDays(container)).toEqual(enumerateDays(addMonths(today, -12), today));
+    for (const el of cellEls(container)) {
+      expect(el.getAttribute('data-level')).toBe('0');
+      expect(el.style.backgroundColor).toBe(cssColor(heatColor(0)));
+    }
+  });
+});
+
+describe('AC-6: marker payload never leaks', () => {
+  test('markerFixture (unknown keys + bait) is rejected; DOM shows only approved copy', async () => {
+    servePayload(markerFixture());
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // allow-list rejects → placeholder stays; nothing from the payload renders
+    expect(container.querySelector('[data-day]')).toBeNull();
+    expect(container.innerHTML).not.toMatch(/MK-/);
+    const section = container.querySelector('section') as HTMLElement;
+    expect(section.textContent).toBe(`${ACTIVITY_HEADING}${ACTIVITY_INTRO}${LOADING_TEXT}`);
+  });
+
+  test('parsed free-text marker bait never reaches the rendered DOM', async () => {
+    const payload = fixturePayload();
+    payload.rows[0].tool = 'fixture-tool-a-MK-activity-bait-9f';
+    payload.rows[0].model = 'example-provider/example-model-a-MK-activity-bait-9f';
+    payload.rows[0].task_type = 'Uncategorised-MK-activity-bait-9f';
+    payload.metadata.tools = ['fixture-tool-a-MK-activity-bait-9f'];
+    fetchMock.mockClear();
+    servePayload(payload);
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(cellEls(container)).toHaveLength(366));
+    expect(container.innerHTML).not.toMatch(/MK-/);
+    // per-cell content stays text-free: cells are bare spans with data hooks
+    for (const el of cellEls(container)) {
+      expect(el.textContent).toBe('');
+      expect(el.childNodes).toHaveLength(0);
+    }
+  });
+});

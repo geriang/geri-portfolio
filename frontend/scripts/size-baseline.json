@@ -1,0 +1,9 @@
+{
+  "root": "/",
+  "bytesGzip": 98636,
+  "commit": "8b920b1",
+  "measuredAt": "2026-11-30",
+  "buildEnv": {
+    "NEXT_PUBLIC_API_URL": "http://localhost:8080"
+  }
+}
