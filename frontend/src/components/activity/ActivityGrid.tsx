@@ -57,25 +57,30 @@ export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX
 
   const startWeekday = cells.length === 0 ? 0 : weekdayOfYmd(cells[0].day);
 
-  // Month band: label at each month's first week column (+1 for CSS grid).
-  // Width-aware skip gate (task 17): a label is dropped when it would
-  // start fewer than MONTH_LABEL_MIN_COLUMN_GAP week columns after the
-  // last rendered one — a three-character xs caption is wider than one
-  // fine pitch, so adjacent columns used to paint over each other. The
-  // gate runs for every candidate, including the first two of a
-  // mid-month-start range (the "NOV"/"DEC" case).
+  // Month band: one label per month start, at its start week column
+  // (+1 for CSS grid). Bounded shift rule (owner decision 2026-12-24,
+  // spec task 18 — GitHub-parity): EVERY month-start label renders, none
+  // is ever dropped. A label that would sit fewer than
+  // MONTH_LABEL_MIN_COLUMN_GAP week columns after the last rendered one
+  // is advanced forward one column at a time until the gap holds, bounded
+  // by the canvas's last week column — never wrapped, duplicated or
+  // omitted. A shifted label may therefore sit a column or two after its
+  // true month start (owner-accepted); the first label keeps its column.
   const monthLabels: Array<{ key: string; label: string; col: number }> = [];
   let previousMonth = -1;
-  let lastLabelColumn = Number.NEGATIVE_INFINITY;
+  let lastRenderedColumn = Number.NEGATIVE_INFINITY;
+  const lastWeekColumn = Math.ceil((startWeekday + cells.length) / 7) - 1;
   cells.forEach((cell, index) => {
     const month = monthOfYmd(cell.day);
     if (month !== previousMonth) {
-      const weekColumn = Math.floor((startWeekday + index) / 7);
-      if (weekColumn - lastLabelColumn >= MONTH_LABEL_MIN_COLUMN_GAP) {
-        monthLabels.push({ key: `${month}-${weekColumn}`, label: MONTH_LABELS[month], col: weekColumn + 1 });
-        lastLabelColumn = weekColumn;
-      }
       previousMonth = month;
+      const weekColumn = Math.floor((startWeekday + index) / 7);
+      const col = Math.min(
+        Math.max(weekColumn, lastRenderedColumn + MONTH_LABEL_MIN_COLUMN_GAP),
+        lastWeekColumn,
+      );
+      monthLabels.push({ key: `${month}-${col}`, label: MONTH_LABELS[month], col: col + 1 });
+      lastRenderedColumn = col;
     }
   });
 
