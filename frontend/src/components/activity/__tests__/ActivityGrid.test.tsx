@@ -1,19 +1,25 @@
 /**
- * US-6 task 17(a): label-skip RTL test. The fixture's served range starts
- * mid-month at 2025-11-27 (a Thursday), which is exactly where the owner's
- * visual pass caught "NOV"/"DEC" printing on top of each other: the old
- * gate only rejected SAME-column landings, and a three-character
- * font.size.xs caption is wider than one fine pitch.
+ * US-6 task 17(a)/18: month-label RTL test. The fixture's served range
+ * starts mid-month at 2025-11-27 (a Thursday), the exact case the owner's
+ * visual pass caught with "NOV"/"DEC" printing on top of each other.
+ *
+ * Owner decision 2026-12-24 (spec task 18, GitHub-parity): every
+ * month-start label is rendered — a colliding label is SHIFTED forward to
+ * the gap constant, never dropped. Task 17's "each label text appears at
+ * most once" check is therefore replaced by a stronger COUNT check keyed
+ * on month-start DAYS (the range's first day plus each subsequent
+ * YYYY-MM-01): every month that starts within the range appears exactly
+ * once. Two "NOV" captions are legitimate here — one from the range's
+ * first day (2025-11-27) and one from 2026-11-01 — different month
+ * starts sharing a caption, not a duplicated label.
  *
  * jsdom has no layout, so this test asserts the DOM contract the fix
- * depends on: the width-aware skip gate (grid-column starts pairwise at
- * least MONTH_LABEL_MIN_COLUMN_GAP apart in document order, covering the
- * first two labels) and the per-label span the clipped band needs. Pixel
- * positions are asserted in the Playwright label-position spec.
+ * depends on (grid-column starts, spans); pixel positions are asserted
+ * in the Playwright label-position spec.
  */
 import { render } from '@testing-library/react';
 import { ActivityGrid, MONTH_LABEL_MIN_COLUMN_GAP } from '../ActivityGrid';
-import { buildDayCells } from '../dayGrid';
+import { buildDayCells, weekdayOfYmd } from '../dayGrid';
 import { computeQuartiles } from '../intensity';
 import { FIXTURE_FROM_DAY, FIXTURE_TO_DAY, fixturePayload } from '../__fixtures__/activityFixture';
 
@@ -42,53 +48,87 @@ const expectPairwiseSpaced = (starts: number[]): void => {
   }
 };
 
-describe('ActivityGrid month-label skip gate (task 17)', () => {
-  test('mid-month start 2025-11-27: NOV/DEC pair is spaced or skipped, starts pairwise >= the gap, texts at most once', () => {
-    // Sub-range starting exactly at the owner-reported mid-month start,
-    // ending before the next November so "at most once" is meaningful
-    // (in a full 12-month span a month label legitimately recurs).
+/** Test-side caption table (mirrors the component's static JAN…DEC). */
+const CAPTIONS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'] as const;
+
+/** Cell indexes whose day starts a month within the range: first day + each YYYY-MM-01. */
+const monthStartIndexes = (cells: ReadonlyArray<{ day: string }>): number[] => {
+  const indexes: number[] = [];
+  cells.forEach((cell, index) => {
+    if (index === 0 || cell.day.slice(8, 10) === '01') {
+      indexes.push(index);
+    }
+  });
+  return indexes;
+};
+
+describe('ActivityGrid month-label shift rule (tasks 17/18)', () => {
+  test('mid-month start 2025-11-27 sub-range: exact shifted set, starts pairwise >= the gap, spans present', () => {
+    // Sub-range starting exactly at the owner-reported mid-month start.
     const model = cellsOver(FIXTURE_FROM_DAY, '2026-03-15');
     const { container } = render(<ActivityGrid cells={model.cells} quartiles={model.quartiles} />);
 
     const texts = labelTexts(container);
     const starts = labelStarts(container);
-    // Exact rendered set for this sub-range: December (one week column
-    // after NOV) is dropped by the gate; NOV/JAN/FEB/MAR start on the
-    // columns the geometry table prescribes.
-    expect(texts).toEqual(['NOV', 'JAN', 'FEB', 'MAR']);
-    expect(starts).toEqual([1, 6, 11, 15]);
-
-    // The first two labels are the "NOV then DEC" case: DEC would land one
-    // week column after NOV (adjacent columns overlap for a ~21 px caption
-    // at the 15 px fine pitch), so the gate must drop it.
-    expect(texts[0]).toBe('NOV');
-    expect(texts[1]).not.toBe('DEC');
+    // Exact rendered set for this sub-range, INCLUDING December: its true
+    // start (the week column right after NOV) is closer than the gap
+    // constant, so it is shifted one column forward, never dropped.
+    expect(texts).toEqual(['NOV', 'DEC', 'JAN', 'FEB', 'MAR']);
+    expect(starts).toEqual([1, 3, 6, 11, 15]);
 
     // Every rendered label — including the first two — is at least
     // MONTH_LABEL_MIN_COLUMN_GAP week columns after its predecessor.
     expectPairwiseSpaced(starts);
 
-    // No month label text is painted twice in this range.
+    // No caption is painted twice in this sub-range (no month legitimately
+    // recurs within it).
     expect(new Set(texts).size).toBe(texts.length);
 
-    // The fix also gives each label a span so the clipped band can reserve
-    // gap columns around it.
+    // Each label carries the span the clipped band reserves around it.
     for (const el of monthLabelEls(container)) {
       expect(el.style.gridColumnEnd).toBe(`span ${MONTH_LABEL_MIN_COLUMN_GAP}`);
     }
   });
 
-  test('the full 12-month fixture range renders exactly the gated label set, spaced apart', () => {
+  test('full served year: exact 13-label set — every month start renders exactly once, never dropped', () => {
     const model = cellsOver(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
     const { container } = render(<ActivityGrid cells={model.cells} quartiles={model.quartiles} />);
 
     const starts = labelStarts(container);
     const texts = labelTexts(container);
-    // EXACT rendered set (round-4 strengthening): twelve labels — December is
-    // dropped by the gate at the mid-month start, the start month NOV
-    // legitimately recurs at the range end. A regression that silently
-    // swallows any other month fails here, not just a too-close pair.
-    expect(texts).toEqual(['NOV', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV']);
+    // EXACT rendered set: thirteen labels — December is PRESENT (shifted,
+    // not dropped) and the start month NOV legitimately recurs at the
+    // range end. A regression that swallows any month fails here.
+    expect(texts).toEqual([
+      'NOV', 'DEC', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV',
+    ]);
     expectPairwiseSpaced(starts);
+
+    // Count-by-month-start-day (replaces task 17's text-uniqueness): one
+    // label per month start — the range's first day plus each subsequent
+    // YYYY-MM-01 — keyed on DAYS, so the two NOV captions (2025-11-27 and
+    // 2026-11-01) are two legitimate labels, not a duplicate.
+    const monthStarts = monthStartIndexes(model.cells);
+    expect(texts.length).toBe(monthStarts.length);
+    const startWeekday = weekdayOfYmd(model.cells[0].day);
+    const lastWeekColumn = Math.ceil((startWeekday + model.cells.length) / 7) - 1;
+    monthStarts.forEach((cellIndex, labelIndex) => {
+      const day = model.cells[cellIndex].day;
+      // the i-th label in document order is the i-th month start…
+      expect(texts[labelIndex]).toBe(CAPTIONS[Number(day.slice(5, 7)) - 1]);
+      // …placed at or after its true week column (shift only moves
+      // forward), and never past the canvas's last week column.
+      const trueColumn = Math.floor((startWeekday + cellIndex) / 7) + 1;
+      expect(starts[labelIndex]).toBeGreaterThanOrEqual(trueColumn);
+      expect(starts[labelIndex]).toBeLessThanOrEqual(lastWeekColumn + 1);
+    });
+
+    // The collision case explicitly: December's true start is one column
+    // after NOV's, so the rendered DEC sits at least the gap constant
+    // after NOV and before JAN — shifted, present, non-overlapping.
+    const decIndex = texts.indexOf('DEC');
+    expect(decIndex).toBeGreaterThan(-1); // present, never dropped
+    expect(starts[decIndex] - starts[decIndex - 1]).toBeGreaterThanOrEqual(MONTH_LABEL_MIN_COLUMN_GAP);
+    expect(starts[decIndex + 1] - starts[decIndex]).toBeGreaterThanOrEqual(MONTH_LABEL_MIN_COLUMN_GAP);
   });
 });

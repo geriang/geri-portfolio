@@ -216,12 +216,16 @@ interface MonthBox {
 }
 
 /**
- * The exact month labels the gate must render for the fixture's served year
- * (mid-month start: December would land one column after November and is
- * dropped; the start month legitimately recurs at the range's end).
- * Pinned so a gate regression that silently swallows a month fails loudly.
+ * The exact month labels the grid must render for the fixture's served
+ * year (owner decision 2026-12-24, spec task 18: every month-start label
+ * renders — a colliding label is shifted forward, never dropped, so
+ * December is present and the start month legitimately recurs at the
+ * range's end). Pinned so a regression that silently swallows a month
+ * fails loudly. Identical at both widths.
  */
-const EXPECTED_MONTH_LABELS = ['NOV', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV'] as const;
+const EXPECTED_MONTH_LABELS = [
+  'NOV', 'DEC', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV',
+] as const;
 
 async function labelGeometry(
   page: import('@playwright/test').Page,
