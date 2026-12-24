@@ -76,8 +76,12 @@ describe('activity.css px ↔ tokens.json parity', () => {
   const gapFine = tokenPx('heatGapFine');
   const cellCoarse = tokenPx('heatCellCoarse');
   const gapCoarse = tokenPx('heatGapCoarse');
-  const bandHeight = Number(String(tokenValue('font.size.base')).replace('px', ''));
-  const bandGap = tokenPx('heatGapCoarse'); // spacing.1 equals 4 as well
+  const px = (path: string): number => Number(String(tokenValue(path)).replace('px', ''));
+  // Task 17: the month band + its bottom gap are custom properties on the
+  // grid block (--heat-band / --heat-band-gap), derived from the spacing
+  // scale, not bare numbers.
+  const bandHeight = px('spacing.4'); // --heat-band
+  const bandGap = px('spacing.1'); // --heat-band-gap
 
   // Design Grid-geometry table — each derived number is proven here, so a
   // token change forces the stylesheet (and this test) to move with it.
@@ -91,6 +95,8 @@ describe('activity.css px ↔ tokens.json parity', () => {
   test('design-table derivations hold against the tokens', () => {
     expect(gridHeightFine).toBe(102);
     expect(gridHeightCoarse).toBe(164);
+    expect(bandHeight).toBe(16); // --heat-band = spacing.4
+    expect(bandGap).toBe(4); // --heat-band-gap = spacing.1
     expect(bandHeight + bandGap + gridHeightFine).toBe(122);
     expect(bandHeight + bandGap + gridHeightCoarse).toBe(184);
     expect(cellFine + gapFine).toBe(15); // fine pitch

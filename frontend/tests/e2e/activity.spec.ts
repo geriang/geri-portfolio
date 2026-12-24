@@ -15,7 +15,7 @@ import {
   fixtureDayTotals,
   fixturePayload,
 } from '../../src/components/activity/__fixtures__/activityFixture';
-import { enumerateDays } from '../../src/components/activity/dayGrid';
+import { enumerateDays, weekdayOfYmd } from '../../src/components/activity/dayGrid';
 import { heatColor } from '../../src/components/activity/activityTokens';
 
 const HOME_URL = 'http://localhost:3000';
@@ -191,5 +191,99 @@ test.describe('UI-7: prefers-reduced-motion', () => {
     });
     expect(Math.abs(first.left - first.max)).toBeLessThanOrEqual(1); // already parked
     expect(first.behavior).toBe('auto'); // direct assignment, never smooth
+  });
+});
+
+/**
+ * task 17(b): label-position assertions at both breakpoints. The weekday
+ * labels (Mon→row 2, Wed→row 4, Fri→row 6) must have their bounding-box
+ * vertical center within ±1 px of a same-weekday cell in the row they
+ * annotate, and successive rendered month labels must not intersect. The
+ * reference cells are picked from the fixture by their data-day weekday.
+ */
+interface WeekdayCenter {
+  label: string;
+  delta: number;
+}
+interface MonthBox {
+  text: string | null;
+  left: number;
+  right: number;
+}
+
+async function labelGeometry(
+  page: import('@playwright/test').Page,
+): Promise<{ weekday: WeekdayCenter[]; month: MonthBox[] }> {
+  const days = enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
+  // Mon(1)/Wed(3)/Fri(5): the last matching day is far-right where the grid
+  // is parked, so its cell is on-screen for a truthful bounding box.
+  const ref = [
+    { label: 'Mon', weekday: 1 },
+    { label: 'Wed', weekday: 3 },
+    { label: 'Fri', weekday: 5 },
+  ].map(a => ({ label: a.label, day: [...days].reverse().find(d => weekdayOfYmd(d) === a.weekday) as string }));
+  interface WeekdayRef {
+    label: string;
+    day: string;
+  }
+  const weekday = await page.evaluate((refArg: WeekdayRef[]) =>
+    refArg.map(({ label, day }) => {
+      const labelEl = [...document.querySelectorAll<HTMLElement>('.activity-weekday-label')].find(
+        el => el.textContent?.trim() === label,
+      );
+      const cellEl = document.querySelector<HTMLElement>(`[data-day="${day}"]`);
+      if (!labelEl || !cellEl) {
+        throw new Error(`missing weekday label ${label} or cell ${day}`);
+      }
+      const lr = labelEl.getBoundingClientRect();
+      const cr = cellEl.getBoundingClientRect();
+      return { label, delta: (lr.top + lr.bottom) / 2 - (cr.top + cr.bottom) / 2 };
+    }),
+    ref,
+  );
+  const month = await page.$$eval('.activity-month-label', els =>
+    els.map(el => {
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, left: r.left, right: r.right };
+    }),
+  );
+  return { weekday, month };
+}
+
+async function assertLabels(page: import('@playwright/test').Page): Promise<void> {
+  await mockActivity(page);
+  await page.goto(HOME_URL);
+  await expect(page.locator('[data-day]')).toHaveCount(366);
+  // settle fonts so glyph metrics match the eventual render
+  await page.evaluate(() => document.fonts.ready);
+  const { weekday, month } = await labelGeometry(page);
+
+  // (1) weekday vertical center within ±1 px of its annotated row's cell
+  expect(weekday.map(w => w.label)).toEqual(['Mon', 'Wed', 'Fri']);
+  for (const w of weekday) {
+    expect(Math.abs(w.delta), `${w.label} center off row by ${w.delta}px`).toBeLessThanOrEqual(1);
+  }
+
+  // (2) successive month labels do not intersect at all
+  expect(month.length).toBeGreaterThanOrEqual(11);
+  for (let i = 1; i < month.length; i += 1) {
+    expect(
+      month[i - 1].right,
+      `${month[i - 1].text}/${month[i].text} overlap`,
+    ).toBeLessThanOrEqual(month[i].left);
+  }
+}
+
+test.describe('task 17 label position — fine pointer @1440', () => {
+  test.use({ viewport: { width: 1440, height: 720 } });
+  test('weekday centres on rows and month labels never intersect (fine)', async ({ page }) => {
+    await assertLabels(page);
+  });
+});
+
+test.describe('task 17 label position — coarse touch @360', () => {
+  test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+  test('weekday centres on rows and month labels never intersect (coarse)', async ({ page }) => {
+    await assertLabels(page);
   });
 });
