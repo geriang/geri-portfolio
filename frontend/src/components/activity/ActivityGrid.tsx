@@ -33,6 +33,17 @@ const WEEKDAY_TEXT_ROWS: ReadonlyArray<{ label: string; row: number }> = [
 /** Static month band labels keyed by monthOfYmd (never locale formatting). */
 const MONTH_LABELS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'] as const;
 
+/**
+ * Minimum distance, in week columns, between the starts of two rendered
+ * month labels. Derived from the design Grid-geometry table: a three-
+ * character caption at font.size.xs is wider than one fine pitch
+ * (measured up to ~25 px against the 15 px fine pitch in the task-17
+ * diagnostic), so labels must sit at least two columns apart — a span of
+ * MONTH_LABEL_MIN_COLUMN_GAP columns each (with the band's clipping) can
+ * then never let one label paint over its neighbour.
+ */
+export const MONTH_LABEL_MIN_COLUMN_GAP = 2;
+
 export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -46,17 +57,21 @@ export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX
 
   const startWeekday = cells.length === 0 ? 0 : weekdayOfYmd(cells[0].day);
 
-  // Month band: label at each month's first week column (+1 for CSS grid);
-  // a label is skipped when it would land on the column just taken (two
-  // months sharing a week column must never overlap).
+  // Month band: label at each month's first week column (+1 for CSS grid).
+  // Width-aware skip gate (task 17): a label is dropped when it would
+  // start fewer than MONTH_LABEL_MIN_COLUMN_GAP week columns after the
+  // last rendered one — a three-character xs caption is wider than one
+  // fine pitch, so adjacent columns used to paint over each other. The
+  // gate runs for every candidate, including the first two of a
+  // mid-month-start range (the "NOV"/"DEC" case).
   const monthLabels: Array<{ key: string; label: string; col: number }> = [];
   let previousMonth = -1;
-  let lastLabelColumn = -1;
+  let lastLabelColumn = Number.NEGATIVE_INFINITY;
   cells.forEach((cell, index) => {
     const month = monthOfYmd(cell.day);
     if (month !== previousMonth) {
       const weekColumn = Math.floor((startWeekday + index) / 7);
-      if (weekColumn !== lastLabelColumn) {
+      if (weekColumn - lastLabelColumn >= MONTH_LABEL_MIN_COLUMN_GAP) {
         monthLabels.push({ key: `${month}-${weekColumn}`, label: MONTH_LABELS[month], col: weekColumn + 1 });
         lastLabelColumn = weekColumn;
       }
@@ -83,7 +98,13 @@ export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX
         <div className="activity-canvas">
           <div className="activity-month-row" aria-hidden={true}>
             {monthLabels.map(entry => (
-              <span key={entry.key} className="activity-month-label" style={{ gridColumnStart: entry.col }}>
+              <span
+                key={entry.key}
+                className="activity-month-label"
+                // gridColumn: col / span MONTH_LABEL_MIN_COLUMN_GAP, written
+                // as its two longhands (same declaration, robust CSSOM reads)
+                style={{ gridColumnStart: entry.col, gridColumnEnd: `span ${MONTH_LABEL_MIN_COLUMN_GAP}` }}
+              >
                 {entry.label}
               </span>
             ))}
