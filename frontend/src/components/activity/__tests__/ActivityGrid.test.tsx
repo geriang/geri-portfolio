@@ -52,7 +52,11 @@ describe('ActivityGrid month-label skip gate (task 17)', () => {
 
     const texts = labelTexts(container);
     const starts = labelStarts(container);
-    expect(texts.length).toBeGreaterThanOrEqual(3);
+    // Exact rendered set for this sub-range: December (one week column
+    // after NOV) is dropped by the gate; NOV/JAN/FEB/MAR start on the
+    // columns the geometry table prescribes.
+    expect(texts).toEqual(['NOV', 'JAN', 'FEB', 'MAR']);
+    expect(starts).toEqual([1, 6, 11, 15]);
 
     // The first two labels are the "NOV then DEC" case: DEC would land one
     // week column after NOV (adjacent columns overlap for a ~21 px caption
@@ -74,24 +78,17 @@ describe('ActivityGrid month-label skip gate (task 17)', () => {
     }
   });
 
-  test('the full 12-month fixture range keeps every consecutive pair of starts at least the gap apart', () => {
+  test('the full 12-month fixture range renders exactly the gated label set, spaced apart', () => {
     const model = cellsOver(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
     const { container } = render(<ActivityGrid cells={model.cells} quartiles={model.quartiles} />);
 
     const starts = labelStarts(container);
     const texts = labelTexts(container);
-    expect(texts.length).toBeGreaterThanOrEqual(11);
+    // EXACT rendered set (round-4 strengthening): twelve labels — December is
+    // dropped by the gate at the mid-month start, the start month NOV
+    // legitimately recurs at the range end. A regression that silently
+    // swallows any other month fails here, not just a too-close pair.
+    expect(texts).toEqual(['NOV', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV']);
     expectPairwiseSpaced(starts);
-
-    // The 12-month span legitimately revisits the start month (NOV twice:
-    // 2025-11-27 and 2026-11); every other label still appears once.
-    const counts = new Map<string, number>();
-    for (const text of texts) {
-      counts.set(text, (counts.get(text) ?? 0) + 1);
-    }
-    expect(counts.get('NOV')).toBe(2);
-    for (const [text, count] of counts) {
-      expect(count).toBe(text === 'NOV' ? 2 : 1);
-    }
   });
 });

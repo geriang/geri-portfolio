@@ -16,7 +16,7 @@ import {
   fixturePayload,
 } from '../../src/components/activity/__fixtures__/activityFixture';
 import { enumerateDays, weekdayOfYmd } from '../../src/components/activity/dayGrid';
-import { heatColor } from '../../src/components/activity/activityTokens';
+import { heatColor, tokenPx } from '../../src/components/activity/activityTokens';
 
 const HOME_URL = 'http://localhost:3000';
 const ACTIVITY_URL = 'http://localhost:8080/activity';
@@ -201,9 +201,13 @@ test.describe('UI-7: prefers-reduced-motion', () => {
  * annotate, and successive rendered month labels must not intersect. The
  * reference cells are picked from the fixture by their data-day weekday.
  */
-interface WeekdayCenter {
+interface WeekdayAlignment {
   label: string;
-  delta: number;
+  /** TEXT-rect center (Range over the label's contents) minus cell bbox center */
+  textDelta: number;
+  display: string;
+  alignItems: string;
+  height: string;
 }
 interface MonthBox {
   text: string | null;
@@ -211,9 +215,17 @@ interface MonthBox {
   right: number;
 }
 
+/**
+ * The exact month labels the gate must render for the fixture's served year
+ * (mid-month start: December would land one column after November and is
+ * dropped; the start month legitimately recurs at the range's end).
+ * Pinned so a gate regression that silently swallows a month fails loudly.
+ */
+const EXPECTED_MONTH_LABELS = ['NOV', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV'] as const;
+
 async function labelGeometry(
   page: import('@playwright/test').Page,
-): Promise<{ weekday: WeekdayCenter[]; month: MonthBox[] }> {
+): Promise<{ weekday: WeekdayAlignment[]; month: MonthBox[] }> {
   const days = enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
   // Mon(1)/Wed(3)/Fri(5): the last matching day is far-right where the grid
   // is parked, so its cell is on-screen for a truthful bounding box.
@@ -235,9 +247,22 @@ async function labelGeometry(
       if (!labelEl || !cellEl) {
         throw new Error(`missing weekday label ${label} or cell ${day}`);
       }
-      const lr = labelEl.getBoundingClientRect();
+      // The GLYPH line box, not the element border box: an element whose
+      // row stretches to the cell height has a 0.00 px element-center delta
+      // whatever the centering rules are, so only the text rect can observe
+      // the layout tie (the computed-style pins below lock its mechanism).
+      const textRange = document.createRange();
+      textRange.selectNodeContents(labelEl);
+      const tr = textRange.getBoundingClientRect();
       const cr = cellEl.getBoundingClientRect();
-      return { label, delta: (lr.top + lr.bottom) / 2 - (cr.top + cr.bottom) / 2 };
+      const cs = getComputedStyle(labelEl);
+      return {
+        label,
+        textDelta: (tr.top + tr.bottom) / 2 - (cr.top + cr.bottom) / 2,
+        display: cs.display,
+        alignItems: cs.alignItems,
+        height: cs.height,
+      };
     }),
     ref,
   );
@@ -250,7 +275,7 @@ async function labelGeometry(
   return { weekday, month };
 }
 
-async function assertLabels(page: import('@playwright/test').Page): Promise<void> {
+async function assertLabels(page: import('@playwright/test').Page, cellPx: number): Promise<void> {
   await mockActivity(page);
   await page.goto(HOME_URL);
   await expect(page.locator('[data-day]')).toHaveCount(366);
@@ -258,14 +283,21 @@ async function assertLabels(page: import('@playwright/test').Page): Promise<void
   await page.evaluate(() => document.fonts.ready);
   const { weekday, month } = await labelGeometry(page);
 
-  // (1) weekday vertical center within ±1 px of its annotated row's cell
+  // (1) weekday TEXT center within ±1 px of its annotated row's cell
+  // center, with computed-style pins locking the layout mechanism the task
+  // demands (flex centering inside a cell-sized box) — without the pins the
+  // centering lines could be deleted and the delta assertion alone could
+  // not notice.
   expect(weekday.map(w => w.label)).toEqual(['Mon', 'Wed', 'Fri']);
   for (const w of weekday) {
-    expect(Math.abs(w.delta), `${w.label} center off row by ${w.delta}px`).toBeLessThanOrEqual(1);
+    expect(Math.abs(w.textDelta), `${w.label} text center off row by ${w.textDelta}px`).toBeLessThanOrEqual(1);
+    expect(w.display, `${w.label} label must flex-center`).toBe('flex');
+    expect(w.alignItems, `${w.label} label must center its line box`).toBe('center');
+    expect(w.height, `${w.label} label box must be one cell tall`).toBe(`${cellPx}px`);
   }
 
-  // (2) successive month labels do not intersect at all
-  expect(month.length).toBeGreaterThanOrEqual(11);
+  // (2) the EXACT rendered month-label set, then pairwise non-intersection
+  expect(month.map(m => m.text)).toEqual([...EXPECTED_MONTH_LABELS]);
   for (let i = 1; i < month.length; i += 1) {
     expect(
       month[i - 1].right,
@@ -277,13 +309,13 @@ async function assertLabels(page: import('@playwright/test').Page): Promise<void
 test.describe('task 17 label position — fine pointer @1440', () => {
   test.use({ viewport: { width: 1440, height: 720 } });
   test('weekday centres on rows and month labels never intersect (fine)', async ({ page }) => {
-    await assertLabels(page);
+    await assertLabels(page, tokenPx('heatCellFine'));
   });
 });
 
 test.describe('task 17 label position — coarse touch @360', () => {
   test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
   test('weekday centres on rows and month labels never intersect (coarse)', async ({ page }) => {
-    await assertLabels(page);
+    await assertLabels(page, tokenPx('heatCellCoarse'));
   });
 });
