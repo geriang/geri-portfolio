@@ -216,6 +216,33 @@ test.describe('fine pointer @1440 — no shift, reserved heights', () => {
     await expectNoInnerScroll(page); // wireframe P3 rows: no inner scrollbar
   });
 
+  test('UI-8: the portaled tooltip paints the raised surface (portal inherits no section vars)', async ({ page }) => {
+    await mockActivity(page);
+    await settle(page);
+    await hoverCell(page, FIXTURE_DETAIL_DAY);
+    const paint = await page.evaluate(() => {
+      const tip = document.querySelector<HTMLElement>('[role="tooltip"]');
+      const panel = document.querySelector<HTMLElement>('section.activity-panel');
+      if (tip === null || panel === null) {
+        throw new Error('tooltip or panel missing');
+      }
+      const cs = getComputedStyle(tip);
+      return {
+        parent: tip.parentElement === null ? '' : tip.parentElement.tagName,
+        tipBg: cs.backgroundColor,
+        tipShadow: cs.boxShadow,
+        // the panel sits INSIDE the section, where the inline custom
+        // properties do inherit: its background is the same token value,
+        // read by the browser rather than restated in this test
+        panelBg: getComputedStyle(panel).backgroundColor,
+      };
+    });
+    expect(paint.parent).toBe('BODY'); // overlay layer (design §8.4)
+    expect(paint.tipBg).toBe(paint.panelBg); // both surfaceRaised — red as rgba(0,0,0,0) before the fix
+    expect(paint.tipBg).not.toBe('rgba(0, 0, 0, 0)');
+    expect(paint.tipShadow).not.toBe('none');
+  });
+
   test('UI-8: right-edge hover keeps the tooltip inside the 16 px gutter', async ({ page }) => {
     await mockActivity(page);
     await settle(page);
