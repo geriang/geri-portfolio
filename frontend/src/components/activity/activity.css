@@ -392,6 +392,11 @@
   font-family: var(--a-font-heading);
   font-weight: 700;
   font-size: 22px;
+  /* the design content budget counts this line at 27 px (22 × the heading
+     line-height 1.2, the same derivation as .activity-panel-date); without
+     it the stat inherits body line-height 1.5 (33 px) and the pinned panel
+     overflows the reserved 176 px block by 6 px (owner manual pass) */
+  line-height: 1.2;
   color: var(--a-text);
 }
 
@@ -402,6 +407,14 @@
   line-height: 1.5;
   color: var(--a-text);
   margin: 4px 0 0 0;
+}
+/* The wireframe's P3 rows carry label and values on ONE line (the design
+   geometry addendum's content budget — 36+4+48+8+(21+4+21) = 142 ≤ 144 for
+   the fine state — only holds that way, and is what keeps a compliant
+   pinned panel free of an inner scrollbar). display: block belongs to the
+   stat columns alone. */
+.activity-panel-list .activity-panel-label {
+  display: inline;
 }
 .activity-panel-values {
   color: var(--a-text);
