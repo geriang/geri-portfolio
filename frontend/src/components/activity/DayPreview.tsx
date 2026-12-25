@@ -10,12 +10,13 @@
  * render returns null (the section prerenders with no preview open).
  */
 import { useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { formatCount, formatDayLabel } from './dayDetails';
 import type { DayDetail } from './dayDetails';
 import { placeTooltip } from './overlayPlacement';
 import type { Placed } from './overlayPlacement';
-import { tokenValue } from './activityTokens';
+import { surfaceColor, fontFamily, tokenValue } from './activityTokens';
 import {
   NO_ACTIVITY,
   ROW_INPUT,
@@ -27,6 +28,26 @@ import {
 
 /** The stable tooltip id the described cell points at (UI-11). */
 export const TOOLTIP_ID = 'activity-day-tooltip';
+
+/**
+ * The tooltip is portaled into document.body, OUTSIDE the section that
+ * carries the inline --a-* custom properties — and custom properties
+ * inherit down the DOM tree, never into a portal from the visual ancestor.
+ * Without these on the portal root the stylesheet's var() references
+ * resolve to nothing (the owner's manual pass saw it: a fully transparent
+ * tooltip overlapping the page text). Same facade reads as the section's
+ * SECTION_VARS, declared on the element that needs them; the stylesheet
+ * keeps consuming them via var().
+ */
+const TOOLTIP_VARS = {
+  '--a-raised': surfaceColor('surfaceRaised'),
+  '--a-border': surfaceColor('border'),
+  '--a-tooltip-shadow': String(tokenValue('shadow.tooltip')),
+  '--a-text': surfaceColor('text'),
+  '--a-muted': surfaceColor('textMuted'),
+  '--a-font-heading': fontFamily('heading'),
+  '--a-font-body': fontFamily('body'),
+} as CSSProperties;
 
 /** spacing.2 above the cell; spacing.4 viewport gutter (UX SCR-3a). */
 const px = (path: string): number => Number(String(tokenValue(path)).replace('px', ''));
@@ -92,6 +113,7 @@ export function DayPreview({ detail, getAnchor }: DayPreviewProps): React.JSX.El
       className="activity-tooltip"
       data-placement={placed === null ? 'above' : placed.placement}
       style={{
+        ...TOOLTIP_VARS,
         top: placed === null ? 0 : placed.top,
         left: placed === null ? 0 : placed.left,
         visibility: placed === null ? 'hidden' : 'visible',
