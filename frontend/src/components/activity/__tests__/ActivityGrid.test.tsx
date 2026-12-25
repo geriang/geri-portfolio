@@ -22,8 +22,23 @@ import { ActivityGrid, MONTH_LABEL_MIN_COLUMN_GAP } from '../ActivityGrid';
 import { buildDayCells, weekdayOfYmd } from '../dayGrid';
 import { computeQuartiles } from '../intensity';
 import { FIXTURE_FROM_DAY, FIXTURE_TO_DAY, fixturePayload } from '../__fixtures__/activityFixture';
+import type { DayDetailsControls } from '../useDayDetails';
 
 const rows = fixturePayload().rows;
+
+/*
+ * US-7 call-site props: this suite asserts month-label geometry only, so
+ * the details seams ride as inert props (nothing previews, nothing pins).
+ * The interaction behaviour is covered by DayDetails.test.tsx.
+ */
+const NOOP_CONTROLS: DayDetailsControls = {
+  requestPreview: () => undefined,
+  cancelPreview: () => undefined,
+  openPreviewNow: () => undefined,
+  activate: () => undefined,
+  unpin: () => undefined,
+  handleEscape: () => undefined,
+};
 
 const cellsOver = (from: string, to: string) => {
   const cells = buildDayCells({ from, to }, rows);
@@ -66,7 +81,16 @@ describe('ActivityGrid month-label shift rule (tasks 17/18)', () => {
   test('mid-month start 2025-11-27 sub-range: exact shifted set, starts pairwise >= the gap, spans present', () => {
     // Sub-range starting exactly at the owner-reported mid-month start.
     const model = cellsOver(FIXTURE_FROM_DAY, '2026-03-15');
-    const { container } = render(<ActivityGrid cells={model.cells} quartiles={model.quartiles} />);
+    const { container } = render(
+      <ActivityGrid
+        cells={model.cells}
+        quartiles={model.quartiles}
+        previewDay={null}
+        pinnedDay={null}
+        details={new Map()}
+        controls={NOOP_CONTROLS}
+      />,
+    );
 
     const texts = labelTexts(container);
     const starts = labelStarts(container);
@@ -92,7 +116,16 @@ describe('ActivityGrid month-label shift rule (tasks 17/18)', () => {
 
   test('full served year: exact 13-label set — every month start renders exactly once, never dropped', () => {
     const model = cellsOver(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
-    const { container } = render(<ActivityGrid cells={model.cells} quartiles={model.quartiles} />);
+    const { container } = render(
+      <ActivityGrid
+        cells={model.cells}
+        quartiles={model.quartiles}
+        previewDay={null}
+        pinnedDay={null}
+        details={new Map()}
+        controls={NOOP_CONTROLS}
+      />,
+    );
 
     const starts = labelStarts(container);
     const texts = labelTexts(container);

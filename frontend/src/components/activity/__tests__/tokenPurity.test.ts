@@ -103,6 +103,29 @@ describe('activity.css px ↔ tokens.json parity', () => {
     expect(cellCoarse + gapCoarse).toBe(24); // coarse pitch
   });
 
+  // US-7 (design Patterns — named derivations for the SCR-3 geometry):
+  // R2 reserved heights are fixed by the UX screen spec; every other US-7
+  // px is a token value the tokenPxValues scan already admits, named here
+  // for its derivation so the design table and the stylesheet move
+  // together. Row heights (21 = 14×1.5) are asserted as unitless
+  // line-heights, never px, so they stay out of this scan.
+  const r2Fine = 176; // UX screen spec fixed
+  const r2Coarse = 200; // UX screen spec fixed
+  const closeFine = tokenPx('controlHeight'); // 40
+  const closeCoarse = tokenPx('controlHeightCoarse'); // 44
+  allow(r2Fine, 'R2 reserved height fine (UX screen spec SCR-3b fixed; content budget per design geometry addendum)');
+  allow(r2Coarse, 'R2 reserved height coarse (UX screen spec SCR-3b fixed)');
+  allow(tokenPx('tooltipMax'), 'tooltip max width = size.tooltipMax');
+  allow(Number(String(tokenValue('radius.md')).replace('px', '')), 'tooltip/panel radius = radius.md');
+  allow(Number(String(tokenValue('spacing.3')).replace('px', '')), 'tooltip padding, panel head gap = spacing.3');
+  allow(closeFine, 'close control fine box = size.controlHeight');
+  allow(closeCoarse, 'close control coarse box = size.controlHeightCoarse');
+  allow(closeFine - 4, 'head row fine derivation = controlHeight − 4 (close negative margin, design addendum)');
+  allow(closeCoarse - 4, 'head row coarse derivation = controlHeightCoarse − 4 (design addendum)');
+  allow(Number(String(tokens.font.size.lg).replace('px', '')), 'panel date title = font.size.lg');
+  allow(Number(String(tokens.font.size.xl).replace('px', '')), 'panel stat value = font.size.xl');
+  allow(Number(String(tokens.font.size.sm).replace('px', '')), 'panel/tooltip row text = font.size.sm');
+
   const allowedSet = (): Map<number, string> => {
     const map = new Map<number, string>();
     for (const value of tokenPxValues(tokens)) {

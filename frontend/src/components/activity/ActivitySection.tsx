@@ -20,10 +20,13 @@ import { computeQuartiles } from './intensity';
 import { ActivityGrid } from './ActivityGrid';
 import { ActivitySkeleton } from './ActivitySkeleton';
 import { ACTIVITY_HEADING, ACTIVITY_INTRO } from './activityCopy';
-import { fontFamily, surfaceColor } from './activityTokens';
+import { fontFamily, surfaceColor, tokenValue } from './activityTokens';
+import { buildDayDetails, detailFor } from './dayDetails';
+import { useDayDetails } from './useDayDetails';
+import { DayDetailsPanel } from './DayDetailsPanel';
 import './activity.css';
 
-/** Token-derived palette/fonts for the stylesheet, read once at module load. */
+/** Token-derived palette/fonts/shadow for the stylesheet, read once at module load. */
 const SECTION_VARS = {
   '--a-surface': surfaceColor('surface'),
   '--a-border': surfaceColor('border'),
@@ -32,10 +35,16 @@ const SECTION_VARS = {
   '--a-focus-ring': surfaceColor('focusRing'),
   '--a-font-heading': fontFamily('heading'),
   '--a-font-body': fontFamily('body'),
+  // US-7: raised surface for the panel/tooltip, the tooltip shadow and the
+  // pinned-cell outline — all through the facade, none restated here.
+  '--a-raised': surfaceColor('surfaceRaised'),
+  '--a-tooltip-shadow': String(tokenValue('shadow.tooltip')),
+  '--a-pinned-outline': String(tokenValue('color.heat.pinnedOutline')),
 } as CSSProperties;
 
 export default function ActivitySection(): React.JSX.Element {
   const state = useActivity();
+  const dayDetails = useDayDetails();
 
   const model = useMemo(() => {
     if (state.status !== 'ready') {
@@ -45,19 +54,42 @@ export default function ActivitySection(): React.JSX.Element {
     const quartiles = computeQuartiles(
       cells.filter(cell => !cell.isEmpty && cell.tokens > 0).map(cell => cell.tokens),
     );
-    return { cells, quartiles };
+    return { cells, quartiles, details: buildDayDetails(state.payload.rows) };
   }, [state]);
 
   return (
     <section aria-labelledby="activity-heading" className="activity-section" style={SECTION_VARS}>
-      <div className="activity-inner">
+      <div
+        className="activity-inner"
+        // Card-level Escape (design delegation table): covers focus on a
+        // cell, the scroll container and the close control alike.
+        onKeyDown={(event: React.KeyboardEvent<HTMLDivElement>) => {
+          if (event.key === 'Escape') {
+            dayDetails.handleEscape();
+          }
+        }}
+      >
         <div className="activity-card">
           <h2 id="activity-heading" className="activity-heading">
             {ACTIVITY_HEADING}
           </h2>
           <p className="activity-intro">{ACTIVITY_INTRO}</p>
           <div className="activity-grid-block">
-            {model === null ? <ActivitySkeleton /> : <ActivityGrid cells={model.cells} quartiles={model.quartiles} />}
+            {model === null ? <ActivitySkeleton /> : <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} />}
+          </div>
+          {/*
+           * R2: the reserved details block (AC-5). EMPTY during loading —
+           * no card, no text — so US-6's loading-state textContent
+           * assertions stay exact; in every ready state the panel swaps
+           * its content inside the fixed height.
+           */}
+          <div className="activity-details-block">
+            {model === null ? null : (
+              <DayDetailsPanel
+                detail={dayDetails.pinnedDay === null ? null : detailFor(model.details, dayDetails.pinnedDay)}
+                onUnpin={dayDetails.unpin}
+              />
+            )}
           </div>
         </div>
       </div>
