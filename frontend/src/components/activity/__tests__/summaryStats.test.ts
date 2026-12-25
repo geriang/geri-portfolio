@@ -14,7 +14,20 @@ import {
   formatPeriodLabel,
 } from '../summaryStats';
 import { formatCount } from '../dayDetails';
-import { fixturePayload } from '../__fixtures__/activityFixture';
+import {
+  emptyRowsFixture,
+  fixturePayload,
+  STREAK_PATTERNS,
+  streakPatternFixture,
+} from '../__fixtures__/activityFixture';
+import { parseActivityPayload } from '../activityTypes';
+import {
+  TILE_CURRENT_STREAK,
+  TILE_INPUT,
+  TILE_LONGEST_STREAK,
+  TILE_OUTPUT,
+  TILE_PROMPTS,
+} from '../activityCopy';
 import type { ActivityGroupRow } from '../activityTypes';
 
 /** Hand-built row (fixed vocabulary, explicit prompts) for the tables. */
@@ -279,6 +292,50 @@ describe('formatPeriodLabel (AC-1)', () => {
   test('unvalidated dates throw instead of being formatted', () => {
     expect(() => formatPeriodLabel('2026-02-30', '2026-03-01')).toThrow(RangeError);
     expect(() => formatPeriodLabel('garbage', '2026-03-01')).toThrow(RangeError);
+  });
+});
+
+describe('US-8 fixtures (task 3 support)', () => {
+  test('every streak pattern and the empty-rows payload parse; two loads serialize byte-identically', () => {
+    for (const pattern of STREAK_PATTERNS) {
+      const first = streakPatternFixture(pattern.name, pattern.usedDays, pattern.bounds);
+      expect(parseActivityPayload(first)).not.toBeNull();
+      const again = streakPatternFixture(pattern.name, pattern.usedDays, pattern.bounds);
+      expect(JSON.stringify(again)).toBe(JSON.stringify(first));
+    }
+    const empty = emptyRowsFixture();
+    expect(parseActivityPayload(empty)).not.toBeNull();
+    expect(JSON.stringify(emptyRowsFixture())).toBe(JSON.stringify(empty));
+  });
+
+  test('each pattern marks exactly its used days and answers its precomputed streaks', () => {
+    for (const pattern of STREAK_PATTERNS) {
+      const payload = streakPatternFixture(pattern.name, pattern.usedDays, pattern.bounds);
+      const used = [...new Set(payload.rows.filter(r => r.prompt_count > 0).map(r => r.day_local))].sort();
+      expect(used).toEqual([...pattern.usedDays].sort());
+      expect(
+        computeStreaks(payload.rows, {
+          from: pattern.bounds.from,
+          to: pattern.bounds.to,
+          asOf: pattern.bounds.asOfDate,
+        }),
+      ).toEqual({ current: pattern.current, longest: pattern.longest });
+    }
+  });
+
+  test('tile labels are byte-identical to the design-system §9 Summary labels row', () => {
+    const doc = fs.readFileSync(path.join(__dirname, '../../../../../docs/ux/design-system.md'), 'utf8');
+    const row = doc.split('\n').find(line => line.startsWith('| Summary labels |'));
+    expect(row).toBeDefined();
+    for (const label of [
+      TILE_INPUT,
+      TILE_OUTPUT,
+      TILE_PROMPTS,
+      TILE_CURRENT_STREAK,
+      TILE_LONGEST_STREAK,
+    ]) {
+      expect((row as string).includes(`${label},`) || (row as string).endsWith(`${label} |`)).toBe(true);
+    }
   });
 });
 
