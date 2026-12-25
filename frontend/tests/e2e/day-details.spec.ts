@@ -231,16 +231,21 @@ test.describe('fine pointer @1440 — no shift, reserved heights', () => {
         parent: tip.parentElement === null ? '' : tip.parentElement.tagName,
         tipBg: cs.backgroundColor,
         tipShadow: cs.boxShadow,
+        tipBorder: cs.borderTopColor,
         // the panel sits INSIDE the section, where the inline custom
         // properties do inherit: its background is the same token value,
         // read by the browser rather than restated in this test
         panelBg: getComputedStyle(panel).backgroundColor,
+        panelBorder: getComputedStyle(panel).borderTopColor,
       };
     });
     expect(paint.parent).toBe('BODY'); // overlay layer (design §8.4)
     expect(paint.tipBg).toBe(paint.panelBg); // both surfaceRaised — red as rgba(0,0,0,0) before the fix
     expect(paint.tipBg).not.toBe('rgba(0, 0, 0, 0)');
     expect(paint.tipShadow).not.toBe('none');
+    // the owner's report also saw the border fall back to the text colour
+    expect(paint.tipBorder).toBe(paint.panelBorder); // both border token
+    expect(paint.tipBorder).not.toBe(paint.tipBg); // visibly distinct from the fill
   });
 
   test('UI-8: right-edge hover keeps the tooltip inside the 16 px gutter', async ({ page }) => {
