@@ -17,8 +17,10 @@ import type { CSSProperties } from 'react';
 import { useActivity } from './useActivity';
 import { buildDayCells, resolveRange } from './dayGrid';
 import { computeQuartiles } from './intensity';
+import { computeStreaks, computeTotals } from './summaryStats';
 import { ActivityGrid } from './ActivityGrid';
 import { ActivitySkeleton } from './ActivitySkeleton';
+import { SummaryTiles } from './SummaryTiles';
 import { ACTIVITY_HEADING, ACTIVITY_INTRO } from './activityCopy';
 import { fontFamily, surfaceColor, tokenValue } from './activityTokens';
 import { buildDayDetails, detailFor } from './dayDetails';
@@ -50,11 +52,26 @@ export default function ActivitySection(): React.JSX.Element {
     if (state.status !== 'ready') {
       return null;
     }
-    const cells = buildDayCells(resolveRange(state.payload.metadata, new Date()), state.payload.rows);
+    const range = resolveRange(state.payload.metadata, new Date());
+    const cells = buildDayCells(range, state.payload.rows);
     const quartiles = computeQuartiles(
       cells.filter(cell => !cell.isEmpty && cell.tokens > 0).map(cell => cell.tokens),
     );
-    return { cells, quartiles, details: buildDayDetails(state.payload.rows) };
+    return {
+      cells,
+      quartiles,
+      details: buildDayDetails(state.payload.rows),
+      // US-8: totals/streaks over the SAME parsed payload and the same
+      // resolveRange result the grid renders (one fetch, zero new requests);
+      // the current streak anchors at metadata.asOfDate ?? applied to.
+      range,
+      totals: computeTotals(state.payload.rows),
+      streaks: computeStreaks(state.payload.rows, {
+        from: range.from,
+        to: range.to,
+        asOf: state.payload.metadata.asOfDate ?? range.to,
+      }),
+    };
   }, [state]);
 
   return (
@@ -74,6 +91,18 @@ export default function ActivitySection(): React.JSX.Element {
             {ACTIVITY_HEADING}
           </h2>
           <p className="activity-intro">{ACTIVITY_INTRO}</p>
+          {/*
+           * R0: the reserved totals block (US-8 AC-1/AC-4, UI-6/UI-7).
+           * EMPTY during loading — no text — so US-6's loading-state
+           * textContent assertions stay byte-exact; the fixed height comes
+           * from the stylesheet per width band, so nothing below shifts
+           * when the tiles appear (same rule the R2 details block follows).
+           */}
+          <div className="activity-totals-block">
+            {model === null ? null : (
+              <SummaryTiles totals={model.totals} streaks={model.streaks} range={model.range} />
+            )}
+          </div>
           <div className="activity-grid-block">
             {model === null ? <ActivitySkeleton /> : <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} />}
           </div>

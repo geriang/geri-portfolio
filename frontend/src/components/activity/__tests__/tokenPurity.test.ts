@@ -126,6 +126,13 @@ describe('activity.css px ↔ tokens.json parity', () => {
   allow(Number(String(tokens.font.size.xl).replace('px', '')), 'panel stat value = font.size.xl');
   allow(Number(String(tokens.font.size.sm).replace('px', '')), 'panel/tooltip row text = font.size.sm');
 
+  // US-8 (US-8 screen Geometry table): the R0 reserved block heights are
+  // fixed by the UX screen spec per WIDTH band (state never changes them).
+  // Every other US-8 px (12/16/24 spacing, 14/16/22 font sizes, the 640/768
+  // breakpoints) is a verbatim tokens.json value the scan already admits.
+  allow(92, 'R0 totals block reserved height ≥640 px (US-8 screen spec fixed: heading 24 + 16 + tile row 52)');
+  allow(240, 'R0 totals block reserved height <640 px (US-8 screen spec fixed: 2-line heading 48 + 12 + 3×52 + 2×12)');
+
   const allowedSet = (): Map<number, string> => {
     const map = new Map<number, string>();
     for (const value of tokenPxValues(tokens)) {

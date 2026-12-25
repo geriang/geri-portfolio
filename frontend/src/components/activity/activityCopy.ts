@@ -40,3 +40,37 @@ export const ROW_PROMPTS = 'Prompts';
 export const ROW_MODELS = 'Models';
 
 export const ROW_TASK_TYPES = 'Task types';
+
+/*
+ * US-8 approved strings (design-system §9 "Summary labels" set + the
+ * owner-approved US-8 screen composition words). Same rule as above:
+ * components import these and never inline copy. The §9 "Active days"
+ * label stays unused until a story claims it (owner decision).
+ */
+
+/** Totals tile label (design-system §9 "Summary labels"). */
+export const TILE_INPUT = 'Input tokens';
+
+/** Totals tile label (design-system §9 "Summary labels"). */
+export const TILE_OUTPUT = 'Output tokens';
+
+/** Totals tile label (design-system §9 "Summary labels"). */
+export const TILE_PROMPTS = 'Prompts';
+
+/** Streak tile label (design-system §9 "Summary labels"). */
+export const TILE_CURRENT_STREAK = 'Current streak';
+
+/** Streak tile label (design-system §9 "Summary labels"). */
+export const TILE_LONGEST_STREAK = 'Longest streak';
+
+/** Heading unit after the full prompt figure; singular is 1 prompt. */
+export const PROMPT_UNIT_PLURAL = 'prompts';
+
+/** Heading unit for exactly one prompt (US-8 screen Content table). */
+export const PROMPT_UNIT_SINGULAR = 'prompt';
+
+/** Streak tile unit; singular is 1 day (US-8 screen Content table). */
+export const STREAK_UNIT_PLURAL = 'days';
+
+/** Streak tile unit for exactly one day (US-8 screen Content table). */
+export const STREAK_UNIT_SINGULAR = 'day';

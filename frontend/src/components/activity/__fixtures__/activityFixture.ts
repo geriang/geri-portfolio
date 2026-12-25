@@ -279,3 +279,136 @@ export function markerDayFixture(): ActivityPayload {
     })),
   };
 }
+
+/* ------------------------------------------------------------------ *
+ * US-8 seams: hand-designed streak-pattern payloads and the empty-rows
+ * payload (AC-2/AC-4). Same rules as above — deterministic seeded LCG,
+ * approved vocabulary only, fully parseable by parseActivityPayload.
+ * ------------------------------------------------------------------ */
+
+/** Explicit bounds for a streak-pattern payload (never wall clock). */
+export interface StreakFixtureBounds {
+  readonly from: string;
+  readonly to: string;
+  /** Served metadata.asOfDate (null allowed, like the US-4 contract). */
+  readonly asOfDate: string | null;
+}
+
+/**
+ * A minimal payload whose rows mark EXACTLY `usedDays` as used: every used
+ * day gets 1–2 rows with positive prompt_count, every other day carries no
+ * rows (the grid fills them empty). Values come from a fixed-seed LCG over
+ * the approved vocabulary — same (name, usedDays, bounds) always serialize
+ * byte-identically, so the tests can pin the pattern across loads.
+ * `name` only labels the pattern (it seeds nothing); bounds land verbatim
+ * in metadata so the payload names its own served period and asOfDate.
+ */
+export function streakPatternFixture(
+  name: string,
+  usedDays: readonly string[],
+  bounds: StreakFixtureBounds,
+): ActivityPayload {
+  const rand = createRandom(0x5b1e11 + usedDays.length);
+  const rows: ActivityGroupRow[] = [];
+  usedDays.forEach((day, i) => {
+    const rowCount = (i % 2) + 1;
+    for (let j = 0; j < rowCount; j += 1) {
+      rows.push({
+        day_local: day,
+        tool: FIXTURE_TOOLS[j % 2],
+        model: FIXTURE_MODELS[(i + j) % 3],
+        task_type: FIXTURE_TASK_TYPES[(2 * i + j) % 3],
+        input_tokens: 60 + ((i * 13 + j * 7) % 90),
+        output_tokens: 40 + ((i * 11 + j * 5) % 60),
+        prompt_count: 1 + Math.floor(rand() * 4),
+      });
+    }
+  });
+  return {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: bounds.asOfDate,
+      lastUpdated: FIXTURE_LAST_UPDATED,
+      from: bounds.from,
+      to: bounds.to,
+      taskTypes: sortedDistinct(rows.map(r => r.task_type)),
+      models: sortedDistinct(rows.map(r => r.model)),
+      tools: sortedDistinct(rows.map(r => r.tool)),
+    },
+    rows,
+  };
+}
+
+/** The `streakPatternFixture` patterns the US-8 suites share (AC-2 table). */
+export const STREAK_PATTERNS: ReadonlyArray<{
+  readonly name: string;
+  readonly usedDays: readonly string[];
+  readonly bounds: StreakFixtureBounds;
+  readonly current: number;
+  readonly longest: number;
+}> = (() => {
+  const march = { from: '2026-03-01', to: '2026-03-31' };
+  const days = (from: string, to: string): string[] => {
+    const out: string[] = [];
+    for (
+      let t = Date.parse(`${from}T00:00:00Z`);
+      t <= Date.parse(`${to}T00:00:00Z`);
+      t += DAY_MS
+    ) {
+      out.push(new Date(t).toISOString().slice(0, 10));
+    }
+    return out;
+  };
+  return [
+    {
+      name: 'all-populated',
+      usedDays: days(march.from, march.to),
+      bounds: { ...march, asOfDate: march.to },
+      current: 31,
+      longest: 31,
+    },
+    {
+      name: 'gap-terminated',
+      usedDays: days(march.from, '2026-03-25'),
+      bounds: { ...march, asOfDate: march.to },
+      current: 25,
+      longest: 25,
+    },
+    {
+      name: 'mid-range-gap',
+      usedDays: [...days(march.from, '2026-03-10'), ...days('2026-03-13', '2026-03-20')],
+      bounds: { ...march, asOfDate: march.to },
+      current: 8,
+      longest: 10,
+    },
+    {
+      name: 'no-usage',
+      usedDays: [],
+      bounds: { ...march, asOfDate: march.to },
+      current: 0,
+      longest: 0,
+    },
+  ];
+})();
+
+/**
+ * A valid payload with `rows: []` over the standard 12-month fixture range
+ * (AC-4): metadata echo stays valid, the derived filter lists are empty
+ * because no rows carry values. The totals block must answer with full
+ * zeros, never blank/NaN/hidden.
+ */
+export function emptyRowsFixture(): ActivityPayload {
+  return {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: FIXTURE_TO_DAY,
+      lastUpdated: FIXTURE_LAST_UPDATED,
+      from: FIXTURE_FROM_DAY,
+      to: FIXTURE_TO_DAY,
+      taskTypes: [],
+      models: [],
+      tools: [],
+    },
+    rows: [],
+  };
+}
