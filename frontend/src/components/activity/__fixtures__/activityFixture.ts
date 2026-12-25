@@ -194,3 +194,88 @@ export function markerFixture(): ActivityPayload {
     unexpected_top_level_key: `${FIXTURE_MARKER}-top`,
   } as unknown as ActivityPayload;
 }
+
+/* ------------------------------------------------------------------ *
+ * US-7 seams (design §Modules): derived detail/gap days and a
+ * PARSEABLE marker payload. All deterministic — derived at module
+ * init from the seeded rows, no Math.random, no wall clock.
+ * ------------------------------------------------------------------ */
+
+/** Window (in days back from FIXTURE_TO_DAY) the detail day is picked in. */
+const DETAIL_WINDOW_DAYS = 45;
+
+/** day_local → its rows, in payload order (the seeded build order). */
+function rowsByDay(): Map<string, ActivityGroupRow[]> {
+  const index = new Map<string, ActivityGroupRow[]>();
+  for (const row of BUILT.payload.rows) {
+    const bucket = index.get(row.day_local);
+    if (bucket === undefined) {
+      index.set(row.day_local, [row]);
+    } else {
+      bucket.push(row);
+    }
+  }
+  return index;
+}
+
+/**
+ * A recent day rich enough to exercise every displayed field (task 4
+ * contract: ≥ 2 rows, ≥ 2 and ≤ 4 distinct models, ≥ 1 and ≤ 4 distinct
+ * task types) inside the last 45 active days. Derived at module init from
+ * the generated rows — the first match in payload build order (oldest
+ * first) — so hover/pin/panel tests have real multi-row sums to check.
+ * Throws if the seed ever stops producing such a day (loud, not silent).
+ */
+export const FIXTURE_DETAIL_DAY: string = (() => {
+  const index = rowsByDay();
+  const newestAllowed = dayForIndex(DETAIL_WINDOW_DAYS - 1);
+  for (const [day, dayRows] of index) {
+    if (day < newestAllowed) {
+      continue; // older than the recent-45 window
+    }
+    const models = new Set(dayRows.map(r => r.model));
+    const taskTypes = new Set(dayRows.map(r => r.task_type));
+    if (dayRows.length >= 2 && models.size >= 2 && models.size <= 4 && taskTypes.size >= 1 && taskTypes.size <= 4) {
+      return day;
+    }
+  }
+  throw new Error(`fixture lost its detail day: no day in the last ${DETAIL_WINDOW_DAYS} days matches the US-7 shape`);
+})();
+
+/**
+ * A day inside the served range with zero payload rows (AC-4 gap day),
+ * derived by walking back from the inactive tail. Throws if the seed ever
+ * fills it.
+ */
+export const FIXTURE_GAP_DAY: string = (() => {
+  const index = rowsByDay();
+  for (let age = FIXTURE_ACTIVE_DAYS; age < FIXTURE_RANGE_DAYS; age += 1) {
+    const day = dayForIndex(age);
+    if (!index.has(day)) {
+      return day;
+    }
+  }
+  throw new Error('fixture lost its gap day: every day in range carries rows');
+})();
+
+/**
+ * A fully PARSEABLE payload (all allow-listed keys, valid dates, echoed
+ * metadata) carrying `MK-…` bait only in fields US-7 never displays:
+ * row `tool` values and `metadata.tools` entries — never in
+ * `model`/`task_type`/`day_local`/totals (design OQ-D7.3: those are
+ * AC-1's displayed values, so baiting them would pit AC-1 against AC-6).
+ * The marker scan asserts none of it reaches the tooltip/panel DOM.
+ */
+export function markerDayFixture(): ActivityPayload {
+  const base = fixturePayload();
+  return {
+    metadata: {
+      ...base.metadata,
+      tools: base.metadata.tools.map((tool, i) => `${tool}-${FIXTURE_MARKER}-meta-${i}`),
+    },
+    rows: base.rows.map((row, i) => ({
+      ...row,
+      tool: `${row.tool}-${FIXTURE_MARKER}-${i}`,
+    })),
+  };
+}

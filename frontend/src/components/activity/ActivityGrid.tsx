@@ -1,24 +1,69 @@
 /**
- * US-6 presentational day grid (design §Modules + Grid geometry). One span
- * per served calendar day with stable `data-day`/`data-level` hooks (US-7 /
- * US-12 seams); background comes only from the token facade's `heatColor`
- * (AC-4). The scroll container is the single positioned focusable region
- * (tabIndex 0, role group, approved OQ-U6-4 label) and parks far right at
- * the most recent week with a direct scrollLeft assignment — instant in
- * every motion mode (UI-7); never a smooth scroll call.
+ * US-6 presentational day grid (design §Modules + Grid geometry) + US-7
+ * interaction seams (design §Modules). One span per served calendar day
+ * with stable `data-day`/`data-level` hooks; background comes only from
+ * the token facade's `heatColor` (AC-4). The scroll container is the
+ * single positioned focusable region (tabIndex 0, role group, approved
+ * OQ-U6-4 label) and parks far right at the most recent week with a
+ * direct scrollLeft assignment — instant in every motion mode (UI-7);
+ * never a smooth scroll call.
+ *
+ * US-7 adds: cells are programmatically focusable (tabIndex -1 — US-12
+ * replaces with roving tabindex), the cell grid carries ONE delegated
+ * handler set (pointerover/out, focus/blur, click) resolving the cell via
+ * closest('.activity-cell') behind an isValidYmd gate, the preview
+ * tooltip mounts after the cell grid (portal lives in DayPreview), and a
+ * pinned day's cell is scrolled into view by direct scrollLeft
+ * assignment inside its own container only.
  */
-import { useEffect, useRef } from 'react';
-import type { CSSProperties } from 'react';
-import { monthOfYmd, weekdayOfYmd } from './dayGrid';
-import type { DayCell } from './dayGrid';
+import { useCallback, useEffect, useRef } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import { isValidYmd, monthOfYmd, weekdayOfYmd } from './dayGrid';
+import type { DayCell, Ymd } from './dayGrid';
 import { levelFor } from './intensity';
 import type { Quartiles } from './intensity';
-import { heatColor } from './activityTokens';
+import { heatColor, tokenValue } from './activityTokens';
 import { GRID_LABEL } from './activityCopy';
+import { detailFor } from './dayDetails';
+import type { DayDetail } from './dayDetails';
+import type { DayDetailsControls } from './useDayDetails';
+import { DayPreview } from './DayPreview';
+import { TOOLTIP_ID } from './DayPreview';
+import { scrollForPin } from './overlayPlacement';
 
 export interface ActivityGridProps {
   cells: DayCell[];
   quartiles: Quartiles | null;
+  previewDay: Ymd | null;
+  pinnedDay: Ymd | null;
+  details: Map<Ymd, DayDetail>;
+  controls: DayDetailsControls;
+}
+
+/** spacing.2 of slack on each side when scrolling a pinned cell into view. */
+const PIN_MARGIN = Number(String(tokenValue('spacing.2')).replace('px', ''));
+
+/**
+ * UX SCR-3a trigger rule: the preview is fine-pointer only — `pointer:
+ * fine` AND pointerType mouse/pen. Touch activation focuses the cell
+ * (tabIndex -1), so the focus path needs the same media gate as the hover
+ * path or a tap would show the preview (AC-2 forbids it).
+ */
+function isFinePointer(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches;
+}
+
+/** Resolve the event target to a validated cell day, else null. */
+function dayFromEvent(target: EventTarget | null): Ymd | null {
+  if (!(target instanceof Element)) {
+    return null;
+  }
+  const cell = target.closest<HTMLElement>('.activity-cell');
+  if (cell === null) {
+    return null;
+  }
+  const day = cell.getAttribute('data-day');
+  return isValidYmd(day) ? day : null;
 }
 
 /** Static weekday table (never toLocaleString on a Date — BR-4 posture). */
@@ -44,7 +89,14 @@ const MONTH_LABELS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'S
  */
 export const MONTH_LABEL_MIN_COLUMN_GAP = 2;
 
-export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX.Element {
+export function ActivityGrid({
+  cells,
+  quartiles,
+  previewDay,
+  pinnedDay,
+  details,
+  controls,
+}: ActivityGridProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   // Far-right park: most recent week visible on arrival, direct assignment.
@@ -54,6 +106,105 @@ export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX
       el.scrollLeft = el.scrollWidth - el.clientWidth;
     }
   }, [cells]);
+
+  // US-7 UI-10: a pinned day's cell is scrolled into view inside its OWN
+  // container (the page never scrolls), by direct scrollLeft assignment —
+  // instant in every motion mode, same posture as the park above. Cell
+  // position is read against the container via rects (design component-
+  // coupling: components compute nothing except getBoundingClientRect).
+  useEffect(() => {
+    if (pinnedDay === null) {
+      return;
+    }
+    const el = scrollRef.current;
+    const cellEl = el === null ? null : el.querySelector<HTMLElement>(`[data-day="${pinnedDay}"]`);
+    if (el === null || cellEl === null) {
+      return;
+    }
+    const view = el.getBoundingClientRect();
+    const cell = cellEl.getBoundingClientRect();
+    el.scrollLeft = scrollForPin(
+      el.scrollLeft,
+      el.scrollWidth,
+      el.clientWidth,
+      cell.left - view.left + el.scrollLeft,
+      cell.width,
+      PIN_MARGIN,
+    );
+  }, [pinnedDay]);
+
+  // One delegated handler set for the whole cell grid (design delegation
+  // table): every event resolves the cell behind the isValidYmd gate.
+  const handlePointerOver = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>): void => {
+      // touch never previews (AC-2); only mouse/pen schedule the 100 ms open
+      if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') {
+        return;
+      }
+      // UX trigger rule: pointer: fine AND pointerType mouse/pen. A desktop
+      // browser in touch emulation, or a touchscreen laptop, must not preview.
+      if (!isFinePointer()) {
+        return;
+      }
+      const day = dayFromEvent(event.target);
+      if (day !== null) {
+        controls.requestPreview(day);
+      }
+    },
+    [controls],
+  );
+
+  const handlePointerOut = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>): void => {
+      const day = dayFromEvent(event.target);
+      if (day !== null) {
+        controls.cancelPreview();
+      }
+    },
+    [controls],
+  );
+
+  const handleFocus = useCallback(
+    (event: React.FocusEvent<HTMLDivElement>): void => {
+      // the focus preview belongs to keyboard use on fine-pointer devices;
+      // touch activation also focuses the cell, and must never preview (AC-2)
+      if (!isFinePointer()) {
+        return;
+      }
+      const day = dayFromEvent(event.target);
+      if (day !== null) {
+        controls.openPreviewNow(day);
+      }
+    },
+    [controls],
+  );
+
+  const handleBlur = useCallback(
+    (event: React.FocusEvent<HTMLDivElement>): void => {
+      const day = dayFromEvent(event.target);
+      if (day !== null) {
+        controls.cancelPreview();
+      }
+    },
+    [controls],
+  );
+
+  const handleClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>): void => {
+      const day = dayFromEvent(event.target);
+      if (day !== null) {
+        controls.activate(day);
+      }
+    },
+    [controls],
+  );
+
+  // Preview anchor lookup — previewDay is isValidYmd-proven before mount,
+  // so the unquoted attribute selector is injection-safe.
+  const getAnchor = useCallback(
+    (): HTMLElement | null => document.querySelector<HTMLElement>(`[data-day="${previewDay as string}"]`),
+    [previewDay],
+  );
 
   const startWeekday = cells.length === 0 ? 0 : weekdayOfYmd(cells[0].day);
 
@@ -114,7 +265,14 @@ export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX
               </span>
             ))}
           </div>
-          <div className="activity-cell-grid">
+          <div
+            className="activity-cell-grid"
+            onPointerOver={handlePointerOver}
+            onPointerOut={handlePointerOut}
+            onFocus={handleFocus}
+            onBlur={handleBlur}
+            onClick={handleClick}
+          >
             {cells.map((cell, index) => {
               const level = levelFor(cell, quartiles);
               const style: CSSProperties =
@@ -122,10 +280,23 @@ export function ActivityGrid({ cells, quartiles }: ActivityGridProps): React.JSX
                   ? { backgroundColor: heatColor(level), gridRowStart: startWeekday + 1 }
                   : { backgroundColor: heatColor(level) };
               return (
-                <span key={cell.day} data-day={cell.day} data-level={level} className="activity-cell" style={style} />
+                <span
+                  key={cell.day}
+                  data-day={cell.day}
+                  data-level={level}
+                  tabIndex={-1}
+                  aria-describedby={previewDay === cell.day ? TOOLTIP_ID : undefined}
+                  className={
+                    'activity-cell' + (cell.day === pinnedDay ? ' activity-cell--pinned' : '')
+                  }
+                  style={style}
+                />
               );
             })}
           </div>
+          {previewDay !== null ? (
+            <DayPreview key={previewDay} detail={detailFor(details, previewDay)} getAnchor={getAnchor} />
+          ) : null}
         </div>
       </div>
     </div>

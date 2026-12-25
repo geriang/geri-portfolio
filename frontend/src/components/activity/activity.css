@@ -118,8 +118,11 @@
   /* Top offset = the vertical space actually reserved above the cell rows
      (month band + band gap), derived from the same custom properties the
      month row consumes. The side gutter stays the original spacing token
-     value; only the top offset is derived per task 17. */
-  margin-top: calc(var(--heat-band) + var(--heat-band-gap));
+     value; only the top offset is derived per task 17. US-7 adds the
+     scroll container's 2 px top padding (focus-ring room, design-system
+     §8.4) to the same sum, so the labels keep centring their annotated
+     rows unchanged. */
+  margin-top: calc(var(--heat-band) + var(--heat-band-gap) + 2px);
   margin-right: 4px;
 }
 .activity-weekday-label {
@@ -136,12 +139,16 @@
   color: var(--a-muted);
 }
 
-/* Scroll container: inner horizontal scroll only (page never scrolls sideways). */
+/* Scroll container: inner horizontal scroll only (page never scrolls sideways).
+   padding: 2 px (design-system §8.4, US-7) keeps cell focus rings inside the
+   painted area; it grows scrollWidth AND clientWidth equally, so US-6's
+   park assertion (scrollLeft == scrollWidth − clientWidth ±1) is unaffected. */
 .activity-grid-scroll {
   flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  padding: 2px;
 }
 .activity-grid-scroll:focus-visible {
   outline: 2px solid var(--a-focus-ring);
@@ -235,4 +242,240 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ *
+ * US-7 SCR-3: reserved details block (R2), pinned panel, preview
+ * tooltip and the cell hover/focus/pinned outlines. Geometry only —
+ * colours and the tooltip shadow arrive as custom properties set from
+ * the activityTokens facade (tokenPurity.test.ts fails on drift).
+ * ------------------------------------------------------------------ */
+
+/*
+ * R2 block: fixed height in EVERY ready state and empty height-reserving
+ * div during loading — the AC-5/UI-5 no-shift contract. 176 px fine /
+ * 200 px coarse (UX screen spec, fixed); margin-top 16 px below md,
+ * 24 px at md+ (spacing.4 / spacing.6). The content budget (design
+ * geometry addendum) keeps panel content inside 144/168 px inner height;
+ * pathological lists fall back to the panel's own overflow-y: auto.
+ */
+.activity-details-block {
+  box-sizing: border-box;
+  width: 100%;
+  height: 176px;
+  margin-top: 16px;
+}
+@media (min-width: 768px) {
+  .activity-details-block {
+    margin-top: 24px;
+  }
+}
+@media (pointer: coarse) {
+  .activity-details-block {
+    height: 200px;
+  }
+}
+
+/* Panel card (UX SCR-3b): raised surface (var from the facade), 1 px
+   border, radius lg 8, padding 16, inner scroll for pathological lists. */
+.activity-panel {
+  box-sizing: border-box;
+  height: 100%;
+  background-color: var(--a-raised);
+  border: 1px solid var(--a-border);
+  border-radius: 8px;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+/* Prompt state: the approved copy centred in the reserved card. */
+.activity-panel-prompt {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+  margin: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* P1 header row: date title + close control. */
+.activity-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.activity-panel-date {
+  font-family: var(--a-font-heading);
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--a-text);
+  margin: 0;
+}
+/*
+ * P1b close control (proposed new variant, UX Components): icon-only
+ * secondary button at the token control heights (size.controlHeight /
+ * controlHeightCoarse), pulled 4 px into the card padding on top/right
+ * (design geometry addendum).
+ */
+.activity-panel-close {
+  flex: 0 0 auto;
+  min-width: 40px;
+  height: 40px;
+  margin: -4px -4px 0 0;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  border: 1px solid var(--a-border);
+  border-radius: 6px;
+  color: var(--a-text);
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .activity-panel-close {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+.activity-panel-close:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+/* Focus-keeping (UX screen: the close keeps focus when it was activated by
+   keyboard): the control stays mounted in the prompt state. It cannot be
+   visibility:hidden — Chromium blurs a focused element that turns
+   non-focusable that way (verified on the built export) — so it is faded
+   out and click-dead instead, with tabIndex -1 and aria-hidden dropping it
+   from the tab order and the a11y tree (component-side). */
+.activity-panel-close--idle {
+  opacity: 0;
+  pointer-events: none;
+}
+/* Decorative icon (aria-hidden): minTarget-sized box inside the button. */
+.activity-panel-close-icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* Gap-day statement between head and stats (AC-4). */
+.activity-panel-none {
+  font-family: var(--a-font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-text);
+  margin: 8px 0;
+}
+
+/* P2 stat row: three equal columns (UX Responsive), summary-tile language. */
+.activity-panel-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  /* 4 px below the head, 8 px below the row (design addendum). */
+  margin: 4px 0 8px 0;
+}
+.activity-panel-label {
+  display: block;
+  font-family: var(--a-font-body);
+  font-size: 14px;
+  color: var(--a-muted);
+}
+.activity-panel-value {
+  display: block;
+  font-family: var(--a-font-heading);
+  font-weight: 700;
+  font-size: 22px;
+  color: var(--a-text);
+}
+
+/* P3 list rows: label + comma-separated values, wrap, 4 px between rows. */
+.activity-panel-list {
+  font-family: var(--a-font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-text);
+  margin: 4px 0 0 0;
+}
+.activity-panel-values {
+  color: var(--a-text);
+}
+
+/*
+ * SCR-3a tooltip: fixed overlay layer rendered through a portal to
+ * document.body — never a scroll-container descendant, so it cannot clip
+ * (design-system §8.4) and cannot shift anything (AC-5). Raised surface
+ * and shadow arrive as custom properties from the facade (no hex/rgba in
+ * this file); z-index 30 is the tokens' zIndex.tooltip (30, unitless).
+ */
+.activity-tooltip {
+  position: fixed;
+  z-index: 30;
+  box-sizing: border-box;
+  max-width: 280px;
+  background-color: var(--a-raised);
+  border: 1px solid var(--a-border);
+  border-radius: 6px;
+  box-shadow: var(--a-tooltip-shadow);
+  padding: 12px;
+  font-family: var(--a-font-body);
+  color: var(--a-text);
+}
+.activity-tooltip-title {
+  font-family: var(--a-font-heading);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 1.2;
+  color: var(--a-text);
+  margin: 0 0 8px 0;
+}
+.activity-tooltip-none {
+  font-family: var(--a-font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-text);
+  margin: 0 0 8px 0;
+}
+/* T2/T3 rows: label left muted, value right bold; 4 px row gaps (UX). */
+.activity-tooltip-rows {
+  display: grid;
+  row-gap: 4px;
+}
+.activity-tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.activity-tooltip-label {
+  color: var(--a-muted);
+}
+.activity-tooltip-value {
+  color: var(--a-text);
+  font-weight: 700;
+  text-align: right;
+}
+
+/* Heat cell interaction outlines (UX Components — heat cell row): hover on
+   fine pointers only (touch shows nothing), focus ring for keyboard,
+   pinned outline from the tokens' heat.pinnedOutline (var, fill unchanged). */
+@media (pointer: fine) {
+  .activity-cell:hover {
+    outline: 1px solid var(--a-text);
+  }
+}
+.activity-cell:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+.activity-cell--pinned {
+  outline: 2px solid var(--a-pinned-outline);
+  outline-offset: 1px;
 }
