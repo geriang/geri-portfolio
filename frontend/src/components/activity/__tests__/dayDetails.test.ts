@@ -8,7 +8,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { buildDayDetails, detailFor, formatCount, formatDayLabel } from '../dayDetails';
 import type { DayDetail } from '../dayDetails';
-import { fixturePayload } from '../__fixtures__/activityFixture';
+import { fixturePayload, markerDayFixture } from '../__fixtures__/activityFixture';
+import { parseActivityPayload } from '../activityTypes';
 import type { ActivityGroupRow } from '../activityTypes';
 
 const rows = fixturePayload().rows;
@@ -162,5 +163,12 @@ describe('BR-4 source scan (no clock/locale formatting in the module)', () => {
   test('formatDayLabel/formatCount themselves never mention Date', () => {
     expect(formatDayLabel.toString()).not.toMatch(/Date/);
     expect(formatCount.toString()).not.toMatch(/Date/);
+  });
+});
+
+describe('markerDayFixture stays parseable (task 4)', () => {
+  test('the US-4 allow-list parser accepts it (bait only in never-displayed fields)', () => {
+    expect(parseActivityPayload(markerDayFixture())).not.toBeNull();
+    expect(parseActivityPayload(fixturePayload())).not.toBeNull();
   });
 });
