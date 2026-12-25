@@ -476,6 +476,91 @@
   text-align: right;
 }
 
+/* ------------------------------------------------------------------ *
+ * US-8 SCR-2 "R0": reserved totals block (heading + 5 summary tiles)
+ * between the intro and the grid. Geometry only — colours arrive via
+ * the section's custom properties (tokenPurity.test.ts fails on drift).
+ *
+ * Height bands are WIDTH-driven (identical for touch and mouse at the
+ * same width) and fixed in EVERY state — loading renders nothing inside
+ * the reserved div, ready/empty render content (US-8 screen Geometry
+ * table): ≥640 px = 1-line heading 24 + 16 + tile row 52 = 92 px;
+ * <640 px = 2-line heading 48 + 12 + 3×52 tiles + 2×12 row gaps = 240 px.
+ * ------------------------------------------------------------------ */
+.activity-totals-block {
+  box-sizing: border-box;
+  width: 100%;
+  height: 240px;
+  margin-bottom: 16px;
+}
+@media (min-width: 640px) {
+  .activity-totals-block {
+    height: 92px;
+  }
+}
+@media (min-width: 768px) {
+  .activity-totals-block {
+    margin-bottom: 24px;
+  }
+}
+
+/* Period heading: §9 "in text" sentence, body type, 65ch measure. */
+.activity-totals-heading {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--a-text);
+  max-width: 65ch;
+  margin: 0 0 12px 0;
+}
+@media (min-width: 640px) {
+  .activity-totals-heading {
+    margin-bottom: 16px;
+  }
+}
+
+/* Tile row: 2-column grid below 640 px (DOM order fills pairs), one
+   flex row from 640 px (screen Responsive table). */
+.activity-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  column-gap: 16px;
+  row-gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 640px) {
+  .activity-tiles {
+    display: flex;
+    column-gap: 16px;
+  }
+}
+
+/* Summary tile (§5): muted sm label over bold xl heading-font value.
+   No Card wrapper — US-6's single-surface-card decision stands; the
+   tiles are borderless label/value pairs inside the section card. */
+.activity-tile-label {
+  display: block;
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+}
+.activity-tile-value {
+  display: block;
+  font-family: var(--a-font-heading);
+  font-weight: 700;
+  font-size: 22px;
+  /* the screen's geometry counts this line at 27 px (22 × lineHeight
+     tight 1.2) — the same 700/1.2 stat-value pattern as the US-7 panel */
+  line-height: 1.2;
+  color: var(--a-text);
+  margin-top: 4px;
+}
+
 /* Heat cell interaction outlines (UX Components — heat cell row): hover on
    fine pointers only (touch shows nothing), focus ring for keyboard,
    pinned outline from the tokens' heat.pinnedOutline (var, fill unchanged). */
