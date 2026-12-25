@@ -77,14 +77,15 @@ describe('scrollForPin', () => {
   });
 
   test('never NaN for degenerate inputs (zero-width container, junk numbers)', () => {
-    for (const args of [
+    const cases: Array<[number, number, number, number, number, number]> = [
       [0, 0, 0, 0, 0, 0],
       [0, 1000, 0, 500, 12, 8],
       [0, Number.NaN, 1000, 500, 12, 8],
       [5, 1000, 1000, Number.NaN, 12, 8],
       [0, 1000, 1000, 500, 12, Number.POSITIVE_INFINITY],
-    ] as const) {
-      const result = scrollForPin(...args);
+    ];
+    for (const [sl, sw, cw, cl, cwi, m] of cases) {
+      const result = scrollForPin(sl, sw, cw, cl, cwi, m);
       expect(Number.isNaN(result)).toBe(false);
     }
     // finite-but-junk inputs leave the scroll position untouched
