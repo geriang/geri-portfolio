@@ -34,6 +34,30 @@ import type { ActivityPayload } from '../activityTypes';
 
 process.env.NEXT_PUBLIC_API_URL = 'http://api.test';
 
+/**
+ * jsdom has no matchMedia; the grid gates its preview paths on
+ * matchMedia('(pointer: fine)'), so the suite stubs it. Tests that want a
+ * coarse context set `finePointer` before rendering.
+ */
+let finePointer = true;
+beforeEach(() => {
+  finePointer = true;
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: finePointer && query === '(pointer: fine)',
+      media: query,
+      onchange: null,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }),
+  });
+});
+
 /** Independent in-test aggregate over payload rows (mirror of AC-1's wording). */
 function sumsFor(rows: ActivityPayload['rows'], day: string) {
   const dayRows = rows.filter(row => row.day_local === day);
@@ -408,3 +432,30 @@ function FIXTURE_TO_DAY_FOR_PIN(): string {
   }
   throw new Error('fixture lost its second pinned-day candidate');
 }
+
+describe('AC-2 media gate: a coarse device never previews', () => {
+  test('with matchMedia("(pointer: fine)") false, mouse hover and focus open nothing; click still pins', async () => {
+    finePointer = false;
+    jest.useFakeTimers();
+    try {
+      const container = await renderReady(fixturePayload());
+      const cell = cellOf(container, FIXTURE_DETAIL_DAY);
+
+      firePointer(cell, 'pointerover', 'mouse');
+      advance(400);
+      expect(tooltipEl()).toBeNull();
+
+      fireEvent.focus(cell);
+      advance(400);
+      expect(tooltipEl()).toBeNull();
+
+      // pinning is a click path, not a preview path: it stays available
+      fireEvent.click(cell);
+      expect(panelOf(container).textContent).toContain(
+        formatDayLabel(FIXTURE_DETAIL_DAY),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

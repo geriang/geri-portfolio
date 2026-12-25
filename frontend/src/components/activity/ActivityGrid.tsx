@@ -43,6 +43,16 @@ export interface ActivityGridProps {
 /** spacing.2 of slack on each side when scrolling a pinned cell into view. */
 const PIN_MARGIN = Number(String(tokenValue('spacing.2')).replace('px', ''));
 
+/**
+ * UX SCR-3a trigger rule: the preview is fine-pointer only — `pointer:
+ * fine` AND pointerType mouse/pen. Touch activation focuses the cell
+ * (tabIndex -1), so the focus path needs the same media gate as the hover
+ * path or a tap would show the preview (AC-2 forbids it).
+ */
+function isFinePointer(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches;
+}
+
 /** Resolve the event target to a validated cell day, else null. */
 function dayFromEvent(target: EventTarget | null): Ymd | null {
   if (!(target instanceof Element)) {
@@ -131,6 +141,11 @@ export function ActivityGrid({
       if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') {
         return;
       }
+      // UX trigger rule: pointer: fine AND pointerType mouse/pen. A desktop
+      // browser in touch emulation, or a touchscreen laptop, must not preview.
+      if (!isFinePointer()) {
+        return;
+      }
       const day = dayFromEvent(event.target);
       if (day !== null) {
         controls.requestPreview(day);
@@ -151,6 +166,11 @@ export function ActivityGrid({
 
   const handleFocus = useCallback(
     (event: React.FocusEvent<HTMLDivElement>): void => {
+      // the focus preview belongs to keyboard use on fine-pointer devices;
+      // touch activation also focuses the cell, and must never preview (AC-2)
+      if (!isFinePointer()) {
+        return;
+      }
       const day = dayFromEvent(event.target);
       if (day !== null) {
         controls.openPreviewNow(day);
