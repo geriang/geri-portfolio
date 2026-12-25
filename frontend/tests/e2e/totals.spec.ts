@@ -19,6 +19,7 @@ import {
   fixturePayload,
 } from '../../src/components/activity/__fixtures__/activityFixture';
 import { formatCount } from '../../src/components/activity/dayDetails';
+import { STREAK_UNIT_PLURAL, STREAK_UNIT_SINGULAR } from '../../src/components/activity/activityCopy';
 
 const HOME_URL = 'http://localhost:3000';
 const ACTIVITY_URL = 'http://localhost:8080/activity';
@@ -43,8 +44,12 @@ function fixtureSums(): { input: number; output: number; prompts: number } {
 
 /** The AC-2 streak rule over day_local sums, recomputed test-side. */
 function fixtureStreaks(): { current: number; longest: number } {
+  const payload = fixturePayload();
+  // anchoring at the last used day equals the asOf rule only because the
+  // fixture's asOfDate IS its to-day (guard keeps that equivalence honest)
+  expect(payload.metadata.asOfDate).toBe(FIXTURE_TO_DAY);
   const prompts = new Map<string, number>();
-  for (const r of fixturePayload().rows) {
+  for (const r of payload.rows) {
     prompts.set(r.day_local, (prompts.get(r.day_local) ?? 0) + r.prompt_count);
   }
   const used = (d: string): boolean => (prompts.get(d) ?? 0) > 0;
@@ -205,6 +210,8 @@ test.describe('fine pointer @1440 — reserved 92 px, zero shift', () => {
 
     const sums = fixtureSums();
     const streaks = fixtureStreaks();
+    const streakText = (n: number): string =>
+      `${n} ${n === 1 ? STREAK_UNIT_SINGULAR : STREAK_UNIT_PLURAL}`;
     // role query scoped to the tiles list — the page carries other lists
     // (footer), and list items are not named-from-content, so the AT-text
     // assertion below reads what a screen reader really receives per tile.
@@ -214,8 +221,8 @@ test.describe('fine pointer @1440 — reserved 92 px, zero shift', () => {
       'Input tokens' + formatCount(sums.input),
       'Output tokens' + formatCount(sums.output),
       'Prompts' + formatCount(sums.prompts),
-      'Current streak' + `${streaks.current} days`, // as-of is the fixture's TO day
-      'Longest streak' + `${streaks.longest} days`,
+      'Current streak' + streakText(streaks.current), // as-of is the fixture's TO day
+      'Longest streak' + streakText(streaks.longest),
     ]);
     await expect(
       page.locator('.activity-totals-heading'),

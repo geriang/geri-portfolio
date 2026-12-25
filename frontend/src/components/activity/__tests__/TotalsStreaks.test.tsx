@@ -195,6 +195,9 @@ describe('AC-1/UI-1: fixture totals and applied period', () => {
     expect(hiddenFigureOf(prompts)).toBe(formatCount(sums.prompts));
 
     // Streaks too: the fixture's recent run is recomputed day_local-side here.
+    // (Anchoring at the last used day equals the asOf rule only while the
+    // fixture's asOfDate is its to-day — the guard keeps that honest.)
+    expect(fixturePayload().metadata.asOfDate).toBe(FIXTURE_TO_DAY);
     const streaks = expectedStreaks(rows, FIXTURE_FROM_DAY, FIXTURE_TO_DAY, FIXTURE_TO_DAY);
     expect(streaks.current).toBeGreaterThan(1);
     expect(visibleTextOf(current)).toBe(`${streaks.current} ${streaks.current === 1 ? STREAK_UNIT_SINGULAR : STREAK_UNIT_PLURAL}`);
@@ -344,6 +347,7 @@ describe('displayed text allow-list', () => {
       output: rows.reduce((s, r) => s + r.output_tokens, 0),
       prompts: rows.reduce((s, r) => s + r.prompt_count, 0),
     };
+    expect(fixturePayload().metadata.asOfDate).toBe(FIXTURE_TO_DAY); // asOf ≡ to (guard)
     const streaks = expectedStreaks(rows, FIXTURE_FROM_DAY, FIXTURE_TO_DAY, FIXTURE_TO_DAY);
     const streakText = (n: number): string =>
       `${n} ${n === 1 ? STREAK_UNIT_SINGULAR : STREAK_UNIT_PLURAL}`;
