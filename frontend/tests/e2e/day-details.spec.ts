@@ -252,6 +252,41 @@ test.describe('fine pointer @1440 — no shift, reserved heights', () => {
     expect(geom.x).toBe(0); // the page itself never scrolled
     expect(geom.y).toBe(0);
   });
+  test('UX screen: a keyboard-activated close keeps focus on the control', async ({ page }) => {
+    await mockActivity(page);
+    await settle(page);
+    await jsClick(page, FIXTURE_DETAIL_DAY); // pin
+    await expect(page.locator('section.activity-panel')).toContainText(
+      formatDayLabel(FIXTURE_DETAIL_DAY),
+    );
+    const close = page.getByRole('button', { name: CLOSE_DAY });
+    await close.focus();
+    await page.keyboard.press('Enter'); // real keyboard activation
+    await expect(page.locator('.activity-panel-prompt')).toHaveText(PANEL_PROMPT);
+    const focus = await page.evaluate(() => {
+      const el = document.activeElement;
+      return {
+        cls: el === null ? null : el.className,
+        label: el === null ? null : el.getAttribute('aria-label'),
+        tabIndex: el === null ? null : (el as HTMLElement).tabIndex,
+      };
+    });
+    expect(focus.label).toBe(CLOSE_DAY); // focus stayed on the close control
+    expect(String(focus.cls)).toContain('activity-panel-close--idle'); // faded out…
+    expect(focus.tabIndex).toBe(-1); // …and off the tab order
+    // invisible to pointer and AT alike: no role query finds it
+    expect(await page.getByRole('button', { name: CLOSE_DAY }).count()).toBe(0);
+    // clicking the faded control is dead: a hit-test at its centre misses it
+    const dead = await page.evaluate(() => {
+      const btn = document.querySelector<HTMLElement>('.activity-panel-close--idle');
+      if (btn === null) {
+        throw new Error('idle control vanished');
+      }
+      const r = btn.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) !== btn;
+    });
+    expect(dead).toBe(true); // pointer-events: none
+  });
 });
 
 test.describe('fine pointer @1440 short viewport — tooltip flip near the top', () => {

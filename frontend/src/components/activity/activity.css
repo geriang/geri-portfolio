@@ -348,6 +348,16 @@
   outline: 2px solid var(--a-focus-ring);
   outline-offset: 2px;
 }
+/* Focus-keeping (UX screen: the close keeps focus when it was activated by
+   keyboard): the control stays mounted in the prompt state. It cannot be
+   visibility:hidden — Chromium blurs a focused element that turns
+   non-focusable that way (verified on the built export) — so it is faded
+   out and click-dead instead, with tabIndex -1 and aria-hidden dropping it
+   from the tab order and the a11y tree (component-side). */
+.activity-panel-close--idle {
+  opacity: 0;
+  pointer-events: none;
+}
 /* Decorative icon (aria-hidden): minTarget-sized box inside the button. */
 .activity-panel-close-icon {
   width: 24px;

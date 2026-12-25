@@ -31,43 +31,59 @@ export interface DayDetailsPanelProps {
 }
 
 export function DayDetailsPanel({ detail, onUnpin }: DayDetailsPanelProps): React.JSX.Element {
-  if (detail === null) {
-    return (
-      <section className="activity-panel" aria-label={DAY_DETAILS_LABEL} aria-live="polite">
-        <p className="activity-panel-prompt">{PANEL_PROMPT}</p>
-      </section>
-    );
-  }
-
-  const stats: Array<{ label: string; value: string }> = [
-    { label: ROW_INPUT, value: formatCount(detail.inputTokens) },
-    { label: ROW_OUTPUT, value: formatCount(detail.outputTokens) },
-    { label: ROW_PROMPTS, value: formatCount(detail.prompts) },
-  ];
-  const lists: Array<{ label: string; values: readonly string[] }> = detail.isEmpty
-    ? []
-    : [
-        { label: ROW_MODELS, values: detail.models },
-        { label: ROW_TASK_TYPES, values: detail.taskTypes },
-      ];
+  const stats: Array<{ label: string; value: string }> =
+    detail === null
+      ? []
+      : [
+          { label: ROW_INPUT, value: formatCount(detail.inputTokens) },
+          { label: ROW_OUTPUT, value: formatCount(detail.outputTokens) },
+          { label: ROW_PROMPTS, value: formatCount(detail.prompts) },
+        ];
+  const lists: Array<{ label: string; values: readonly string[] }> =
+    detail === null || detail.isEmpty
+      ? []
+      : [
+          { label: ROW_MODELS, values: detail.models },
+          { label: ROW_TASK_TYPES, values: detail.taskTypes },
+        ];
 
   return (
     <section className="activity-panel" aria-label={DAY_DETAILS_LABEL} aria-live="polite">
+      {/* One head in every state (flex row: day/prompt left, close right). */}
       <div className="activity-panel-head">
-        <h3 className="activity-panel-date">{formatDayLabel(detail.day)}</h3>
-        <button type="button" className="activity-panel-close" aria-label={CLOSE_DAY} onClick={onUnpin}>
+        {detail === null ? (
+          <p className="activity-panel-prompt">{PANEL_PROMPT}</p>
+        ) : (
+          <h3 className="activity-panel-date">{formatDayLabel(detail.day)}</h3>
+        )}
+        {/* UX screen: a keyboard activation of the close control keeps focus
+            on it. The button therefore never unmounts — in the prompt state
+            it is faded out (visibility:hidden would blur it, verified on the
+            built export), click-dead, off the tab order (tabIndex -1) and
+            out of the a11y tree (aria-hidden), so the DOM node — and its
+            focus — survives the unpin. */}
+        <button
+          type="button"
+          className={detail === null ? 'activity-panel-close activity-panel-close--idle' : 'activity-panel-close'}
+          aria-label={CLOSE_DAY}
+          aria-hidden={detail === null}
+          tabIndex={detail === null ? -1 : 0}
+          onClick={onUnpin}
+        >
           <XMarkIcon aria-hidden={true} className="activity-panel-close-icon" />
         </button>
       </div>
-      {detail.isEmpty ? <p className="activity-panel-none">{NO_ACTIVITY}</p> : null}
-      <div className="activity-panel-stats">
-        {stats.map(stat => (
-          <div key={stat.label} className="activity-panel-stat">
-            <span className="activity-panel-label">{stat.label}</span>
-            <span className="activity-panel-value">{stat.value}</span>
-          </div>
-        ))}
-      </div>
+      {detail !== null && detail.isEmpty ? <p className="activity-panel-none">{NO_ACTIVITY}</p> : null}
+      {detail === null ? null : (
+        <div className="activity-panel-stats">
+          {stats.map(stat => (
+            <div key={stat.label} className="activity-panel-stat">
+              <span className="activity-panel-label">{stat.label}</span>
+              <span className="activity-panel-value">{stat.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {lists
         .filter(list => list.values.length > 0)
         .map(list => (

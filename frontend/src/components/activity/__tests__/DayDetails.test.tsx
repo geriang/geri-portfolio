@@ -459,3 +459,24 @@ describe('AC-2 media gate: a coarse device never previews', () => {
     }
   });
 });
+
+describe('UX screen: the close keeps focus when activated by keyboard', () => {
+  test('unpinning leaves focus on the still-mounted control (hidden, off tab order)', async () => {
+    const container = await renderReady(fixturePayload());
+    fireEvent.click(cellOf(container, FIXTURE_DETAIL_DAY)); // pin
+    const close = screen.getByRole('button', { name: CLOSE_DAY });
+    close.focus();
+    expect(document.activeElement).toBe(close);
+
+    fireEvent.click(close); // activate
+    expect(panelOf(container).textContent).toBe(PANEL_PROMPT);
+    // the same DOM node survived the unpin and still carries focus, now
+    // hidden, out of the a11y tree and off the tab order
+    expect(document.activeElement).toBe(close);
+    expect(close.className).toContain('activity-panel-close--idle');
+    expect(close.getAttribute('aria-hidden')).toBe('true');
+    expect(close.tabIndex).toBe(-1);
+    // not discoverable as a control while the panel shows the prompt
+    expect(screen.queryByRole('button', { name: CLOSE_DAY })).toBeNull();
+  });
+});
