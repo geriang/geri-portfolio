@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>US-8 wireframe — Totals and streaks (SCR-2 totals block)</title>
+<style>
+  /* Token values from docs/ux/tokens.json (wireframe copies them for review only;
+     production code reads the tokens module). */
+  body { margin: 0; background: #000000; color: #fafafa;
+         font-family: "Roboto", system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  .wf-note { max-width: 1140px; margin: 24px auto 8px; padding: 0 16px;
+             color: #a3a3a3; font-size: 14px; }
+  .wf-note h1 { font-family: "Raleway", sans-serif; font-size: 22px; color: #fafafa; margin: 0 0 4px; }
+  .band { max-width: 1140px; margin: 0 auto 40px; padding: 32px 16px; }
+  .band.md { padding: 48px 16px; }
+  .card { background: #1a1a1a; border: 1px solid #3d3d3d; border-radius: 8px;
+          padding: 24px; box-sizing: border-box; }
+  .card.narrow-pad { padding: 16px; }
+  .heading { font-family: "Raleway", sans-serif; font-weight: 700; font-size: 28px;
+             line-height: 1.2; margin: 0 0 8px; }
+  .intro { font-size: 16px; line-height: 1.5; margin: 0 0 16px; max-width: 65ch; }
+  .intro.md { margin-bottom: 24px; }
+
+  /* R0 — totals block. Fixed band height in EVERY state: 92px from 640px, 240px below. */
+  .totals-block { height: 92px; margin-bottom: 16px; box-sizing: border-box; }
+  .totals-block.md-gap { margin-bottom: 24px; }
+  .totals-block.narrow { height: 240px; }
+  .totals-heading { font-size: 16px; line-height: 1.5; margin: 0 0 16px; }
+  .totals-block.narrow .totals-heading { margin-bottom: 12px; }
+
+  .tiles { list-style: none; margin: 0; padding: 0; display: flex; gap: 0 16px; }
+  .tiles.wrapped { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; row-gap: 12px; }
+  .tile { height: 52px; box-sizing: border-box; }
+  .tile-label { display: block; font-size: 14px; line-height: 1.5; color: #a3a3a3; }
+  .tile-value { display: block; margin-top: 4px; font-family: "Raleway", sans-serif;
+                font-weight: 700; font-size: 22px; line-height: 1.2; color: #fafafa; }
+  /* Visually hidden full figure (AC-5). Shown in brackets here for review only. */
+  .sr-demo { font-weight: 400; font-size: 13px; color: #6b6b6b; }
+
+  /* Reserved-empty loading placeholder: dashed outline is a wireframe annotation,
+     not a shipped style. */
+  .reserved-empty { border: 1px dashed #3d3d3d; border-radius: 4px; color: #6b6b6b;
+                    font-size: 12px; display: flex; align-items: center; justify-content: center; }
+
+  /* Grey placeholder for the grid block below (US-6 owns it; shown to prove no shift). */
+  .grid-placeholder { height: 122px; border: 1px dashed #3d3d3d; border-radius: 4px; color: #6b6b6b;
+                      font-size: 12px; display: flex; align-items: center; justify-content: center; }
+  .grid-placeholder.coarse { height: 184px; }
+
+  .phone { max-width: 392px; }
+</style>
+</head>
+<body>
+
+<div class="wf-note">
+  <h1>US-8 — Totals and streaks · SCR-2 totals block region</h1>
+  Wireframe for review only. Static mock, token values inline, placeholder data.
+  Dashed outlines are annotations, not shipped styles.
+</div>
+
+<!-- ============ STATE: ready (data), width >= 768 px ============ -->
+<div class="wf-note">1 · Ready (data) — md+ (block height fixed 92 px; tiles one row; heading names the payload's applied from/to)</div>
+<section class="band md" aria-label="activity section mock">
+  <div class="card">
+    <h2 class="heading">AI usage activity</h2>
+    <p class="intro md">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+
+    <div class="totals-block md-gap">
+      <p class="totals-heading">1,284,900 prompts from 1 Dec 2025 to 30 Nov 2026</p>
+      <ul class="tiles">
+        <li class="tile"><span class="tile-label">Input tokens</span><span class="tile-value">1.28M <span class="sr-demo">[AT: 1,284,900]</span></span></li>
+        <li class="tile"><span class="tile-label">Output tokens</span><span class="tile-value">312.4k <span class="sr-demo">[AT: 312,410]</span></span></li>
+        <li class="tile"><span class="tile-label">Prompts</span><span class="tile-value">18.2k <span class="sr-demo">[AT: 18,240]</span></span></li>
+        <li class="tile"><span class="tile-label">Current streak</span><span class="tile-value">12 days</span></li>
+        <li class="tile"><span class="tile-label">Longest streak</span><span class="tile-value">41 days</span></li>
+      </ul>
+    </div>
+
+    <div class="grid-placeholder">day grid (US-6) — unchanged, sits 24 px below the totals block in every state</div>
+  </div>
+</section>
+
+<!-- ============ STATE: ready (data), 640–767 px ============ -->
+<div class="wf-note">2 · Ready (data) — 640–767 px (still one row, 92 px; block margin-bottom 16 px)</div>
+<section class="band" style="max-width:700px" aria-label="activity section mock">
+  <div class="card">
+    <h2 class="heading">AI usage activity</h2>
+    <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+    <div class="totals-block">
+      <p class="totals-heading">1,284,900 prompts from 1 Dec 2025 to 30 Nov 2026</p>
+      <ul class="tiles">
+        <li class="tile"><span class="tile-label">Input tokens</span><span class="tile-value">1.28M</span></li>
+        <li class="tile"><span class="tile-label">Output tokens</span><span class="tile-value">312.4k</span></li>
+        <li class="tile"><span class="tile-label">Prompts</span><span class="tile-value">18.2k</span></li>
+        <li class="tile"><span class="tile-label">Current streak</span><span class="tile-value">12 days</span></li>
+        <li class="tile"><span class="tile-label">Longest streak</span><span class="tile-value">41 days</span></li>
+      </ul>
+    </div>
+    <div class="grid-placeholder">day grid (US-6)</div>
+  </div>
+</section>
+
+<!-- ============ STATE: ready (data), 360 px — 2-column wrap ============ -->
+<div class="wf-note">3 · Ready (data) — 360 px viewport (heading up to 2 lines; tiles 2-column grid, 3 rows; block fixed 240 px; no page h-scroll)</div>
+<section class="band phone" aria-label="activity section mock">
+  <div class="card narrow-pad">
+    <h2 class="heading">AI usage activity</h2>
+    <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+    <div class="totals-block narrow">
+      <p class="totals-heading">1,284,900 prompts from 1 Dec 2025 to 30 Nov 2026</p>
+      <ul class="tiles wrapped">
+        <li class="tile"><span class="tile-label">Input tokens</span><span class="tile-value">1.28M</span></li>
+        <li class="tile"><span class="tile-label">Output tokens</span><span class="tile-value">312.4k</span></li>
+        <li class="tile"><span class="tile-label">Prompts</span><span class="tile-value">18.2k</span></li>
+        <li class="tile"><span class="tile-label">Current streak</span><span class="tile-value">12 days</span></li>
+        <li class="tile"><span class="tile-label">Longest streak</span><span class="tile-value">41 days</span></li>
+      </ul>
+    </div>
+    <div class="grid-placeholder coarse">day grid (US-6, coarse cells, own scroller)</div>
+  </div>
+</section>
+
+<!-- ============ STATE: loading — reserved, empty ============ -->
+<div class="wf-note">4 · Loading — block reserved but EMPTY (owner answer; US-6 loading textContent stays byte-exact). Same 92 px / 240 px band as ready.</div>
+<section class="band md" aria-label="activity section mock">
+  <div class="card">
+    <h2 class="heading">AI usage activity</h2>
+    <p class="intro md">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+    <div class="totals-block md-gap reserved-empty">reserved 92 px — nothing rendered (skeleton bars of §5 are the recorded deviation, OQ-U8-2)</div>
+    <div class="grid-placeholder">day grid area (US-6 skeleton)</div>
+  </div>
+</section>
+
+<!-- ============ STATE: ready (empty payload) — zero state ============ -->
+<div class="wf-note">5 · Ready, rows: [] — literal zeros everywhere (AC-4); block present, never hidden, no “–”, no message (empty-state copy is US-11's)</div>
+<section class="band md" aria-label="activity section mock">
+  <div class="card">
+    <h2 class="heading">AI usage activity</h2>
+    <p class="intro md">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+    <div class="totals-block md-gap">
+      <p class="totals-heading">0 prompts from 1 Dec 2025 to 30 Nov 2026</p>
+      <ul class="tiles">
+        <li class="tile"><span class="tile-label">Input tokens</span><span class="tile-value">0</span></li>
+        <li class="tile"><span class="tile-label">Output tokens</span><span class="tile-value">0</span></li>
+        <li class="tile"><span class="tile-label">Prompts</span><span class="tile-value">0</span></li>
+        <li class="tile"><span class="tile-label">Current streak</span><span class="tile-value">0 days</span></li>
+        <li class="tile"><span class="tile-label">Longest streak</span><span class="tile-value">0 days</span></li>
+      </ul>
+    </div>
+    <div class="grid-placeholder">day grid (US-6) — all level-0 cells</div>
+  </div>
+</section>
+
+<!-- ============ STATE: short-form boundary samples (AC-5) ============ -->
+<div class="wf-note">6 · Formatter reference — visible short form and the full figure assistive tech receives (brackets are a review annotation)</div>
+<section class="band md" aria-label="formatter reference">
+  <div class="card">
+    <ul class="tiles" style="flex-wrap:wrap; row-gap:12px;">
+      <li class="tile"><span class="tile-label">999 shows</span><span class="tile-value">999 <span class="sr-demo">[AT: 999]</span></span></li>
+      <li class="tile"><span class="tile-label">1 000 shows</span><span class="tile-value">1,000 <span class="sr-demo">[AT: 1,000]</span></span></li>
+      <li class="tile"><span class="tile-label">9 999 shows</span><span class="tile-value">9,999 <span class="sr-demo">[AT: 9,999]</span></span></li>
+      <li class="tile"><span class="tile-label">10 000 shows</span><span class="tile-value">10k <span class="sr-demo">[AT: 10,000]</span></span></li>
+      <li class="tile"><span class="tile-label">18 240 shows</span><span class="tile-value">18.2k <span class="sr-demo">[AT: 18,240]</span></span></li>
+      <li class="tile"><span class="tile-label">999 500 shows</span><span class="tile-value">999.5k <span class="sr-demo">[AT: 999,500]</span></span></li>
+      <li class="tile"><span class="tile-label">999 999 shows</span><span class="tile-value">1M <span class="sr-demo">[AT: 999,999]</span></span></li>
+      <li class="tile"><span class="tile-label">1 234 567 shows</span><span class="tile-value">1.23M <span class="sr-demo">[AT: 1,234,567]</span></span></li>
+    </ul>
+  </div>
+</section>
+
+</body>
+</html>
