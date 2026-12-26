@@ -9,8 +9,17 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { TOP_N, computeSplits, largestRemainderShares } from '../splits';
+import { computeQuartiles, levelFor } from '../intensity';
+import { parseActivityPayload } from '../activityTypes';
 import type { ActivityGroupRow } from '../activityTypes';
 import type { Measure } from '../measure';
+import {
+  SPLITS_LAST_UPDATED,
+  SPLITS_METADATA_DECOY,
+  SPLITS_MODELS,
+  SPLITS_TASK_TYPES,
+  splitsFixture,
+} from '../__fixtures__/activityFixture';
 
 const row = (
   day_local: string,
@@ -181,6 +190,136 @@ describe('largestRemainderShares (AC-3 shares)', () => {
     const shares = largestRemainderShares(values);
     expect(shares).toEqual([39, 27, 13, 7, 4, 3, 3, 2, 2]);
     expect(shares.reduce((s, v) => s + v, 0)).toBe(100);
+  });
+});
+
+describe('splitsFixture self-pins (design §Fixtures — AC-3/AC-4 support)', () => {
+  const payload = splitsFixture();
+
+  test('parseable by the allow-list parser (exact key sets)', () => {
+    expect(parseActivityPayload(payload)).not.toBeNull();
+  });
+
+  test('two builds serialize byte-identically (transportation determinism)', () => {
+    expect(JSON.stringify(splitsFixture())).toBe(JSON.stringify(splitsFixture()));
+  });
+
+  const modelTable: Array<[Measure, Array<[string, number, number]>]> = [
+    [
+      'tokens',
+      [
+        ['example/Model-A', 12410, 39],
+        ['example/Model-B', 8600, 27],
+        ['example/Model-C', 4000, 13],
+        ['example/Model-D', 2300, 7],
+        ['example/Model-E', 1400, 4],
+        ['example/Model-F', 1100, 3],
+        ['example/model-g', 900, 3],
+        ['example/Model-H', 700, 2],
+        ['example/Model-{I}', 500, 2],
+      ],
+    ],
+    [
+      'prompts',
+      [
+        ['example/Model-A', 620, 30],
+        ['example/Model-B', 420, 21],
+        ['example/Model-C', 260, 13],
+        ['example/Model-D', 230, 11],
+        ['example/Model-E', 200, 10],
+        ['example/Model-F', 120, 6],
+        ['example/model-g', 90, 4],
+        ['example/Model-H', 70, 3],
+        ['example/Model-{I}', 40, 2],
+      ],
+    ],
+  ];
+  const taskTable: Array<[Measure, Array<[string, number, number]>]> = [
+    [
+      'tokens',
+      [
+        ['Coding/implementation', 17200, 54],
+        ['Debugging/fixing', 8000, 25],
+        ['Uncategorised', 6710, 21],
+      ],
+    ],
+    [
+      'prompts',
+      [
+        ['Coding/implementation', 900, 44],
+        ['Debugging/fixing', 640, 31],
+        ['Uncategorised', 510, 25],
+      ],
+    ],
+  ];
+
+  for (const [measure, expected] of modelTable) {
+    test(`models/${measure}: marginals recomputed from the rows equal the UX table`, () => {
+      const entries = computeSplits(payload.rows, payload.metadata.models, 'model', measure);
+      expect(entries.map(e => [e.name, e.value, e.sharePercent])).toEqual(expected);
+      expect(entries.reduce((s, e) => s + e.sharePercent, 0)).toBe(100);
+    });
+  }
+
+  for (const [measure, expected] of taskTable) {
+    test(`task_type/${measure}: marginals recomputed from the rows equal the UX table`, () => {
+      const entries = computeSplits(payload.rows, payload.metadata.taskTypes, 'task_type', measure);
+      expect(entries.map(e => [e.name, e.value, e.sharePercent])).toEqual(expected);
+      expect(entries.reduce((s, e) => s + e.sharePercent, 0)).toBe(100);
+    });
+  }
+
+  test('the metadata decoy sits in metadata.models and in NO split', () => {
+    expect(payload.metadata.models).toContain(SPLITS_METADATA_DECOY);
+    for (const measure of ['tokens', 'prompts'] as const) {
+      const names = computeSplits(payload.rows, payload.metadata.models, 'model', measure).map(e => e.name);
+      expect(names).not.toContain(SPLITS_METADATA_DECOY);
+      expect(new Set(names)).toEqual(new Set<string>(SPLITS_MODELS));
+    }
+  });
+
+  test('lastUpdated is a UTC instant whose UTC date ≠ its Asia/Singapore date', () => {
+    const utcDate = SPLITS_LAST_UPDATED.slice(0, 10);
+    const sgtDate = new Date(Date.parse(SPLITS_LAST_UPDATED) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    expect(utcDate).toBe('2026-11-26');
+    expect(sgtDate).toBe('2026-11-27');
+  });
+
+  test('the day series spans the quartile levels under BOTH measures (5-level spread)', () => {
+    for (const measure of ['tokens', 'prompts'] as const) {
+      const byDay = new Map<string, { tokens: number; prompts: number }>();
+      for (const row of payload.rows) {
+        const prev = byDay.get(row.day_local) ?? { tokens: 0, prompts: 0 };
+        byDay.set(row.day_local, {
+          tokens: prev.tokens + row.input_tokens + row.output_tokens,
+          prompts: prev.prompts + row.prompt_count,
+        });
+      }
+      const cells = [...byDay.values()];
+      const quartiles = computeQuartiles(
+        cells.map(cell => (measure === 'tokens' ? cell.tokens : cell.prompts)).filter(v => v > 0),
+      );
+      expect(quartiles).not.toBeNull();
+      const levels = new Set(
+        cells.map(cell =>
+          levelFor({ tokens: cell.tokens, prompts: cell.prompts, isEmpty: false }, quartiles, measure),
+        ),
+      );
+      for (const level of [1, 2, 3, 4]) {
+        expect(levels.has(level as 1 | 2 | 3 | 4)).toBe(true);
+      }
+    }
+  });
+
+  test('no MK- bait sits in any displayed field (marker lives in tool only)', () => {
+    for (const row of payload.rows) {
+      expect(row.model).not.toMatch(/MK-/);
+      expect(row.task_type).not.toMatch(/MK-/);
+      expect(row.day_local).not.toMatch(/MK-/);
+      expect(row.tool).toMatch(/MK-/); // planted bait — never displayed
+    }
+    expect(payload.metadata.models.some(n => /MK-/.test(n))).toBe(false);
+    expect(payload.metadata.taskTypes.some(n => /MK-/.test(n))).toBe(false);
   });
 });
 
