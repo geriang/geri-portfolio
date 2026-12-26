@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>US-11 wireframe — Offline fallback and empty states</title>
+<style>
+/* All values copied from docs/ux/tokens.json (approved) or derived with the
+   derivation stated in the screen spec. No scripts, no external resources;
+   icons are decorative inline SVG (aria-hidden), fonts are local stacks.
+   Placeholder data only (aliased models, BR-6 task types, generated counts).
+   FINE-pointer geometry shown (controls 40 px; coarse pointer sees 44 px). */
+:root {
+  --page:#000000; --surface:#1a1a1a; --raised:#262626;
+  --text:#fafafa; --muted:#a3a3a3; --disabled:#6b6b6b;
+  --border:#3d3d3d; --border-strong:#8a8a8a;
+  --primary:#ff5c5c; --primary-hover:#ff7a7a; --on-primary:#0a0a0a; --ring:#fafafa;
+  --l0:#2e2e2e; --l1:#b83b43; --l2:#d44a52; --l3:#ee5a60; --l4:#ffb3b3;
+  --track:#2e2e2e; --fill:#ff5c5c;
+  --warn-surface:#2a2210; --info-surface:#121f33;
+  --body:"Roboto", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --heading:"Raleway", sans-serif;
+}
+* { box-sizing:border-box; }
+body { background:var(--page); color:var(--text); font:400 16px/1.5 var(--body); margin:0; padding:32px 24px; }
+h1.doc { font:700 28px/1.2 var(--heading); margin:0 0 8px; }
+h2.doc { font:700 22px/1.2 var(--heading); margin:48px 0 4px; }
+p.note { color:var(--muted); font-size:14px; margin:0 0 16px; max-width:960px; }
+.frame { max-width:1140px; margin:0 auto; padding:0 16px; }
+.frame.narrow { width:392px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px; }
+@media (min-width:640px){ .card { padding:24px; } }
+.h2 { font:700 28px/1.2 var(--heading); margin:0 0 8px; }
+@media (min-width:768px){ .h2 { font-size:36px; } }
+.intro { color:var(--text); max-width:65ch; margin:0 0 16px; } /* US-6 shipped: 16 below md, 24 from 768 */
+@media (min-width:768px){ .intro { margin-bottom:24px; } }
+
+/* unchanged regions (placeholders) */
+.measure-block { height:44px; padding:2px; display:flex; align-items:center; gap:8px; margin-bottom:16px; } /* US-9: mb 16, 24 from 768 (mirrors shipped US-8 totals block) */
+@media (min-width:768px){ .measure-block { margin-bottom:24px; } }
+.pill { display:inline-flex; border:1px solid var(--border-strong); border-radius:9999px; height:40px; }
+.radio { display:inline-flex; align-items:center; gap:4px; height:38px; padding:0 16px; border:0;
+         background:transparent; color:var(--text); font:400 14px/1.5 var(--body); border-radius:9999px; }
+.radio.sel { background:var(--primary); color:var(--on-primary); }
+.measure-label { font-size:14px; color:var(--muted); }
+.totals { height:92px; display:flex; gap:16px; align-items:flex-end; margin-bottom:16px; }
+@media (min-width:768px){ .totals { margin-bottom:24px; } }
+.frame.narrow .totals { height:240px; flex-wrap:wrap; align-items:flex-start; }
+.tile { min-width:88px; }
+.tile .lab { font-size:14px; color:var(--muted); }
+.tile .val { font:700 22px/1.2 var(--heading); }
+.gridblock { height:122px; border-radius:6px; padding:2px; position:relative; }
+.cells { display:flex; gap:3px; }
+.col { display:flex; flex-direction:column; gap:3px; }
+.cell { width:12px; height:12px; border-radius:2px; }
+.details { height:176px; margin-top:16px; background:var(--raised); border-radius:6px; color:var(--disabled);
+           font-size:12px; display:flex; align-items:center; justify-content:center; } /* US-7 shipped: 176 px fine / 200 px coarse */
+.splits { display:grid; grid-template-columns:1fr; gap:16px; margin-top:24px; }
+@media (min-width:768px){ .splits { grid-template-columns:1fr 1fr; gap:24px; } }
+.frame.narrow .splits { grid-template-columns:1fr; }
+.split { height:255px; display:flex; flex-direction:column; }
+.split h3 { font:700 18px/1.2 var(--heading); margin:0 0 8px; }
+.rows { height:197px; margin:0; padding:0; list-style:none; display:flex; flex-direction:column; gap:8px; }
+.rowline { display:flex; justify-content:space-between; gap:12px; height:21px; }
+.name { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fig { font-size:14px; color:var(--muted); white-space:nowrap; }
+.bar { height:8px; margin-top:4px; background:var(--track); border-radius:4px; overflow:hidden; }
+.bar i { display:block; height:100%; background:var(--fill); border-radius:4px; }
+.ph { background:var(--raised); border-radius:6px; color:var(--disabled); font-size:12px;
+      display:flex; align-items:center; justify-content:center; }
+
+/* ---- R-N status band: 74 px from 768 · 95 px 640–767 · 139 px below 640;
+       constant in every variant at a given width (spec §Geometry). Margins mirror
+       the shipped US-8 totals block (16 px, 24 px from 768). ---- */
+.status-band { height:74px; border-radius:6px; padding:12px; margin-bottom:16px;
+               display:flex; align-items:center; }
+@media (min-width:640px) and (max-width:767.98px){ .status-band { height:95px; } }
+@media (min-width:768px){ .status-band { margin-bottom:24px; } }
+/* Phone mock (fixed 392 px frame — media queries follow the real viewport,
+   so phone geometry is class-pinned here, not viewport-driven). */
+.frame.narrow .measure-block, .frame.narrow .totals, .frame.narrow .status-band, .frame.narrow .intro { margin-bottom:16px; }
+.frame.narrow .status-band { height:139px; }
+.band-plain { font-size:14px; color:var(--muted); }           /* variants 3–5 (no surface) */
+.band-rowwrap { display:grid; gap:8px; width:100%; }
+.notice { display:flex; align-items:center; gap:8px; width:100%; } /* §5 Notice row */
+@media (min-width:640px){ .notice { min-height:40px; } }
+.notice.warn { background:var(--warn-surface); }               /* statusSurface.warning */
+.notice.info { background:var(--info-surface); }               /* statusSurface.info */
+.notice { border-radius:6px; }                                 /* radius.md */
+.notice .ico { flex:0 0 16px; width:16px; height:16px; }       /* no icon token — mirrors §5 Spinner's 16 px ring */
+.notice .txt { font-size:14px; color:var(--text); }
+/* Phone stacked notice: icon | text on the first band of lines, Retry on its
+   own 44 px reserved row (44 px coarse minimum held in both pointer modes
+   below md — spec §Geometry; the 40 px fine-pointer button centres in it). */
+.frame.narrow .notice { display:grid; grid-template-columns:16px 1fr; grid-template-rows:auto 44px;
+                        column-gap:8px; row-gap:8px; align-items:start; }
+.frame.narrow .notice .ico { margin-top:3px; }                 /* derivation: (21 − 16)/2 ≈ 3 — optical centre on the first 21 px sm text line; non-token, review artefact only */
+.frame.narrow .notice .retry { grid-column:2; justify-self:start; } /* Retry under the text, not under the icon */
+.retry { flex:0 0 auto; height:40px; padding:0 16px; border-radius:6px; border:1px solid var(--border-strong);
+         background:transparent; color:var(--text); font:400 14px/1.5 var(--body);
+         display:inline-flex; align-items:center; gap:8px; } /* radius: §4 controls radius 6 px = radius.md */
+.retry.retry-focus { outline:2px solid var(--ring); outline-offset:2px; }
+.retry.busy { color:var(--disabled); border-color:var(--disabled); }
+.spin { width:16px; height:16px; border-radius:9999px; border:2px solid currentColor; border-top-color:transparent; } /* §5 Spinner: 16 px ring */
+@media (prefers-reduced-motion: reduce){ .spin { border-top-color:currentColor; } }
+
+/* unavailable notice inside the grid block (centred, cells not drawn;
+   width fits content, capped only at the card inner width — no baseline max-width).
+   Discrete notice: its own spacing.3 padding — the grid fit 42+8+40+2×12 = 114 ≤ 122
+   counts it (variant 1 sits as a fill on the band itself, whose 12 px padding IS
+   the surface padding — spec §Geometry). */
+.grid-notice { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; }
+.grid-notice .notice { padding:12px; }
+
+.tag { font-size:12px; color:var(--disabled); }
+table.spec { border-collapse:collapse; font-size:14px; margin-top:8px; }
+table.spec th, table.spec td { border:1px solid var(--border); padding:6px 10px; text-align:left; }
+table.spec th { color:var(--muted); font-weight:500; }
+</style>
+</head>
+<body>
+
+<h1 class="doc">US-11 — Offline fallback and empty states</h1>
+<p class="note">Review artefact for <code>docs/ux/screens/US-11-offline-fallback-empty-states.md</code> (Status: approved — owner, 2026-12-26).
+One new region — the <b>status band (R-N)</b> between the US-9 toolbar and the US-8 totals block —
+plus the in-grid unavailable notice. The band is always reserved (74 px from 768 px / 95 px 640–767 px /
+139 px below 640 px; grid block 122 px fine / 184 px coarse) so no state ever shifts the card.
+Announcement is single-sourced: each notice carries its own <code>role="status"</code>; the band itself is not a live region.
+§9 approved copy only.</p>
+
+<h2 class="doc">1 · Desktop — ready (live), band variant 5</h2>
+<p class="note">Normal render. Band = the §9 last-updated line, payload metadata only, muted text, no surface. This is the state US-6 shipped without (FR-18 closes here).</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill"><button class="radio sel">Tokens</button><button class="radio">Prompts</button></div>
+  </div>
+  <div class="status-band"><span class="band-plain">Last updated 26 Dec 2026, 00:15 (Singapore time)</span></div>
+  <div class="totals">
+    <div class="tile"><div class="lab">Input tokens</div><div class="val">21.3k</div></div>
+    <div class="tile"><div class="lab">Output tokens</div><div class="val">10.6k</div></div>
+    <div class="tile"><div class="lab">Prompts</div><div class="val">2,050</div></div>
+    <div class="tile"><div class="lab">Current streak</div><div class="val">8 days</div></div>
+    <div class="tile"><div class="lab">Longest streak</div><div class="val">21 days</div></div>
+  </div>
+  <div class="gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l4)"></span><span class="cell" style="background:var(--l1)"></span></div>
+  </div></div>
+  <div class="details">US-7 day-details block — unchanged</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3><ul class="rows">
+      <li><div class="rowline"><span class="name">example/Model-A</span><span class="fig">12.4k · 39%</span></div><div class="bar"><i style="width:39%"></i></div></li>
+      <li><div class="rowline"><span class="name">example/Model-B</span><span class="fig">8,600 · 27%</span></div><div class="bar"><i style="width:27%"></i></div></li>
+      <li><div class="rowline"><span class="name">example/Model-C</span><span class="fig">4,000 · 13%</span></div><div class="bar"><i style="width:13%"></i></div></li>
+    </ul></div>
+    <div class="split"><h3>Task types</h3><ul class="rows">
+      <li><div class="rowline"><span class="name">Coding/implementation</span><span class="fig">17.2k · 54%</span></div><div class="bar"><i style="width:54%"></i></div></li>
+      <li><div class="rowline"><span class="name">Uncategorised</span><span class="fig">6,710 · 21%</span></div><div class="bar"><i style="width:21%"></i></div></li>
+    </ul></div>
+  </div>
+</div></div>
+
+<h2 class="doc">2 · Desktop — offline (fetch failed, saved copy) — band variant 1</h2>
+<p class="note">All four failure classes (network, 5 s timeout, 429/5xx, unparseable body) look identical (§7 never-show-codes; OQ-U11-5). Heatmap, tiles and splits render from the <b>cached</b> payload; the warning notice states the cache's own date, not today (AC-6). The warning fill sits <b>on the band element itself</b> (its 12 px padding IS the notice's surface padding — no nested box); the filled band carries <code>role="status"</code> and announces on mount.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill"><button class="radio sel">Tokens</button><button class="radio">Prompts</button></div>
+  </div>
+  <div class="status-band notice warn" role="status">
+    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 14H1Z" fill="#fbbf24"/></svg>
+    <span class="txt">Showing the last saved data. The latest figures could not be loaded right now. Last updated 25 Dec 2026.</span>
+    <button class="retry">Retry</button>
+  </div>
+  <div class="totals">
+    <div class="tile"><div class="lab">Input tokens</div><div class="val">21.3k</div></div>
+    <div class="tile"><div class="lab">Output tokens</div><div class="val">10.6k</div></div>
+    <div class="tile"><div class="lab">Prompts</div><div class="val">2,050</div></div>
+    <div class="tile"><div class="lab">Current streak</div><div class="val">8 days</div></div>
+    <div class="tile"><div class="lab">Longest streak</div><div class="val">21 days</div></div>
+  </div>
+  <div class="gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l4)"></span><span class="cell" style="background:var(--l1)"></span></div>
+  </div></div>
+  <div class="details">US-7 day-details block — unchanged (renders from cache)</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3><ul class="rows">
+      <li><div class="rowline"><span class="name">example/Model-A</span><span class="fig">12.4k · 39%</span></div><div class="bar"><i style="width:39%"></i></div></li>
+      <li><div class="rowline"><span class="name">example/Model-B</span><span class="fig">8,600 · 27%</span></div><div class="bar"><i style="width:27%"></i></div></li>
+      <li><div class="rowline"><span class="name">example/Model-C</span><span class="fig">4,000 · 13%</span></div><div class="bar"><i style="width:13%"></i></div></li>
+    </ul></div>
+    <div class="split"><h3>Task types</h3><ul class="rows">
+      <li><div class="rowline"><span class="name">Coding/implementation</span><span class="fig">17.2k · 54%</span></div><div class="bar"><i style="width:54%"></i></div></li>
+      <li><div class="rowline"><span class="name">Uncategorised</span><span class="fig">6,710 · 21%</span></div><div class="bar"><i style="width:21%"></i></div></li>
+    </ul></div>
+  </div>
+</div></div>
+
+<h2 class="doc">3 · Desktop — Retry in flight (from state 2)</h2>
+<p class="note">Exactly one request per activation (AC-7); second clicks are ignored while aria-busy. The previous data and notice stay visible. Shown here with the focused button (keyboard path: Tab reaches Retry directly after the toolbar radios).</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="status-band notice warn" role="status">
+    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 14H1Z" fill="#fbbf24"/></svg>
+    <span class="txt">Showing the last saved data. The latest figures could not be loaded right now. Last updated 25 Dec 2026.</span>
+    <button class="retry busy retry-focus"><span class="spin" aria-hidden="true"></span>Retrying…</button>
+  </div>
+  <div class="ph totals">cached totals visible while in flight (tiles abbreviated here)</div>
+  <div class="ph gridblock">cached grid visible while in flight</div>
+  <div class="details">US-7 block — unchanged</div>
+  <div class="splits"><div class="ph split" style="height:255px">cached Models split — unchanged</div><div class="ph split" style="height:255px">cached Task types split — unchanged</div></div>
+</div></div>
+
+<h2 class="doc">4 · Desktop — unavailable (no saved copy) — variant 2</h2>
+<p class="note">First visit + failure: band is <b>empty</b>; the §9 info notice with Retry sits inside the grid block's reserved band (122 px fine / 184 px coarse) as a discrete notice with its own spacing.3 padding (114/118 px worst-case fit); toolbar, tiles and splits are reserved-but-empty (the loading rule — §7's "hidden" as hidden-but-reserved, OQ-U11-3). Silhouette identical to loading (section 9 pointer). The info notice's own <code>role="status"</code> announces it on mount.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="ph measure-block" style="height:44px">toolbar reserved-but-empty</div>
+  <div class="status-band"></div>
+  <div class="ph totals">tiles reserved-but-empty (92 px)</div>
+  <div class="gridblock"><div class="grid-notice"><div class="notice info" role="status">
+    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#60a5fa"/><path d="M8 4.2a1 1 0 1 1 0 2 1 1 0 0 1 0-2Zm-1 3.3h2v4.6H7Z" fill="#0a0a0a"/></svg>
+    <span class="txt">Activity data is not available right now. Please try again later.</span>
+    <button class="retry">Retry</button>
+  </div></div></div>
+  <div class="ph details">day-details reserved-but-empty</div>
+  <div class="splits"><div class="ph split" style="height:255px">Models block reserved 255 px — empty</div><div class="ph split" style="height:255px">Task types block reserved 255 px — empty</div></div>
+</div></div>
+
+<h2 class="doc">5 · Desktop — zero data (success, rows: []) — band variant 3</h2>
+<p class="note">API reachable, nothing recorded: distinct from the offline notice by copy, style and the <b>absence</b> of Retry (AC-4). The last-updated line still shows. Grid is all level-0 (US-6 zero grid), tiles are US-8's literal zeros, splits are US-9's empty-headings render.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill"><button class="radio sel">Tokens</button><button class="radio">Prompts</button></div>
+  </div>
+  <div class="status-band"><div class="band-rowwrap">
+    <span class="band-plain" style="color:var(--text)">No activity recorded yet. Tracking started recently, so this graph fills in day by day.</span>
+    <span class="band-plain">Last updated 26 Dec 2026, 00:15 (Singapore time)</span>
+  </div></div>
+  <div class="totals">
+    <div class="tile"><div class="lab">Input tokens</div><div class="val">0</div></div>
+    <div class="tile"><div class="lab">Output tokens</div><div class="val">0</div></div>
+    <div class="tile"><div class="lab">Prompts</div><div class="val">0</div></div>
+    <div class="tile"><div class="lab">Current streak</div><div class="val">0 days</div></div>
+    <div class="tile"><div class="lab">Longest streak</div><div class="val">0 days</div></div>
+  </div>
+  <div class="gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span></div>
+  </div></div>
+  <div class="details">US-7 block — “Select a day to see its details.” (unchanged)</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3><ul class="rows"></ul></div>
+    <div class="split"><h3>Task types</h3><ul class="rows"></ul></div>
+  </div>
+</div></div>
+
+<h2 class="doc">6 · Desktop — early-data note (sparse) — band variant 4</h2>
+<p class="note">Rows exist; the first active day is under 60 days before the as-of date (§9 condition). §9 places this "in the intro area" — placed in the band instead because data-conditional intro text would break US-6's byte-equal loading pin (OQ-U11-1).</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill"><button class="radio sel">Tokens</button><button class="radio">Prompts</button></div>
+  </div>
+  <div class="status-band"><div class="band-rowwrap">
+    <span class="band-plain" style="color:var(--text)">Tracking started recently, so earlier months are empty.</span>
+    <span class="band-plain">Last updated 26 Dec 2026, 00:15 (Singapore time)</span>
+  </div></div>
+  <div class="ph totals">US-8 totals block (figures from the fresh payload)</div>
+  <div class="gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l3)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span></div>
+  </div></div>
+  <div class="details">US-7 day-details block — unchanged</div>
+  <div class="splits"><div class="ph split" style="height:255px">Models split (sparse figures)</div><div class="ph split" style="height:255px">Task types split (mostly “Uncategorised” at launch)</div></div>
+</div></div>
+
+<h2 class="doc">7 · Phone 360 px — offline (band 139 px, Retry on its reserved row)</h2>
+<p class="note">Below 640 px: the notice stacks (worst case 3 text lines at ≈ 270 px inner — ≈ 38 sm chars/line) with the 40 px Retry (fine pointer shown) on a 44 px reserved row (§4 coarse minimum, held in both pointer modes below md), left-aligned. Band = 24 + 3×21 + 8 + 44 = <b>139 px</b> in every variant; tiles wrap to the US-8 240 px grid; splits stack (526 px pair). No page-level horizontal scroll.</p>
+<div class="frame narrow"><div class="card">
+  <div class="h2" style="font-size:28px">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill"><button class="radio sel">Tokens</button><button class="radio">Prompts</button></div>
+  </div>
+  <div class="status-band notice warn" role="status">
+    <svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 14H1Z" fill="#fbbf24"/></svg>
+    <span class="txt">Showing the last saved data. The latest figures could not be loaded right now. Last updated 25 Dec 2026.</span>
+    <button class="retry">Retry</button>
+  </div>
+  <div class="ph totals">US-8 tiles — 2-col wrap (240 px), cached figures</div>
+  <div class="gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span></div>
+  </div></div>
+  <div class="details">US-7 block — cached render</div>
+  <div class="splits"><div class="ph split" style="height:255px">Models (cached) — stacked</div><div class="ph split" style="height:255px">Task types (cached) — stacked</div></div>
+</div></div>
+
+<h2 class="doc">8 · Phone 360 px — zero data (band worst case: 5 stacked lines = 137 ≤ 139 px)</h2>
+<p class="note">Renders band variant 3 at the phone worst case: the 88-char no-data note wraps to 3 lines and the 48-char last-updated line to 2 lines at ≈ 270 px inner (≈ 38 sm chars/line) → 24 + 3×21 + 8 + 2×21 = <b>137 px ≤ the 139 px band</b>. Same height rule as section 7 → card bottom never moves.</p>
+<div class="frame narrow"><div class="card">
+  <div class="h2" style="font-size:28px">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill"><button class="radio sel">Tokens</button><button class="radio">Prompts</button></div>
+  </div>
+  <div class="status-band"><div class="band-rowwrap">
+    <span class="band-plain" style="color:var(--text)">No activity recorded yet. Tracking started recently, so this graph fills in day by day.</span>
+    <span class="band-plain">Last updated 26 Dec 2026, 00:15 (Singapore time)</span>
+  </div></div>
+  <div class="ph totals">US-8 zero tiles — literal 0 / 0 days (240 px wrap)</div>
+  <div class="gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span></div>
+  </div></div>
+  <div class="details">US-7 block — “Select a day to see its details.”</div>
+  <div class="splits"><div class="ph split" style="height:255px">Models — heading + empty row area (US-9)</div><div class="ph split" style="height:255px">Task types — heading + empty row area (US-9)</div></div>
+</div></div>
+
+<h2 class="doc">9 · Loading (pointer — unchanged from US-6/US-9)</h2>
+<p class="note">US-11 adds no loading visuals: the band is reserved-but-empty (139/95/74 px per tier) and every data block keeps its shipped skeleton — see the US-6 wireframe (skeleton grid) and the US-9 wireframe (toolbar + splits). The unavailable state (section 4) is this silhouette plus the info notice inside the grid block, which is the only new thing a visitor can see during/beside loading.</p>
+
+<h2 class="doc">10 · Spec quick reference</h2>
+<table class="spec">
+  <tr><th>Thing</th><th>Value (token or derivation)</th></tr>
+  <tr><td>Status band height (every variant)</td><td>74 px from 768 px = 2×spacing.3 (24) + 2 sm lines (42) + spacing.2 (8) · 95 px 640–767 px = 24 + 3×21 + 8 (zero-data wrap) · 139 px below 640 px = 24 + 3×21 + 8 + 44 px reserved Retry row</td></tr>
+  <tr><td>Band margin-bottom</td><td>spacing.4 16 px · spacing.6 24 px from 768 px (mirrors shipped US-8 totals block)</td></tr>
+  <tr><td>Notice surfaces</td><td>offline (variant 1): statusSurface.warning #2a2210 fill <b>on the band element</b>, the band's spacing.3 12 px padding = the notice's surface padding (no nested box — keeps the tier arithmetic exact) · unavailable (variant 2): discrete notice, statusSurface.info #121f33, own spacing.3 12 px padding (114/118 px fits include it) · text #fafafa ≥15:1 (§2), radius.md 6 px, icon 16 px aria-hidden (size mirrors §5 Spinner's 16 px ring — no icon token)</td></tr>
+  <tr><td>Retry button</td><td>§5 secondary: 40 px (controlHeight; 44 coarse; sub-md row reserves 44 px in both pointer modes), border borderStrong, radius 6 px (§4 controls radius = radius.md); loading: “Retrying…” + 16 px spinner, aria-busy, ignores clicks; focus 2 px ring/2 px offset</td></tr>
+  <tr><td>Announcement</td><td>one mechanism: each notice carries its own role="status" (announces on mount); the band is never a live region; plain rows never announced; success announced by the focus move to the grid tab stop</td></tr>
+  <tr><td>Grid block (unchanged)</td><td>122 px fine / 184 px coarse; unavailable notice centres inside (114 px fine / 118 px coarse worst case)</td></tr>
+  <tr><td>Cache key — decided (OQ-U11-4, owner 2026-12-26)</td><td>activity.payload.&lt;periodId&gt;, periodId = logical id (last-12m today; US-19 reuses its select values), served from/to recorded inside the stored value; owner amends the story Out-of-scope wording (“must include the served from/to”) — implementation proceeds on this contract</td></tr>
+  <tr><td>Cache value</td><td>exact response JSON, written only after payload parse passes (NFR-5 allow-list); write/read try/catch, silent on failure (AC-5)</td></tr>
+  <tr><td>Timing</td><td>fetch timeout 5 000 ms abort; settled bound 6 000 ms (NFR-4, named constants); one request per page load, one per Retry activation, no timers otherwise</td></tr>
+  <tr><td>Failure classes</td><td>network · timeout · 429 · 5xx · unparseable body → one identical notice, no status codes (§7; OQ-U11-5)</td></tr>
+  <tr><td>Focus</td><td>Retry success → focus the grid scroll container (existing tab stop; its label is US-6's proposed OQ-U6-4 copy, owner sign-off pending); failure → focus back on Retry (owner answer, no new strings)</td></tr>
+</table>
+<p class="note" style="margin-top:24px">Open questions — <b>all settled by the owner 2026-12-26</b>: OQ-U11-1 (early-data note in the band, not the intro), OQ-U11-2 (band is the permanent home of the last-updated line, below the toolbar — supersedes the flows.md SCR-2 ordering; success announced by the focus move only), OQ-U11-3 (unavailable “hidden” = hidden-but-reserved), OQ-U11-4 (<b>option (a)</b>: logical period id <code>activity.payload.last-12m</code>, served from/to inside the stored value; owner amends the story Out-of-scope wording), OQ-U11-5 (all failure classes share one notice).</p>
+
+</body>
+</html>
