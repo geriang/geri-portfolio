@@ -1,6 +1,6 @@
 # sprint-4
 
-Status: draft
+Status: approved
 
 ## Goal
 Complete the public activity section and widen the data: the visitor can switch measure and read model/task splits, the section survives backend downtime with a cached copy or an honest empty state, everything is keyboard- and screen-reader-accessible, and the Agent-tool's usage joins the heatmap through a second adapter.

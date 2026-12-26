@@ -1,6 +1,6 @@
 # US-12: Keyboard access and table alternative
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor who uses a keyboard or a screen reader, I want every day and every control of the activity section operable without a mouse, and the same data available as a text table with a legend that does not rely on colour, so that I can read the owner's AI activity to the same depth a sighted mouse user can.

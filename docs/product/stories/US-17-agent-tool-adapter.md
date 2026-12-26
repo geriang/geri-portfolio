@@ -1,6 +1,6 @@
 # US-17: Agent-tool adapter
 
-Status: draft
+Status: approved
 
 ## Story
 As the site owner, I want the importer to also read the Agent-tool's local usage data into normalised events, so that my second AI tool's activity joins the same heatmap and totals from the one schema — with prompt content dropped inside the adapter, as with opencode.

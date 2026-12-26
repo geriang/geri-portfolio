@@ -1,6 +1,6 @@
 # US-11: Offline fallback and empty states
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor to the portfolio, I want the activity section to keep showing the last known activity when the owner's backend cannot be reached, and to show a friendly empty state when there is no data at all, so that the home page always renders a complete, honest section instead of a blank hole or an error.

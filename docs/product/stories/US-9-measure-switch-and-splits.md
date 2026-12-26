@@ -1,6 +1,6 @@
 # US-9: Measure switch and model / task splits
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor to the portfolio, I want to switch the heatmap shading between tokens and prompts and see how the viewed period splits across models and task types, so that I can understand not just how much the owner used AI but with which models and on what kinds of work.
