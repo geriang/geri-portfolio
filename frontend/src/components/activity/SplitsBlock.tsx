@@ -18,7 +18,8 @@
  * all strings from activityCopy, zero derivations (the container memo owns
  * every figure).
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { formatCount } from './dayDetails';
 import { formatCountShort } from './summaryStats';
 import { TOP_N } from './splits';
@@ -51,6 +52,13 @@ export interface SplitsBlockProps {
 export const MODELS_VIEWPORT_ID = 'activity-split-viewport-models';
 export const TASK_TYPES_VIEWPORT_ID = 'activity-split-viewport-task-types';
 
+/**
+ * One meter-row pitch for keyboard inner-scroll of the expanded viewport:
+ * the 33 px row (Geometry table) + the 8 px `spacing.2` grid gap. A number,
+ * not a px literal, so tokenPurity (an activity.css scan) is unaffected.
+ */
+const ROW_SCROLL_PX = 41;
+
 interface SplitPanelProps {
   readonly heading: string;
   readonly scrollName: string;
@@ -72,16 +80,54 @@ function SplitPanel({
 }: SplitPanelProps): React.JSX.Element {
   const [expanded, setExpanded] = useState(false);
   const unitWord = measure === 'tokens' ? TOKEN_UNIT : PROMPT_UNIT_PLURAL;
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+
+  // Keyboard inner-scroll (UX screen Interactions + spec task 10: "Arrow
+  // keys inside the focused expanded viewport scroll rows"). Chromium does
+  // not natively arrow-scroll a focused overflow div without a keydown
+  // handler, so we move the fixed 197 px window by one meter-row pitch
+  // (33 px row + 8 px gap = 41 px) per key, and Home/End jump the ends.
+  // Only active when expanded; never announces (the viewport carries no
+  // live-region) so the announcement stays per-switch, not per-row.
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const viewport = viewportRef.current;
+    if (!expanded || viewport === null) {
+      return;
+    }
+    const max = viewport.scrollHeight - viewport.clientHeight;
+    switch (event.key) {
+      case 'ArrowDown':
+        event.preventDefault();
+        viewport.scrollTop = Math.min(viewport.scrollTop + ROW_SCROLL_PX, max);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        viewport.scrollTop = Math.max(viewport.scrollTop - ROW_SCROLL_PX, 0);
+        break;
+      case 'Home':
+        event.preventDefault();
+        viewport.scrollTop = 0;
+        break;
+      case 'End':
+        event.preventDefault();
+        viewport.scrollTop = max;
+        break;
+      default:
+        break;
+    }
+  };
 
   return (
     <section className="activity-split-block">
       <h3 className="activity-split-heading">{heading}</h3>
       <div
+        ref={viewportRef}
         id={viewportId}
         className={expanded ? 'activity-split-viewport activity-split-viewport--expanded' : 'activity-split-viewport'}
         tabIndex={expanded ? 0 : undefined}
         role="group"
         aria-label={expanded ? scrollName : undefined}
+        onKeyDown={handleKeyDown}
       >
         <ul className="activity-split-rows">
           {entries.map(entry => (

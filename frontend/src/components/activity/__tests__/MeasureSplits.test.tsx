@@ -398,8 +398,8 @@ describe('UI-4 — day_local is the only grouping authority', () => {
     expect(splitBlocks(containerB).map(block => block.textContent)).toEqual(textsA);
   });
 
-  test('BR-4 source scan: measure.ts and splits.ts contain no clock or locale calls', () => {
-    for (const file of ['measure.ts', 'splits.ts']) {
+  test('BR-4 source scan: measure.ts, splits.ts and intensity.ts contain no clock or locale calls', () => {
+    for (const file of ['measure.ts', 'splits.ts', 'intensity.ts']) {
       const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
       expect(source).not.toMatch(/new Date\(/);
       expect(source).not.toContain('Intl.');

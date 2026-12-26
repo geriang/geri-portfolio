@@ -305,7 +305,7 @@ test.describe('UI-7 — expand the 9-model models split (fine pointer)', () => {
     expect(ordered).toBe(true);
   });
 
-  test('keyboard: Tab into the expanded viewport focuses it (ring) and it is inner-scrollable', async ({
+  test('keyboard: Tab into the expanded viewport focuses it (ring) and ArrowDown scrolls inner', async ({
     page,
   }) => {
     await gotoReadyNine(page);
@@ -326,21 +326,28 @@ test.describe('UI-7 — expand the 9-model models split (fine pointer)', () => {
     expect(ring.style).toBe('solid');
     expect(ring.width).toBe('2px');
 
-    // Inner scrollability is asserted with computed geometry, NOT arrow-key
-    // momentum (spec Risk: "assert scrollHeight/clientHeight, not momentum").
-    // Chromium will not natively arrow-scroll a focused overflow div without
-    // a keydown handler, and the approved SplitsBlock design omits one; the
-    // screen's requirement is a fixed-197 px window that CAN scroll, proven
-    // here by overflow + a scrollTop that sticks.
-    const inner = await page.evaluate(() => {
-      const el = document.querySelector('#activity-split-viewport-models') as HTMLElement;
-      const canScroll = el.scrollHeight > el.clientHeight;
-      el.scrollTop = 9999; // clamp to the true maximum
-      return { canScroll, clientHeight: el.clientHeight, stuckTop: el.scrollTop };
-    });
-    expect(inner.canScroll).toBe(true);
-    expect(inner.clientHeight).toBe(197); // fixed window never grows
-    expect(inner.stuckTop).toBeGreaterThan(0); // it really scrolls
+    // ArrowDown on the focused viewport scrolls the inner list by one row
+    // pitch (the SplitsBlock keydown handler — UX screen Interactions +
+    // spec task 10); Home/End jump the ends and the fixed 197 px window
+    // never grows (UI-7).
+    const scrollTop = async (): Promise<{ top: number; max: number; clientHeight: number }> =>
+      page.evaluate(() => {
+        const el = document.querySelector('#activity-split-viewport-models') as HTMLElement;
+        return {
+          top: el.scrollTop,
+          max: el.scrollHeight - el.clientHeight,
+          clientHeight: el.clientHeight,
+        };
+      });
+    expect((await scrollTop()).top).toBe(0);
+    await page.keyboard.press('ArrowDown');
+    expect((await scrollTop()).top).toBeGreaterThan(0);
+    await page.keyboard.press('End');
+    const atEnd = await scrollTop();
+    expect(atEnd.top).toBe(atEnd.max); // scrolled to the true bottom
+    expect(atEnd.clientHeight).toBe(197); // the window never grew
+    await page.keyboard.press('Home');
+    expect((await scrollTop()).top).toBe(0);
   });
 });
 
