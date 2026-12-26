@@ -1,6 +1,6 @@
 # US-12 screen: Keyboard access and table alternative
 
-Status: draft
+Status: approved (owner, 2026-12-26)
 
 ## Story and traceability
 - Story: `docs/product/stories/US-12-keyboard-table-alternative.md` (Status: approved)
@@ -173,3 +173,4 @@ Adopted **verbatim from design-system §6** (no alternatives taken):
 | Initial version | Screen spec for the R-L legend/toggle row + SCR-4 table from the approved baseline (§6 keyboard model verbatim, §8.9 table rules, §9 toggle/legend strings) + owner interview answers (disclosure-gated table; under the heatmap; Tools column now) + US-6 OQ-U6-1 absorption (container tab stop → roving grid cell) |
 | Review round 1 (FIX → fixed) | Focus order corrected to DOM/visual order (grid cell → toggle → table container → day-details close; R1); collapse now returns focus to the toggle per flows F-6, asserted in UI-6 (R2); legend range lines moved to `font.size.sm` per §3 (xs is grid-labels-only) with heights re-derived (44/48 and 123/127 incl. US-9's 2 px block padding; R3/R4); US-9's stale toggle-placement forward reference recorded as OQ-U12-7 (R5); table column minimums made derivable (sum 728 > 688 inner at 768; R7); legend worst-case width restated (≈ 594 inline / ≈ 500 chips; R8); legend number format pinned to the shipped tile formatter (k only ≥ 10 000; R9); §5 row-highlight hover recorded (R10f); wireframe mirrors all (token tooltip shadow, 4 px group gaps, toolbar blocks, aria-controls) |
 | Review round 2 (PASS, NITs applied) | Legend worst-case widths restated to include Less/More separations and chip margins (≈ 625 inline / ≈ 560 chips; NIT-1); `aria-controls`-only-while-expanded qualifier added at the microcopy toggle row and the wireframe frame-1 note and quick-ref Toggle row (NIT-2); Prompts column minimum derivation restated as header-driven, 7 chars × 7 + 16 = 65 (NIT-3); wireframe header comment no longer claims inline SVG icons (none exist) (NIT-4) |
+| Status: approved (owner, 2026-12-26) | Owner approved all seven open questions as proposed: grid name `AI usage activity calendar grid` (OQ-1); Retry-success focus → grid active cell, owner amends US-11 wording (OQ-2); table caption `AI usage activity by day, newest first` enters `activityCopy.ts` as an approved string (OQ-3); legend loading = hidden-but-reserved (OQ-4); Tools column ships now (OQ-5); level-0 contrast exemption confirmed per flows OQ-3 (OQ-6); R-L toggle supersedes US-9's card-bottom forward reference, stale sentence noted against the owner-owned US-9 spec (OQ-7) |
