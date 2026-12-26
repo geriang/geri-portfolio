@@ -46,7 +46,7 @@ p.note { color:var(--muted); font-size:14px; margin:0 0 16px; max-width:960px; }
 .radio { display:inline-flex; align-items:center; gap:4px; height:38px; padding:0 16px; border:0;
          background:transparent; color:var(--text); font:400 14px/1.5 var(--body); border-radius:9999px; }
 .radio.sel { background:var(--primary); color:var(--on-primary); } /* weight stays 400 (§3 Small) */
-.radio .chk { display:inline-block; width:12px; height:12px; border:2px solid currentColor;
+.radio .chk { display:inline-block; width:12px; height:12px; border:2px solid currentColor; /* illustrative box for the Heroicons check glyph — production renders the real icon */
               border-top:0; border-right:0; transform:rotate(-45deg) translateY(-1px); }
 .radio.hovered { color:var(--primary-hover); }
 .radio.focused, .disclosure.focused, .rows-viewport.focused { outline:2px solid var(--ring); outline-offset:2px; }
@@ -283,10 +283,10 @@ split blocks (255 px each).</p>
     <div class="split"><h3>Models</h3>
       <div class="rows-viewport"><ul class="rows">
         <li class="row"><div class="rowline"><span class="name">example/Model-A</span><span class="fig">12.4k · 39%</span></div><div class="bar" aria-hidden="true"><i style="width:39%"></i></div></li>
-        <li class="row"><div class="rowline"><span class="name">example/Model-With-A-Very-Long-Provider-Identifier-And-A-Version-Suffix-0123456789</span><span class="fig">1,100 · 3%</span></div><div class="bar" aria-hidden="true"><i style="width:3%"></i></div></li>
+        <li class="row"><div class="rowline"><span class="name">example/Model-B</span><span class="fig">8,600 · 27%</span></div><div class="bar" aria-hidden="true"><i style="width:27%"></i></div></li>
         <li class="row"><div class="rowline"><span class="name">example/Model-C</span><span class="fig">4,000 · 13%</span></div><div class="bar" aria-hidden="true"><i style="width:13%"></i></div></li>
         <li class="row"><div class="rowline"><span class="name">example/Model-D</span><span class="fig">2,300 · 7%</span></div><div class="bar" aria-hidden="true"><i style="width:7%"></i></div></li>
-        <li class="row"><div class="rowline"><span class="name">example/Model-E</span><span class="fig">1,400 · 4%</span></div><div class="bar" aria-hidden="true"><i style="width:4%"></i></div></li>
+        <li class="row"><div class="rowline"><span class="name">example/Model-With-A-Very-Long-Provider-Identifier-And-A-Version-Suffix-0123456789</span><span class="fig">1,400 · 4%</span></div><div class="bar" aria-hidden="true"><i style="width:4%"></i></div></li>
       </ul></div>
       <button class="disclosure">Show all 9 models</button>
     </div>

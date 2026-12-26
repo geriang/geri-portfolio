@@ -83,6 +83,7 @@ All strings — approved §9 ones and the new ones composed here (`Measure`, `Sh
 | Disclosure | `Show all 9 models` / `Show first 5 models`; `Show all 6 task types` / `Show first 5 task types` | §9 "Show data as table / Hide data table" composition pattern; count = total values in the dimension; `aria-expanded` + `aria-controls` |
 | Scroll container name | `All models` / `All task types` | accessible name on the expanded rows viewport wrapper |
 | Order | highest share first; ties alphabetical by name | deterministic, testable |
+| Wireframe fixture (full nine-row sets, so UI-2/UI-3 values are derivable) | tokens/models: 12,410 · 8,600 · 4,000 · 2,300 · 1,400 · 1,100 · 900 · 700 · 500 (sum 31,910; shares 39/27/13/7/4/3/3/2/2); prompts/models: 620 · 420 · 260 · 230 · 200 · 120 · 90 · 70 · 40 (sum 2,050; shares 30/21/13/11/10/6/4/3/2); tokens/tasks: 17,200 · 8,000 · 6,710 (54/25/21); prompts/tasks: 900 · 640 · 510 (44/31/25) | all sets largest-remainder-consistent to 100; task totals equal model totals per measure |
 | Share rounding | whole percents, **visible + hidden rows together** sum to 100 by largest remainder | no 99%/101% columns; visible five may sum to less than 100 |
 | Zero payload (`rows: []`) | headings `Models` / `Task types` shown, row areas and disclosure empty — **no new string**; activating the other radio still announces (see Interactions) | the section-level §9 "No data yet" message (US-11) carries the explanation; a bare empty list is honest and adds no unapproved copy |
 | Anything else | **Nothing.** No legend (US-12 — see OQ-U9-1), no last-updated line (US-6 OQ-U6-2), no totals here (US-8), no tool split (US-20) |
@@ -90,7 +91,7 @@ All strings — approved §9 ones and the new ones composed here (`Measure`, `Sh
 ## Components (from the approved inventory; one new variant, flagged — not silently added)
 | Component | Use here | States used |
 |---|---|---|
-| Segmented toggle (§5) | Tokens / Prompts | default (unselected: text `#fafafa`; selected: `primary` fill + `onPrimary` text + decorative check), hover (text/border `primaryHover`), focus (2 px ring 2 px offset), disabled n/a, error n/a, loading n/a (block reserved-but-empty) |
+| Segmented toggle (§5) | Tokens / Prompts | default (unselected: text `#fafafa`; selected: `primary` fill + `onPrimary` text + decorative check), hover (text `primaryHover` per §5 — pill border unchanged), focus (2 px ring 2 px offset), disabled n/a, error n/a, loading n/a (block reserved-but-empty) |
 | Meter row (§5) | both splits | default; loading = reserved-but-empty (owner-approved deviation pattern per US-7 R2 / US-8 OQ-U8-2 — see OQ-U9-3; §5's skeleton rows superseded for this region). Bar: 8 px (`spacing.2`), track `meter.track`, fill `meter.fill`, `radius.sm` — "thin bar" (§5) given a token-sourced number |
 | **Proposed new variant (flagged, not silently added): Button (secondary, §5) as text-only disclosure** | "Show all N …" | transparent, **no border** (vs §5's 1 px control border), 24 px tall (vs §4's 40/44 px controls), primary text, hover `primaryHover`, focus ring. Baseline §5 is owner-owned → **OQ-U9-6** (US-7's OQ-U7-4 pattern) |
 | Card (§5) | none new — US-6 single-surface-card decision stands (US-8 precedent; OQ-U9-2) | — |
