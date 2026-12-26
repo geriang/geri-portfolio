@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>US-9 wireframe — Measure switch and model / task splits</title>
+<style>
+/* All values below are copied from docs/ux/tokens.json (approved).
+   No scripts, no external resources. Fonts fall back to local system
+   stacks here; the production site already loads Roboto/Raleway.
+   Placeholder data only: fixture model names, BR-6 task types, generated
+   counts. Never real data. */
+:root {
+  --page:#000000; --surface:#1a1a1a; --raised:#262626;
+  --text:#fafafa; --muted:#a3a3a3; --disabled:#6b6b6b;
+  --border:#3d3d3d; --border-strong:#8a8a8a;
+  --primary:#ff5c5c; --primary-hover:#ff7a7a; --on-primary:#0a0a0a;
+  --ring:#fafafa;
+  --l0:#2e2e2e; --l1:#b83b43; --l2:#d44a52; --l3:#ee5a60; --l4:#ffb3b3;
+  --track:#2e2e2e; --fill:#ff5c5c;
+  --body:"Roboto", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --heading:"Raleway", sans-serif;
+}
+* { box-sizing:border-box; }
+body { background:var(--page); color:var(--text); font:400 16px/1.5 var(--body); margin:0; padding:32px 24px; }
+h1.doc { font:700 28px/1.2 var(--heading); margin:0 0 8px; }
+h2.doc { font:700 22px/1.2 var(--heading); margin:48px 0 4px; color:var(--text); }
+p.note { color:var(--muted); font-size:14px; margin:0 0 16px; max-width:960px; }
+
+/* ---- section card (as shipped by US-6/7/8; unchanged except R-T, R-S) ---- */
+.frame { max-width:1140px; margin:0 auto; padding:0 16px; }
+.frame.narrow { width:392px; }                       /* 360 content + gutters */
+.card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px; }
+@media (min-width:768px){ .card { padding:24px; } }
+.h2 { font:700 28px/1.2 var(--heading); margin:0 0 8px; }
+@media (min-width:768px){ .h2 { font-size:36px; } }
+.intro { color:var(--text); max-width:65ch; margin:0 0 16px; }
+
+/* ---- R-T measure toolbar: 44 px in every state ---- */
+.measure-block { height:44px; padding:2px; display:flex; align-items:center; gap:8px; margin-bottom:16px; }
+.measure-label { font-size:14px; color:var(--muted); }
+.pill { display:inline-flex; border:1px solid var(--border-strong); border-radius:9999px; height:40px; }
+.radio { display:inline-flex; align-items:center; gap:6px; height:38px; padding:0 16px; border:0;
+         background:transparent; color:var(--text); font:400 14px/1.5 var(--body); border-radius:9999px; }
+.radio.sel { background:var(--primary); color:var(--on-primary); font-weight:500; }
+.radio .chk { display:inline-block; width:12px; height:12px; border:2px solid currentColor;
+              border-top:0; border-right:0; transform:rotate(-45deg) translateY(-1px); }
+.radio.hovered { color:var(--primary-hover); border-color:var(--primary-hover); }
+.radio.focused, .disclosure.focused, .rows.focused { outline:2px solid var(--ring); outline-offset:2px; }
+
+/* ---- placeholders for unchanged US-6/7/8 regions ---- */
+.ph { background:var(--raised); border-radius:6px; color:var(--disabled); font-size:12px;
+      display:flex; align-items:center; justify-content:center; }
+.totals { height:92px; margin-bottom:16px; }
+.gridblock { height:122px; padding:2px; }
+.cells { display:flex; gap:3px; }
+.col { display:flex; flex-direction:column; gap:3px; }
+.cell { width:12px; height:12px; border-radius:2px; }
+.details { height:60px; margin-top:16px; }
+
+/* ---- R-S splits: two 241 px sub-blocks ---- */
+.splits { display:grid; grid-template-columns:1fr; gap:16px; margin-top:24px; }
+@media (min-width:768px){ .splits { grid-template-columns:1fr 1fr; gap:24px; } }
+.frame.narrow .splits { grid-template-columns:1fr; }    /* stacked below 768 px */
+.split { height:241px; display:flex; flex-direction:column; }
+.split h3 { font:700 18px/1.2 var(--heading); margin:0 0 8px; }
+.rows { height:187px; overflow:hidden; display:flex; flex-direction:column; gap:8px; }
+.rows.scrollable { overflow-y:auto; }
+.rows[tabindex] { }
+.row { }
+.rowline { display:flex; justify-content:space-between; gap:12px; height:21px; }
+.name { font-size:14px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fig { font-size:14px; color:var(--muted); white-space:nowrap; }
+.bar { height:6px; margin-top:4px; background:var(--track); border-radius:9999px; overflow:hidden; }
+.bar i { display:block; height:100%; background:var(--fill); border-radius:9999px; }
+.disclosure { height:24px; margin-top:4px; padding:0; border:0; background:transparent;
+              color:var(--primary); font:400 14px/24px var(--body); text-align:left; }
+.empty-rows { color:var(--disabled); font-size:12px; }
+
+/* reserved-but-empty loading: same bands, no text */
+.loading .measure-block, .loading .split { visibility:hidden; }
+.band { position:relative; }
+.band .tag { position:absolute; top:4px; left:6px; font-size:12px; color:var(--disabled); z-index:2; }
+
+.status { margin-top:24px; border:1px dashed var(--border-strong); border-radius:6px;
+          padding:8px 12px; font-size:14px; color:var(--muted); }
+.kbd { font:400 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+table.spec { border-collapse:collapse; font-size:14px; margin-top:8px; }
+table.spec th, table.spec td { border:1px solid var(--border); padding:6px 10px; text-align:left; color:var(--text); }
+table.spec th { color:var(--muted); font-weight:500; }
+</style>
+</head>
+<body>
+
+<h1 class="doc">US-9 — Measure switch and model / task splits</h1>
+<p class="note">Review artefact for <code>docs/ux/screens/US-9-measure-switch-and-splits.md</code>.
+Fixture values only (generated counts, aliased model names, BR-6 task types).
+Unchanged US-6/7/8 regions are grey placeholders; the US-9 additions are the
+toolbar row (44 px) and the two split blocks (241 px each).</p>
+
+<h2 class="doc">1 · Desktop 1440 px — ready, measure = Tokens (default)</h2>
+<p class="note">First paint of the section data. Toolbar between intro and totals (SCR-2 canonical order: controls before summary tiles). "Tokens" selected; shares over summed input+output tokens; largest-remainder percents sum to 100.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label" id="ml">Measure</span>
+    <div class="pill" role="radiogroup" aria-labelledby="ml">
+      <button class="radio sel" role="radio" aria-checked="true"><span class="chk" aria-hidden="true"></span>Tokens</button>
+      <button class="radio" role="radio" aria-checked="false">Prompts</button>
+    </div>
+  </div>
+  <div class="ph totals">US-8 totals block — unchanged (92 px)</div>
+  <div class="ph gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l4)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l2)"></span></div>
+  </div></div>
+  <div class="ph details">US-7 day-details block — unchanged</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3>
+      <div class="rows" role="list">
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-A</span><span class="fig">12.3k · 43%</span></div><div class="bar" aria-hidden="true"><i style="width:43%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-B</span><span class="fig">8.6k · 30%</span></div><div class="bar" aria-hidden="true"><i style="width:30%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-C</span><span class="fig">4.0k · 14%</span></div><div class="bar" aria-hidden="true"><i style="width:14%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-D</span><span class="fig">2.3k · 8%</span></div><div class="bar" aria-hidden="true"><i style="width:8%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-E</span><span class="fig">1.4k · 5%</span></div><div class="bar" aria-hidden="true"><i style="width:5%"></i></div></div>
+      </div>
+      <button class="disclosure">Show all 9 models</button>
+    </div>
+    <div class="split"><h3>Task types</h3>
+      <div class="rows" role="list">
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Coding/implementation</span><span class="fig">15.4k · 54%</span></div><div class="bar" aria-hidden="true"><i style="width:54%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Debugging/fixing</span><span class="fig">7.2k · 25%</span></div><div class="bar" aria-hidden="true"><i style="width:25%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Uncategorised</span><span class="fig">6.0k · 21%</span></div><div class="bar" aria-hidden="true"><i style="width:21%"></i></div></div>
+      </div>
+      <button class="disclosure" hidden>hidden at ≤ 5 values — height still reserved</button>
+    </div>
+  </div>
+</div></div>
+
+<h2 class="doc">2 · Desktop — ready, measure = Prompts (after one activation)</h2>
+<p class="note">Same payload, zero further requests (AC-2). Shading re-levelled from per-day prompt_count quartiles; meter figures and shares recomputed over prompt sums; bars re-normalise. One polite announcement, shown here exposed for review.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill" role="radiogroup" aria-label="Measure">
+      <button class="radio" role="radio" aria-checked="false">Tokens</button>
+      <button class="radio sel" role="radio" aria-checked="true"><span class="chk" aria-hidden="true"></span>Prompts</button>
+    </div>
+  </div>
+  <div class="ph totals">US-8 totals block — unchanged (figures are fixed in/out/prompts)</div>
+  <div class="ph gridblock"><div class="cells">
+    <div class="col"><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l4)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span></div>
+    <div class="col"><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l1)"></span></div>
+  </div></div>
+  <div class="ph details">US-7 day-details block — unchanged</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3>
+      <div class="rows" role="list">
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-A</span><span class="fig">940 · 46%</span></div><div class="bar" aria-hidden="true"><i style="width:46%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-B</span><span class="fig">420 · 21%</span></div><div class="bar" aria-hidden="true"><i style="width:21%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-C</span><span class="fig">260 · 13%</span></div><div class="bar" aria-hidden="true"><i style="width:13%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-D</span><span class="fig">230 · 11%</span></div><div class="bar" aria-hidden="true"><i style="width:11%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-E</span><span class="fig">200 · 9%</span></div><div class="bar" aria-hidden="true"><i style="width:9%"></i></div></div>
+      </div>
+      <button class="disclosure">Show all 9 models</button>
+    </div>
+    <div class="split"><h3>Task types</h3>
+      <div class="rows" role="list">
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Coding/implementation</span><span class="fig">900 · 44%</span></div><div class="bar" aria-hidden="true"><i style="width:44%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Debugging/fixing</span><span class="fig">620 · 30%</span></div><div class="bar" aria-hidden="true"><i style="width:30%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Uncategorised</span><span class="fig">530 · 26%</span></div><div class="bar" aria-hidden="true"><i style="width:26%"></i></div></div>
+      </div>
+      <button class="disclosure" hidden></button>
+    </div>
+  </div>
+  <div class="status">role="status" (visually hidden, appears only after interaction): <b>Showing prompts</b></div>
+</div></div>
+
+<h2 class="doc">3 · Desktop — loading (fetch pending)</h2>
+<p class="note">R-T and R-S occupy their bands <b>empty</b> — reserved-but-empty per the owner-approved loading rule (US-7 R2 / US-8 OQ-U8-2; keeps US-6's loading textContent pin byte-equal). Heights identical to state 1: 44 px and 241 px × 2 + 24 px gap.</p>
+<div class="frame"><div class="card loading">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="band"><span class="tag">R-T reserved 44 px — empty</span><div class="measure-block"><span style="visibility:hidden">x</span></div></div>
+  <div class="ph totals">US-8 totals block — reserved-but-empty (unchanged behaviour)</div>
+  <div class="ph gridblock">US-6 grid block — skeleton as shipped (unchanged)</div>
+  <div class="ph details">US-7 day-details block — unchanged</div>
+  <div class="splits">
+    <div class="band split"><span class="tag">Models block reserved 241 px — empty</span></div>
+    <div class="band split"><span class="tag">Task types block reserved 241 px — empty</span></div>
+  </div>
+</div></div>
+
+<h2 class="doc">4 · Desktop — empty payload (rows: [], API reachable)</h2>
+<p class="note">Toolbar renders with Tokens selected (switching is a no-op that still announces). Split headings show; row areas are empty — no new string; the section-level "No data yet" message belongs to US-11. Disclosure stays hidden, height reserved.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill" role="radiogroup" aria-label="Measure">
+      <button class="radio sel" role="radio" aria-checked="true"><span class="chk" aria-hidden="true"></span>Tokens</button>
+      <button class="radio" role="radio" aria-checked="false">Prompts</button>
+    </div>
+  </div>
+  <div class="ph totals">US-8 totals block — zero state as approved (unchanged)</div>
+  <div class="ph gridblock">US-6 grid — all level-0 cells (unchanged)</div>
+  <div class="ph details">US-7 day-details block — unchanged</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3><div class="rows"></div><button class="disclosure" hidden></button></div>
+    <div class="split"><h3>Task types</h3><div class="rows"></div><button class="disclosure" hidden></button></div>
+  </div>
+</div></div>
+
+<h2 class="doc">5 · Desktop — Models expanded ("Show all 9 models" activated)</h2>
+<p class="note">Rows viewport stays 187 px and scrolls <b>inside</b> (owner answer: top 5 + Show all, inner scroll); outer geometry unchanged. Container gains tabindex 0 and is keyboard-focusable — focus ring shown here. Disclosure re-labels, aria-expanded true.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill" role="radiogroup" aria-label="Measure">
+      <button class="radio sel" role="radio" aria-checked="true"><span class="chk" aria-hidden="true"></span>Tokens</button>
+      <button class="radio" role="radio" aria-checked="false">Prompts</button>
+    </div>
+  </div>
+  <div class="ph totals">US-8 totals block — unchanged</div>
+  <div class="ph gridblock">US-6 grid block — unchanged</div>
+  <div class="ph details">US-7 day-details block — unchanged</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3>
+      <div class="rows scrollable focused" role="region" aria-label="All models" tabindex="0">
+        <div class="row"><div class="rowline"><span class="name">example/Model-A</span><span class="fig">12.3k · 43%</span></div><div class="bar" aria-hidden="true"><i style="width:43%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-B</span><span class="fig">8.6k · 30%</span></div><div class="bar" aria-hidden="true"><i style="width:30%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-C</span><span class="fig">4.0k · 14%</span></div><div class="bar" aria-hidden="true"><i style="width:14%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-D</span><span class="fig">2.3k · 8%</span></div><div class="bar" aria-hidden="true"><i style="width:8%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-E</span><span class="fig">1.4k · 5%</span></div><div class="bar" aria-hidden="true"><i style="width:5%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-F</span><span class="fig">1.1k · 4%</span></div><div class="bar" aria-hidden="true"><i style="width:4%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-G</span><span class="fig">900 · 3%</span></div><div class="bar" aria-hidden="true"><i style="width:3%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-With-A-Very-Long-Provider-Identifier-And-A-Version-Suffix-0123456789</span><span class="fig">700 · 3%</span></div><div class="bar" aria-hidden="true"><i style="width:3%"></i></div></div>
+        <div class="row"><div class="rowline"><span class="name">example/Model-I</span><span class="fig">500 · 2%</span></div><div class="bar" aria-hidden="true"><i style="width:2%"></i></div></div>
+      </div>
+      <button class="disclosure">Show first 5 models</button>
+    </div>
+    <div class="split"><h3>Task types</h3>
+      <div class="rows" role="list">
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Coding/implementation</span><span class="fig">15.4k · 54%</span></div><div class="bar" aria-hidden="true"><i style="width:54%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Debugging/fixing</span><span class="fig">7.2k · 25%</span></div><div class="bar" aria-hidden="true"><i style="width:25%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Uncategorised</span><span class="fig">6.0k · 21%</span></div><div class="bar" aria-hidden="true"><i style="width:21%"></i></div></div>
+      </div>
+      <button class="disclosure" hidden></button>
+    </div>
+  </div>
+</div></div>
+
+<h2 class="doc">6 · Phone 360 px — ready (stacked splits)</h2>
+<p class="note">Below 768 px the sub-blocks stack (16 px gap), each still 241 px. Toolbar inline fits the gutter: no page-level horizontal scroll (NFR-8). Long model names ellipsize; the full string lives in the row's accessible name.</p>
+<div class="frame narrow"><div class="card">
+  <div class="h2" style="font-size:28px">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill" role="radiogroup" aria-label="Measure">
+      <button class="radio sel" role="radio" aria-checked="true"><span class="chk" aria-hidden="true"></span>Tokens</button>
+      <button class="radio" role="radio" aria-checked="false">Prompts</button>
+    </div>
+  </div>
+  <div class="ph totals" style="height:240px">US-8 totals block — 2-col wrap 240 px (unchanged)</div>
+  <div class="ph gridblock">US-6 grid block — own horizontal scroll (unchanged)</div>
+  <div class="ph details">US-7 day-details block — unchanged</div>
+  <div class="splits">
+    <div class="split"><h3>Models</h3>
+      <div class="rows" role="list">
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-A</span><span class="fig">12.3k · 43%</span></div><div class="bar" aria-hidden="true"><i style="width:43%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-With-A-Very-Long-Provider-Identifier-And-A-Version-Suffix-0123456789</span><span class="fig">1.1k · 4%</span></div><div class="bar" aria-hidden="true"><i style="width:4%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-C</span><span class="fig">4.0k · 14%</span></div><div class="bar" aria-hidden="true"><i style="width:14%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-D</span><span class="fig">2.3k · 8%</span></div><div class="bar" aria-hidden="true"><i style="width:8%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-E</span><span class="fig">1.4k · 5%</span></div><div class="bar" aria-hidden="true"><i style="width:5%"></i></div></div>
+      </div>
+      <button class="disclosure">Show all 9 models</button>
+    </div>
+    <div class="split"><h3>Task types</h3>
+      <div class="rows" role="list">
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Coding/implementation</span><span class="fig">15.4k · 54%</span></div><div class="bar" aria-hidden="true"><i style="width:54%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Debugging/fixing</span><span class="fig">7.2k · 25%</span></div><div class="bar" aria-hidden="true"><i style="width:25%"></i></div></div>
+        <div class="row" role="listitem"><div class="rowline"><span class="name">Uncategorised</span><span class="fig">6.0k · 21%</span></div><div class="bar" aria-hidden="true"><i style="width:21%"></i></div></div>
+      </div>
+      <button class="disclosure" hidden></button>
+    </div>
+  </div>
+</div></div>
+
+<h2 class="doc">7 · Keyboard focus states (not colour alone)</h2>
+<p class="note">Tab order through the new regions: toolbar label (not focusable) → Tokens radio → Prompts radio → (existing grid tab stop) → … → "Models" h3 (not focusable) → disclosure → expanded rows container → "Task types" h3 → its disclosure. Ring: 2 px <span class="kbd">#fafafa</span> with 2 px offset, never clipped.</p>
+<div class="frame"><div class="card">
+  <div class="measure-block">
+    <span class="measure-label" id="mlf">Measure</span>
+    <div class="pill" role="radiogroup" aria-labelledby="mlf">
+      <button class="radio sel" role="radio" aria-checked="true"><span class="chk" aria-hidden="true"></span>Tokens</button>
+      <button class="radio hovered focused" role="radio" aria-checked="false">Prompts <span aria-hidden="true">(hover + focus)</span></button>
+    </div>
+  </div>
+  <div style="height:8px"></div>
+  <div class="split" style="height:auto"><h3>Models</h3>
+    <div class="rows" role="list" style="height:auto">
+      <div class="row" role="listitem"><div class="rowline"><span class="name">example/Model-A</span><span class="fig">12.3k · 43% <span aria-hidden="true">(AT hears "example/Model-A: 12,410 tokens, 43 percent")</span></span></div><div class="bar" aria-hidden="true"><i style="width:43%"></i></div></div>
+    </div>
+    <button class="disclosure focused">Show all 9 models <span aria-hidden="true">(focused)</span></button>
+  </div>
+</div></div>
+
+<h2 class="doc">8 · Spec quick reference</h2>
+<table class="spec">
+  <tr><th>Thing</th><th>Value (token)</th></tr>
+  <tr><td>Toolbar block height (every state, every width)</td><td>44 px (size.controlHeightCoarse); controls 40 px (size.controlHeight); 2 px ring padding</td></tr>
+  <tr><td>Split sub-block height (constant)</td><td>241 px = h3 22 + 8 + rows 187 + 4 + disclosure 24</td></tr>
+  <tr><td>Meter row / rows viewport / disclosure</td><td>31 px (21 text + 4 + 6 bar) / 5 × 31 + 4 × 8 = 187 px / 24 px (size.minTarget)</td></tr>
+  <tr><td>Selected radio</td><td>#ff5c5c fill (color.primary), #0a0a0a text (color.onPrimary, 6.5:1), decorative check icon</td></tr>
+  <tr><td>Unselected radio · pill border · figure · disclosure</td><td>#fafafa 16.7:1 · #8a8a8a (color.borderStrong) 5.0:1 · #a3a3a3 (color.textMuted) 6.9:1 · #ff5c5c 5.8:1</td></tr>
+  <tr><td>Meter bar fill / track</td><td>#ff5c5c (color.meter.fill) · #2e2e2e (color.meter.track); bar decorative, values in text</td></tr>
+  <tr><td>Splits layout</td><td>grid ≥ 768 px: 2 cols, gap 24 px (spacing.6); &lt; 768 px stacked, gap 16 px (spacing.4)</td></tr>
+  <tr><td>Measure default / persistence</td><td>Tokens (settles flows OQ-7); in-memory only, resets on reload (OQ-U9-5)</td></tr>
+  <tr><td>Announcement</td><td>role="status": "Showing tokens" / "Showing prompts" (§8.7); appears only after interaction</td></tr>
+  <tr><td>Motion</td><td>bar-width transitions 120 ms ease-out (motion.fast); none under prefers-reduced-motion</td></tr>
+</table>
+<p class="note" style="margin-top:24px">Open questions to settle at review: OQ-U9-1 (legend arrives with US-12), OQ-U9-2 (no per-block card wrapper — US-8 precedent), OQ-U9-3 (reserved-but-empty loading for R-T/R-S), OQ-U9-4 (a day with 0 prompts is level 0 in Prompts shading), OQ-U9-5 (no persisted measure).</p>
+
+</body>
+</html>
