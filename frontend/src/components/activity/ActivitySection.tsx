@@ -12,16 +12,21 @@
  * whose values come from the activityTokens facade — the stylesheet itself
  * carries no hex (AC-4) and components carry no copy beyond activityCopy.
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useActivity } from './useActivity';
 import { buildDayCells, resolveRange } from './dayGrid';
 import { computeQuartiles } from './intensity';
 import { computeStreaks, computeTotals } from './summaryStats';
+import { computeSplits } from './splits';
+import { DEFAULT_MEASURE, measureValue } from './measure';
+import type { Measure } from './measure';
 import { ActivityGrid } from './ActivityGrid';
 import { ActivitySkeleton } from './ActivitySkeleton';
 import { SummaryTiles } from './SummaryTiles';
-import { ACTIVITY_HEADING, ACTIVITY_INTRO } from './activityCopy';
+import { MeasureToolbar } from './MeasureToolbar';
+import { SplitsBlock } from './SplitsBlock';
+import { ACTIVITY_HEADING, ACTIVITY_INTRO, SHOWING_PROMPTS, SHOWING_TOKENS } from './activityCopy';
 import { fontFamily, surfaceColor, tokenValue } from './activityTokens';
 import { buildDayDetails, detailFor } from './dayDetails';
 import { useDayDetails } from './useDayDetails';
@@ -56,14 +61,28 @@ export default function ActivitySection(): React.JSX.Element {
   const state = useActivity();
   const dayDetails = useDayDetails();
 
+  // US-9: the selected measure and the last measure announcement live in
+  // component memory only (owner-accepted OQ-U9-5: reload resets to Tokens,
+  // no new localStorage key — the response cache stays the only stored one).
+  const [measure, setMeasure] = useState<Measure>(DEFAULT_MEASURE);
+  const [announcement, setAnnouncement] = useState<string | null>(null);
+
+  // The single derivation point (US-6/7/8 convention): keyed [state, measure],
+  // so grid, splits and announcement can never disagree — and switching the
+  // measure is pure recomputation over the already-parsed payload (ADR-5:
+  // exactly one GET per mount, zero re-fetch).
   const model = useMemo(() => {
     if (state.status !== 'ready') {
       return null;
     }
     const range = resolveRange(state.payload.metadata, new Date());
     const cells = buildDayCells(range, state.payload.rows);
+    // Per-measure quartile input: the tokens path reproduces the shipped
+    // US-6/7 filter exactly (!isEmpty && tokens > 0).
     const quartiles = computeQuartiles(
-      cells.filter(cell => !cell.isEmpty && cell.tokens > 0).map(cell => cell.tokens),
+      cells
+        .filter(cell => !cell.isEmpty && measureValue(cell, measure) > 0)
+        .map(cell => measureValue(cell, measure)),
     );
     return {
       cells,
@@ -79,8 +98,27 @@ export default function ActivitySection(): React.JSX.Element {
         to: range.to,
         asOf: state.payload.metadata.asOfDate ?? range.to,
       }),
+      // US-9: splits over the SERVED RANGE (story Notes) of the whole
+      // payload, enumerated metadata ∩ rows (design OQ-D2).
+      splitsModels: computeSplits(state.payload.rows, state.payload.metadata.models, 'model', measure),
+      splitsTaskTypes: computeSplits(
+        state.payload.rows,
+        state.payload.metadata.taskTypes,
+        'task_type',
+        measure,
+      ),
     };
-  }, [state]);
+  }, [state, measure]);
+
+  // Clicking the selected radio is a no-op: no state set, no re-render,
+  // nothing announced (screen Interactions table).
+  const selectMeasure = (next: Measure): void => {
+    if (next === measure) {
+      return;
+    }
+    setMeasure(next);
+    setAnnouncement(next === 'tokens' ? SHOWING_TOKENS : SHOWING_PROMPTS);
+  };
 
   return (
     <section aria-labelledby="activity-heading" className="activity-section" style={SECTION_VARS}>
@@ -100,6 +138,17 @@ export default function ActivitySection(): React.JSX.Element {
           </h2>
           <p className="activity-intro">{ACTIVITY_INTRO}</p>
           {/*
+           * R-T: the reserved measure toolbar (US-9 AC-1). EMPTY during
+           * loading (same fixed-height div, no text) so US-6's loading
+           * textContent pin stays byte-exact; ready renders the radiogroup
+           * between the intro and the totals block (screen position).
+           */}
+          {model === null ? (
+            <div className="activity-measure-block" />
+          ) : (
+            <MeasureToolbar measure={measure} onSelect={selectMeasure} />
+          )}
+          {/*
            * R0: the reserved totals block (US-8 AC-1/AC-4, UI-6/UI-7).
            * EMPTY during loading — no text — so US-6's loading-state
            * textContent assertions stay byte-exact; the fixed height comes
@@ -112,7 +161,7 @@ export default function ActivitySection(): React.JSX.Element {
             )}
           </div>
           <div className="activity-grid-block">
-            {model === null ? <ActivitySkeleton /> : <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} />}
+            {model === null ? <ActivitySkeleton /> : <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} measure={measure} />}
           </div>
           {/*
            * R2: the reserved details block (AC-5). EMPTY during loading —
@@ -128,6 +177,27 @@ export default function ActivitySection(): React.JSX.Element {
               />
             )}
           </div>
+          {/*
+           * R-S: the reserved splits region (US-9 AC-1/AC-3). EMPTY during
+           * loading — no text, no skeleton (owner-accepted OQ-U9-3) — so
+           * US-6's loading textContent pin stays exact; ready fills both
+           * sub-blocks in place at their fixed 255 px height.
+           */}
+          {model === null ? (
+            <div className="activity-splits-block" />
+          ) : (
+            <SplitsBlock measure={measure} models={model.splitsModels} taskTypes={model.splitsTaskTypes} />
+          )}
+          {/*
+           * Dedicated polite region (screen Accessibility): mounted only
+           * AFTER the first measure switch, so US-6's loading pin is
+           * untouched and every switch re-announces (§8.7).
+           */}
+          {announcement === null ? null : (
+            <p role="status" className="activity-sr-only">
+              {announcement}
+            </p>
+          )}
         </div>
       </div>
     </section>
