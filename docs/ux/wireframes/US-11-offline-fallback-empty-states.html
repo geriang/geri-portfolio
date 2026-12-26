@@ -120,7 +120,7 @@ table.spec th { color:var(--muted); font-weight:500; }
 <body>
 
 <h1 class="doc">US-11 — Offline fallback and empty states</h1>
-<p class="note">Review artefact for <code>docs/ux/screens/US-11-offline-fallback-empty-states.md</code>.
+<p class="note">Review artefact for <code>docs/ux/screens/US-11-offline-fallback-empty-states.md</code> (Status: approved — owner, 2026-12-26).
 One new region — the <b>status band (R-N)</b> between the US-9 toolbar and the US-8 totals block —
 plus the in-grid unavailable notice. The band is always reserved (74 px from 768 px / 95 px 640–767 px /
 139 px below 640 px; grid block 122 px fine / 184 px coarse) so no state ever shifts the card.
@@ -348,13 +348,13 @@ Announcement is single-sourced: each notice carries its own <code>role="status"<
   <tr><td>Retry button</td><td>§5 secondary: 40 px (controlHeight; 44 coarse; sub-md row reserves 44 px in both pointer modes), border borderStrong, radius 6 px (§4 controls radius = radius.md); loading: “Retrying…” + 16 px spinner, aria-busy, ignores clicks; focus 2 px ring/2 px offset</td></tr>
   <tr><td>Announcement</td><td>one mechanism: each notice carries its own role="status" (announces on mount); the band is never a live region; plain rows never announced; success announced by the focus move to the grid tab stop</td></tr>
   <tr><td>Grid block (unchanged)</td><td>122 px fine / 184 px coarse; unavailable notice centres inside (114 px fine / 118 px coarse worst case)</td></tr>
-  <tr><td>Cache key — OPEN (OQ-U11-4)</td><td>story Out-of-scope (verbatim): “the cache key scheme here must include the served from/to so US-19 can extend it without a breaking migration”. Screen proposes the logical period id (activity.payload.last-12m; US-19 reuses its select values) with the served from/to stored inside the value — owner/product must settle (a) vs (b) before implementation</td></tr>
+  <tr><td>Cache key — decided (OQ-U11-4, owner 2026-12-26)</td><td>activity.payload.&lt;periodId&gt;, periodId = logical id (last-12m today; US-19 reuses its select values), served from/to recorded inside the stored value; owner amends the story Out-of-scope wording (“must include the served from/to”) — implementation proceeds on this contract</td></tr>
   <tr><td>Cache value</td><td>exact response JSON, written only after payload parse passes (NFR-5 allow-list); write/read try/catch, silent on failure (AC-5)</td></tr>
   <tr><td>Timing</td><td>fetch timeout 5 000 ms abort; settled bound 6 000 ms (NFR-4, named constants); one request per page load, one per Retry activation, no timers otherwise</td></tr>
   <tr><td>Failure classes</td><td>network · timeout · 429 · 5xx · unparseable body → one identical notice, no status codes (§7; OQ-U11-5)</td></tr>
   <tr><td>Focus</td><td>Retry success → focus the grid scroll container (existing tab stop; its label is US-6's proposed OQ-U6-4 copy, owner sign-off pending); failure → focus back on Retry (owner answer, no new strings)</td></tr>
 </table>
-<p class="note" style="margin-top:24px">Open questions to settle at review: OQ-U11-1 (early-data note in the band, not the intro — US-6 pin), OQ-U11-2 (band is the permanent home of the last-updated line, below the toolbar — answers US-6 OQ-U6-2 and supersedes the flows.md SCR-2 ordering), OQ-U11-3 (unavailable “hidden” = hidden-but-reserved), <b>OQ-U11-4 (cache key — open owner/product decision: the story’s Out-of-scope requires the served from/to in the key, which cannot hold together with AC-6 for a rolling window; the screen proposes the logical period id + from/to inside the value)</b>, OQ-U11-5 (all failure classes share one notice).</p>
+<p class="note" style="margin-top:24px">Open questions — <b>all settled by the owner 2026-12-26</b>: OQ-U11-1 (early-data note in the band, not the intro), OQ-U11-2 (band is the permanent home of the last-updated line, below the toolbar — supersedes the flows.md SCR-2 ordering; success announced by the focus move only), OQ-U11-3 (unavailable “hidden” = hidden-but-reserved), OQ-U11-4 (<b>option (a)</b>: logical period id <code>activity.payload.last-12m</code>, served from/to inside the stored value; owner amends the story Out-of-scope wording), OQ-U11-5 (all failure classes share one notice).</p>
 
 </body>
 </html>
