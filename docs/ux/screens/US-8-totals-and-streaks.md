@@ -124,7 +124,7 @@ Not used: skeleton (the block renders nothing while pending), notice, button, se
 | ID | Question | Suggested default |
 |---|---|---|
 | OQ-U8-1 | design-system §8.7 asks for a polite "data loaded" announcement with summary figures; US-6/US-7 shipped none. Who owns it? | US-12's live region announces it (alongside filter changes); nothing added in US-8. |
-| OQ-U8-2 | Loading deviation: §5 gives the Summary tile a grey skeleton-bar loading state; the owner chose reserved-but-empty here (required by US-6's approved loading textContent assertion). Baseline files are owner-owned, so this screen cannot self-approve the deviation. | Owner approves the deviation (mirrors US-7's accepted R2 rule). |
+| OQ-U8-2 | Loading deviation: §5 gives the Summary tile a grey skeleton-bar loading state; the owner chose reserved-but-empty here (required by US-6's approved loading textContent assertion). Baseline files are owner-owned, so this screen cannot self-approve the deviation. | Owner approves the deviation (mirrors US-7's accepted R2 rule). **Owner approved 2026-12-26: reserved-but-empty loading accepted as a §5 deviation (mirrors US-7's accepted R2 rule).** |
 | OQ-U8-3 | §5 says a tile value shows "–" when unavailable, but §7 says totals tiles are **hidden** when the API fails with no saved copy. US-11 must pick one; hidden keeps reserved-height and the no-shift rule. | US-11 hides the block's content inside the reserved height; "–" is unused. |
 | OQ-U8-4 | Fixed px block heights follow US-6/US-7's token-fixed convention; at 200 % text zoom below 640 px the 240 px band may clip a 3-line heading. Accept the convention (owner visual check at sprint gate) or spec a zoom-conditional `height: auto`? | Accept the convention; owner includes a 200 % zoom glance in the UI-9 manual pass. |
 
@@ -132,3 +132,4 @@ Not used: skeleton (the block renders nothing while pending), notice, button, se
 | Change | Reason |
 |---|---|
 | Initial version | Screen spec for the US-8 totals block from the approved baseline + owner answers (2-col wrap below 640 px, hidden full figures, reserved-empty loading) |
+| 2026-12-26: recorded owner approval of the OQ-U8-2 loading deviation (owner-dictated text, verbatim) | Owner performed the UI-9 manual pass and approved the reserved-but-empty loading deviation |

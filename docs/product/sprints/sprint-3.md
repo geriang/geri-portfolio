@@ -25,6 +25,62 @@ All three stories are merged into main and the review confirms each of the follo
 - The owner has performed the Manual (user) checks: US-6/AC-7, US-7/AC-7 and US-8/AC-6 at `http://localhost:3000` (observations and agreement only, never values), plus the four gates carried over from sprint-2 because they were not yet performed at sprint-3 planning: US-23/AC-6 (fresh real scratch import, 0 brace-containing `model` values, counts only), US-4/AC-9 (API totals match importer summary), US-5/AC-5 (tunnel `200` for `/activity`, `404`/`403` for non-activity paths) and the NFR-2 latency-target confirmation (the confirmation, not the number, is the gate).
 - US-6's home-page client JS size report passes within its planning stand-in (+30 KB gzipped over the pre-story baseline) and the owner has confirmed the NFR-1 target against the requirements wording (as with NFR-2: the confirmation, not the number, is the gate).
 
+### Sprint-3 manual gate records (owner, 2026-12-26)
+
+All browser gates were performed on dev servers running inside containers, with
+host-port substitution 3200 (frontend) / 18080 (API) in place of the stories'
+nominal localhost:3000 / 8080; port substitution only, all other gate conditions
+met. Fixture data was seeded via `seedActivityDb`; the real-import gates used a
+fresh scratch `activity.db` from the owner's real opencode data. The serving
+production DB was not touched.
+
+- **US-8/AC-6 (UI-9) — passed.** Seeded scratch DB: totals tiles (149.7k / 41.7k /
+  1,200) agree with `GET /activity` sums; current + longest streak (300 days each)
+  agree with the visible grid run ending at as-of 2026-11-27; 200 %-zoom glance
+  acceptable (tiles re-stack, no clipping); block matches approved wireframe.
+  Re-checked on real data: current 3 days / longest 7 days agree with the importer
+  `days=` runs and the rendered grid. Agreement only.
+- **US-6/AC-7 — passed.** Fresh real scratch import: section renders under the
+  hero, last 12 months drawn, owner's recent months shaded, older months empty;
+  matches the approved US-6 wireframe. Observations only.
+- **US-7/AC-7 — passed.** Hover, touch-emulated tap, and keyboard Tab each show
+  the correct day; one day's panel values verified equal to its `day_local` row in
+  `GET /activity`; panel open/close causes no layout shift; styling matches the
+  approved US-7 wireframe. (A suspected clipped bottom grid row was investigated
+  in DevTools: grid block renders the designed 122 px with 12 px cells; the effect
+  was the designed hover-preview overlap. No defect.)
+- **US-23/AC-6 — passed.** Fresh scratch import of the owner's real opencode
+  database on the owner's host: rows_checked = 10100, distinct `model` values = 9,
+  rows with `{` or `}` in `model` = 0. Counts only.
+- **US-4/AC-9 — passed.** API started against the importer's scratch DB returns
+  200; the API's active-day set equals the importer `days=` list (23 days; last-7
+  window = {2026-12-24, 25, 26} matching the 7-day import's `days=`).
+  Interpretation recorded (per US-4 design note that AC-9's wording is
+  under-specified): row `prompt_count` totals are not compared against
+  `events_written`, because assistant events carry `promptCount = 0` by the
+  classifier's rule; totals compared are days and per-day row sums.
+- **NFR-1 — confirmed (owner).** Accepted on size-report-only evidence: size gate
+  delta +6,997 B against the ≤30 KB gzip budget, and no request before first paint
+  (US-6/AC-6 automated). The Lighthouse ±3-points clause has no wiring in this
+  repo (`npm run lighthouse` is a stub); deferral recorded — future chore story
+  candidate.
+- **NFR-2 — confirmed (owner).** Targets in `docs/architecture/architecture.md`
+  accepted as the gate. Observed against the 12-month real scratch DB: response
+  12,247 B gzip (≤ 100 KB); 19-of-20 sample latency ≈ 9.3 ms (planning stand-in
+  ≤ 300 ms; AC-8's Jest timing test green).
+- **US-5/AC-5 — deferred (owner, 2026-12-26).** Depends on US-16 production
+  hostname; inner locks (method/CORS/rate-limit/error hardening) proven by
+  AC-1..AC-4 automated tests. Re-gate when US-16 ships, using a named cloudflared
+  tunnel with path rules (a quick tunnel forwards everything and cannot
+  demonstrate 404 filtering).
+
+**US-8 loading deviation (OQ-U8-2):** also approved 2026-12-26 — recorded in
+`docs/ux/screens/US-8-totals-and-streaks.md`.
+
+**Sprint exit condition — closed (owner instruction, 2026-12-26):** with every
+Manual (user) gate above recorded as passed (or explicitly deferred with its
+stated dependency), the owner directed sprint-3 closure.
+
 ## Out of scope
 - Measure switch and model/task splits (US-9), filters (US-10), offline fallback and empty states (US-11), full keyboard access and table alternative (US-12) — all sprint-4 candidates.
 - Docker packaging (US-13), daily schedule (US-14), backups (US-21) — still gated on ADR-6 acceptance, which remains `proposed`.
