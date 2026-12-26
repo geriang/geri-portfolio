@@ -1,6 +1,6 @@
 # US-9 screen: Measure switch and model / task splits
 
-Status: draft
+Status: approved (owner, 2026-12-26)
 
 ## Story and traceability
 - Story: `docs/product/stories/US-9-measure-switch-and-splits.md` (Status: approved)
@@ -159,6 +159,8 @@ All strings — approved §9 ones and the new ones composed here (`Measure`, `Sh
 | UI-9 | Given the merged branch, dev server at `http://localhost:3000` and the API on a seeded or fresh scratch database, when the owner toggles the measure and compares both splits' figures against `GET /activity` sums in a second tab, then they agree (agreement only, never values), focus and switching work by keyboard only, and the regions match this wireframe and `tokens.json`. | US-9/AC-7 | Manual (user) |
 
 ## Open questions
+All six defaults below were **accepted by the owner (2026-12-26)**, as proposed, with the screen approved.
+
 | ID | Question | Suggested default |
 |---|---|---|
 | OQ-U9-1 | US-9/AC-2 says "cell shading **and any intensity legend** recompute", but the approved US-6 screen ships no legend — the legend is US-12's component (US-6 screen: "no legend (US-12)"). US-9 therefore provides recomputed ranges invisibly (bucketing parameterised by measure) and US-12/AC-5 renders them per measure. Accept AC-2 as satisfied by the invisible recompute? | Yes — accept; legend arrival is US-12's committed scope. |
