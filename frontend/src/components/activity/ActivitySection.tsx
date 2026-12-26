@@ -42,6 +42,14 @@ const SECTION_VARS = {
   '--a-raised': surfaceColor('surfaceRaised'),
   '--a-tooltip-shadow': String(tokenValue('shadow.tooltip')),
   '--a-pinned-outline': String(tokenValue('color.heat.pinnedOutline')),
+  // US-9: toolbar accent set (selected radio, disclosure) and the meter row
+  // track/fill — same facade-only posture (design §Modules, tokenPurity).
+  '--a-primary': String(tokenValue('color.primary')),
+  '--a-primary-hover': String(tokenValue('color.primaryHover')),
+  '--a-on-primary': String(tokenValue('color.onPrimary')),
+  '--a-border-strong': surfaceColor('borderStrong'),
+  '--a-meter-track': String(tokenValue('color.meter.track')),
+  '--a-meter-fill': String(tokenValue('color.meter.fill')),
 } as CSSProperties;
 
 export default function ActivitySection(): React.JSX.Element {
