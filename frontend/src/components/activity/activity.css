@@ -688,11 +688,17 @@
   display: grid;
   grid-template-columns: 1fr;
   gap: 16px;
+  /* No-shift (design §7 + UI-5): the region reserves its filled height even
+     while the loading div is EMPTY — stacked pair 2 × 255 + 16 = 526 px below
+     768 px — exactly how the totals/grid/details blocks hold their band when
+     empty, so the card bottom never moves when the sub-blocks fill in. */
+  height: 526px;
 }
 @media (min-width: 768px) {
   .activity-splits-block {
     grid-template-columns: 1fr 1fr;
     gap: 24px;
+    height: 255px; /* one side-by-side 255 px row */
   }
 }
 

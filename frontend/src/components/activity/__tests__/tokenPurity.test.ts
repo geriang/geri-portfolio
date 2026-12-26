@@ -143,6 +143,7 @@ describe('activity.css px ↔ tokens.json parity', () => {
   allow(21, 'meter name/figure line = font.size.sm × lineHeight normal (14 × 1.5, geometry-table line height)');
   allow(197, 'rows viewport = 5 × 33 + 4 × 8 (US-9 screen Geometry fixed)');
   allow(255, 'split sub-block = 21.6 heading + 8 + 197 + 4 + 24 (US-9 screen Geometry fixed)');
+  allow(526, 'splits region reserves the stacked pair 2 × 255 + 16 gap while loading (no-shift, UI-5)');
 
   const allowedSet = (): Map<number, string> => {
     const map = new Map<number, string>();
