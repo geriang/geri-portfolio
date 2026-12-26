@@ -577,3 +577,248 @@
   outline: 2px solid var(--a-pinned-outline);
   outline-offset: 1px;
 }
+
+/* ------------------------------------------------------------------ *
+ * US-9 SCR-2 "R-T" measure toolbar and "R-S" splits region. Geometry
+ * only (US-9 screen Geometry table, normative) — every colour arrives as
+ * a custom property set from the activityTokens facade; tokenPurity
+ * registers each new px derivation.
+ *
+ * Toolbar block: 2 px focus-ring padding + pill 40/44 + 2 px = 44 px fine
+ * / 48 px coarse (pointer media, US-6 grid precedent) — identical across
+ * loading/ready/empty (state never moves geometry).
+ * ------------------------------------------------------------------ */
+.activity-measure-block {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+}
+@media (min-width: 768px) {
+  .activity-measure-block {
+    margin-bottom: 24px;
+  }
+}
+@media (pointer: coarse) {
+  .activity-measure-block {
+    height: 48px;
+  }
+}
+
+/* Toolbar label: §8.6 sm muted, visible, labels the radiogroup. */
+.activity-measure-label {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+  margin-right: 8px;
+}
+
+/* §5 Segmented toggle pill: 1 px borderStrong, radius.pill. */
+.activity-measure-pill {
+  box-sizing: border-box;
+  display: inline-flex;
+  height: 40px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 9999px;
+}
+@media (pointer: coarse) {
+  .activity-measure-pill {
+    height: 44px;
+  }
+}
+
+/* Radio buttons fill the pill minus its 1 px border (38/42 px). */
+.activity-measure-radio {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9999px;
+  background-color: transparent;
+  color: var(--a-text);
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .activity-measure-radio {
+    height: 42px;
+  }
+}
+/* §5 hover: text primaryHover only, pill border unchanged. */
+.activity-measure-radio:hover {
+  color: var(--a-primary-hover);
+}
+/* Selected: primary fill + onPrimary text (+ the check glyph, component-
+   side) — §8.8 never-colour-along, so hover keeps the onPrimary text. */
+.activity-measure-radio[aria-checked='true'] {
+  background-color: var(--a-primary);
+  color: var(--a-on-primary);
+}
+.activity-measure-radio[aria-checked='true']:hover {
+  color: var(--a-on-primary);
+}
+.activity-measure-radio:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+/* Decorative check glyph (aria-hidden), base-sized. */
+.activity-measure-check {
+  width: 16px;
+  height: 16px;
+}
+
+/* R-S splits region: margin-top spacing.6, stacked pair below md (row-gap
+   16 → pair 526 px), side-by-side equal columns at/above (column-gap 24). */
+.activity-splits-block {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 24px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+@media (min-width: 768px) {
+  .activity-splits-block {
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+}
+
+/* Sub-block 255 px CONSTANT in every state and value count:
+   heading 21.6 + 8 + viewport 197 + disclosure margin 4 + 24. */
+.activity-split-block {
+  box-sizing: border-box;
+  height: 255px;
+}
+
+/* §9 split heading: heading font 700, font.size.lg, tight line-height. */
+.activity-split-heading {
+  font-family: var(--a-font-heading);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--a-text);
+  margin: 0 0 8px 0;
+}
+
+/* Rows viewport: fixed 197 px (5 × 33 + 4 × 8). Collapsed clips; expanded
+   scrolls the SAME window and gains tabIndex/accessible name (component-
+   side), so the outer 255 px never moves — the disclosure flip and inner
+   scroll are geometry-free (UI-5/UI-7). */
+.activity-split-viewport {
+  box-sizing: border-box;
+  height: 197px;
+  overflow: hidden;
+}
+.activity-split-viewport--expanded {
+  overflow-y: auto;
+}
+.activity-split-viewport:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+
+.activity-split-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-auto-rows: 33px;
+  row-gap: 8px;
+}
+
+/* Meter row 33 px: 21 px name/figure line + 4 px + 8 px bar. */
+.activity-meter-row {
+  box-sizing: border-box;
+  height: 33px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: 21px 12px;
+  column-gap: 8px;
+}
+.activity-meter-name {
+  grid-row: 1;
+  grid-column: 1;
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--a-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-meter-figure {
+  grid-row: 1;
+  grid-column: 2;
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--a-muted);
+  white-space: nowrap;
+}
+/* Decorative 8 px meter bar (aria-hidden): track meter.track, fill
+   meter.fill, radius.sm (half the height → pill-ended). Width transitions
+   motion.fast; killed under prefers-reduced-motion (US-6 precedent). */
+.activity-meter-bar {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  height: 8px;
+  margin-top: 4px;
+  background-color: var(--a-meter-track);
+  border-radius: 4px;
+}
+.activity-meter-bar i {
+  display: block;
+  height: 100%;
+  background-color: var(--a-meter-fill);
+  border-radius: 4px;
+  transition: width 120ms ease-out;
+}
+
+/* Disclosure (§5 text-only Button variant, owner-accepted OQ-U9-6):
+   24 px minTarget, sm primary text, no border, hover primaryHover,
+   standard focus ring. Rendered only when entries > TOP_N — the sub-block
+   height is fixed either way. */
+.activity-split-more {
+  box-sizing: border-box;
+  display: block;
+  height: 24px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--a-primary);
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 24px;
+  cursor: pointer;
+}
+.activity-split-more:hover {
+  color: var(--a-primary-hover);
+}
+.activity-split-more:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-meter-bar i {
+    transition: none;
+  }
+}

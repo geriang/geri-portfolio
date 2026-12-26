@@ -130,3 +130,33 @@ export function showAllTaskTypes(count: number): string {
 export function showFirstTaskTypes(top: number): string {
   return `Show first ${top} task types`;
 }
+
+/**
+ * Visible meter name — `example/Model-A: ` (US-8 panel-label precedent:
+ * the name carries its AT separator, so the row's accessible text composes
+ * to `example/Model-A: 12,410 tokens, 39 percent`).
+ */
+export function meterName(name: string): string {
+  return `${name}: `;
+}
+
+/**
+ * Visible short meter figure (US-8 abbreviation rules upstream):
+ * `12.4k · 39%` — punctuation composed here so components stay literal-free.
+ */
+export function meterFigureShort(shortValue: string, sharePercent: number): string {
+  return `${shortValue} \u00B7 ${sharePercent}%`;
+}
+
+/**
+ * AT figure (visually hidden span, US-8 full-figure pattern):
+ * `12,410 tokens, 39 percent` / `620 prompts, 30 percent`.
+ */
+export function meterFigureAt(fullValue: string, unitWord: string, sharePercent: number): string {
+  return `${fullValue} ${unitWord}, ${sharePercent} percent`;
+}
+
+/** Bar fill width declaration value from a whole-percent share. */
+export function barWidth(sharePercent: number): string {
+  return `${sharePercent}%`;
+}
