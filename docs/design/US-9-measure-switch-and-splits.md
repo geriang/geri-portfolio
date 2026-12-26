@@ -1,6 +1,6 @@
 # US-9 design: Measure switch and model / task splits
 
-Status: draft
+Status: approved (owner, 2026-12-26)
 
 ## Story and traceability
 
@@ -483,3 +483,4 @@ None. ADR-5 (client-side switch, one request, no new cached value) and NFR-1 (no
 |---|---|
 | Initial version | Design for the measure switch (R-T), split region (R-S), per-measure bucketing and the splits/largest-remainder modules from the approved US-9 UX screen + shipped US-6/7/8 code; jest-axe tooling per owner answer 2026-12-26 |
 | Review round 1 (FIX → fixed) | `levelFor` param widened with **optional** `prompts` (`Partial<Pick<DayCell,'prompts'>>`, missing reads 0) so the ~20 existing two-arg `intensity.test.ts` literals stay type-clean (R1, MUST); brace-name fixture conflict recorded as OQ-D1 and metadata∩rows enumeration as OQ-D2 (R2/R3); CI wording pinned to the `build-test` job (R4); dayGrid UTC fact corrected (R6); §8.7 comment moved to `SHOWING_PROMPTS` (R7); axe 0-violations tightening stated (R8); ER marked partial (R9); diagrams stay embedded per US-6/7 house precedent (R10, accepted as-is) |
+| Status: approved (owner, 2026-12-26) | Owner approved the design and spec as submitted, adopting the OQ-D1/OQ-D2 readings (UI-3 controls; brace-in-name render-as-text case) and the jest-axe tooling decision; implementation may start on `agent/us-9-measure-switch-and-splits` per the spec's task 1 |

@@ -1,6 +1,6 @@
 # US-9 spec: Measure switch and model / task splits
 
-Status: draft
+Status: approved (owner, 2026-12-26)
 
 ## Goal
 
@@ -116,4 +116,4 @@ Ordered; each ends with its verification and the AC(s) it serves. Run `npm test`
 
 ## Progress log
 
-(empty)
+- 2026-12-26: spec approved (owner). Design `docs/design/US-9-measure-switch-and-splits.md` approved same day (OQ-D1/OQ-D2 readings adopted; jest-axe devDependency confirmed). Implementation to start at task 1 on `agent/us-9-measure-switch-and-splits`.
