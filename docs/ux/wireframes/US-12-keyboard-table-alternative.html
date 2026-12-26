@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>US-12 wireframe — Keyboard access and table alternative</title>
+<style>
+/* All values copied from docs/ux/tokens.json (approved) or derived with the
+   derivation stated in the screen spec. No scripts, no external resources;
+   icons are decorative inline SVG (aria-hidden), fonts are local stacks.
+   Placeholder fixtures only (aliased example/Model-*, BR-6 task types,
+   generated counts). FINE-pointer geometry shown (controls 40 px; coarse = 44 px;
+   coarse R-L adds +4 px, stated in the spec). */
+:root {
+  --page:#000000; --surface:#1a1a1a; --raised:#262626;
+  --text:#fafafa; --muted:#a3a3a3; --disabled:#6b6b6b;
+  --border:#3d3d3d; --border-strong:#8a8a8a;
+  --primary:#ff5c5c; --primary-hover:#ff7a7a; --on-primary:#0a0a0a; --ring:#fafafa;
+  --l0:#2e2e2e; --l1:#b83b43; --l2:#d44a52; --l3:#ee5a60; --l4:#ffb3b3;
+  --track:#2e2e2e; --fill:#ff5c5c;
+  --warn-surface:#2a2210; --info-surface:#121f33;
+  --body:"Roboto", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --heading:"Raleway", sans-serif;
+}
+* { box-sizing:border-box; }
+body { background:var(--page); color:var(--text); font:400 16px/1.5 var(--body); margin:0; padding:32px 24px; }
+h1.doc { font:700 28px/1.2 var(--heading); margin:0 0 8px; }
+h2.doc { font:700 22px/1.2 var(--heading); margin:48px 0 4px; }
+p.note { color:var(--muted); font-size:14px; margin:0 0 16px; max-width:960px; }
+.frame { max-width:1140px; margin:0 auto; padding:0 16px; }
+.frame.narrow { width:392px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px; }
+@media (min-width:640px){ .card { padding:24px; } }
+.h2 { font:700 28px/1.2 var(--heading); margin:0 0 8px; }
+.intro { color:var(--text); max-width:65ch; margin:0 0 16px; }
+.ph { background:var(--raised); border-radius:6px; color:var(--disabled); font-size:12px;
+      display:flex; align-items:center; justify-content:center; }
+
+/* unchanged neighbours (placeholders, shipped heights) */
+.measure-block { height:44px; padding:2px; display:flex; align-items:center; gap:8px; margin-bottom:16px; }
+.pill { display:inline-flex; border:1px solid var(--border-strong); border-radius:9999px; height:40px; }
+.radio { display:inline-flex; align-items:center; gap:4px; height:38px; padding:0 16px; border:0;
+         background:transparent; color:var(--text); font:400 14px/1.5 var(--body); border-radius:9999px; }
+.radio.sel { background:var(--primary); color:var(--on-primary); }
+.measure-label { font-size:14px; color:var(--muted); }
+.band { height:74px; border-radius:6px; padding:12px; margin-bottom:16px; }          /* US-11 R-N */
+.totals { height:92px; display:flex; gap:16px; align-items:flex-end; margin-bottom:16px; }
+.frame.narrow .totals { height:240px; }
+.gridwrap { position:relative; }
+.gridblock { height:122px; border-radius:6px; padding:2px; position:relative; }
+.cells { display:flex; gap:3px; }
+.col { display:flex; flex-direction:column; gap:3px; }
+.cell { width:12px; height:12px; border-radius:2px; }
+.cell.focus { outline:2px solid var(--ring); outline-offset:2px; }                     /* US-7 focus state */
+.cell.pinned { outline:2px solid var(--ring); outline-offset:0; }                      /* pinnedOutline #fafafa tight */
+.tip { position:absolute; left:96px; bottom:calc(100% - 64px); width:210px; background:var(--raised);
+       border:1px solid var(--border); border-radius:6px; padding:12px; font-size:14px; box-shadow:0 4px 12px rgba(0,0,0,.5); }
+.tip b { display:block; font-weight:500; }
+.details { height:176px; margin-top:0; background:var(--raised); border-radius:6px; color:var(--disabled);
+           font-size:12px; display:flex; align-items:center; justify-content:center; }   /* US-7 176/200 */
+.splits { display:grid; grid-template-columns:1fr; gap:16px; margin-top:16px; }
+@media (min-width:768px){ .splits { grid-template-columns:1fr 1fr; gap:24px; } }
+.split { height:255px; }
+
+/* ---- R-L legend + toggle row: 44 px fine from 768 · 117 px stacked below ---- */
+.legendrow { height:44px; display:flex; align-items:center; gap:8px; margin-bottom:16px; }
+.lessmore { font-size:14px; color:var(--muted); }
+.lgroup { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.lswatch { width:12px; height:12px; border-radius:2px; }
+.lrange { font-size:12px; line-height:1.5; color:var(--muted); white-space:nowrap; }
+.toggletable { margin-left:auto; height:40px; padding:0 16px; border-radius:6px; border:1px solid var(--border-strong);
+               background:transparent; color:var(--text); font:400 14px/1.5 var(--body); }   /* §5 secondary */
+.toggletable.tog-focus { outline:2px solid var(--ring); outline-offset:2px; }
+/* phone stacked legend: line A (Less+swatches+More 21) + 4 + range chips 2×18+4=40 + 8 + toggle 44 = 117 */
+.frame.narrow .legendrow { height:117px; flex-direction:column; align-items:flex-start; gap:4px; }
+.frame.narrow .lA { display:flex; align-items:center; gap:4px; height:21px; }
+.frame.narrow .lB { height:40px; max-width:328px; }                       /* reserved 2 xs lines */
+.frame.narrow .lB .lrange { margin-right:8px; }
+.frame.narrow .lswatch { display:inline-block; vertical-align:middle; }
+.frame.narrow .toggletable { margin-left:0; }
+
+/* ---- SCR-4 table (expanded only; own horizontal scroller from 768) ---- */
+.tableblock { margin-bottom:16px; }
+.tscroll { overflow-x:auto; padding:2px; }                                  /* §8.4 container padding */
+table.act { border-collapse:collapse; width:100%; }
+table.act caption { text-align:left; font-size:14px; color:var(--muted); padding:0 0 8px; } /* proposed copy — OQ-U12-3 */
+table.act th, table.act td { text-align:left; font-size:14px; padding:8px 16px 8px 0; border-bottom:1px solid var(--border); white-space:nowrap; }
+table.act th { font-weight:500; color:var(--muted); }                         /* header row 37 px */
+table.act td { color:var(--text); }
+.more { font-size:14px; color:var(--disabled); }
+/* phone reflow: tr display:block — pair-line labels are REAL text nodes (§8.12) */
+.frame.narrow table.act thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.frame.narrow table.act, .frame.narrow table.act tbody, .frame.narrow table.act tr { display:block; width:100%; }
+.frame.narrow table.act td, .frame.narrow table.act th { display:flex; justify-content:space-between; gap:12px;
+                                                        border-bottom:0; padding:0; }
+.frame.narrow table.act td::after { content:""; }                             /* no CSS-generated labels */
+.frame.narrow table.act tr { border-bottom:1px solid var(--border); padding:8px 0; }
+.frame.narrow table.act tr th { font-weight:500; color:var(--text); }         /* Date line */
+.frame.narrow .pairlab { color:var(--muted); }
+
+.tag { font-size:12px; color:var(--disabled); }
+table.spec { border-collapse:collapse; font-size:14px; margin-top:8px; }
+table.spec th, table.spec td { border:1px solid var(--border); padding:6px 10px; text-align:left; }
+table.spec th { color:var(--muted); font-weight:500; }
+</style>
+</head>
+<body>
+
+<h1 class="doc">US-12 — Keyboard access and table alternative</h1>
+<p class="note">Review artefact for <code>docs/ux/screens/US-12-keyboard-table-alternative.md</code>.
+Two new regions: the <b>legend + toggle row (R-L)</b> under the grid block (44 px fine from 768 / 117 px stacked)
+and the <b>SCR-4 table</b>, disclosure-gated (collapsed = not in the DOM), expanding <b>under the heatmap</b>
+between R-L and the US-7 day-details block. Keyboard model is design-system §6 verbatim: one tab stop,
+arrows (L/R ±week, U/D ±day), Home/End week ends, PageUp/Down month, Enter/Space pin (US-7 handler), Escape unpin.</p>
+
+<h2 class="doc">1 · Desktop — ready, table collapsed (R-L new row)</h2>
+<p class="note">One tab stop in the grid (roving tabindex). Shown: a focused cell (2 px ring, 2 px offset — US-7 state)
+with the US-7 preview opening on keyboard focus, and the pinned cell (tight 2 px #fafafa outline = heat.pinnedOutline).
+Legend groups = 12 px swatch + range line beneath (xs, muted); level 0 reads “None”. Toggle = §5 Button (secondary),
+right-aligned; its accessible name swaps Show/Hide per §9 with aria-expanded/aria-controls.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <p class="intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+  <div class="measure-block">
+    <span class="measure-label">Measure</span>
+    <div class="pill"><button class="radio sel">✓ Tokens</button><button class="radio">Prompts</button></div>
+  </div>
+  <div class="band ph" style="background:transparent;color:transparent">status band (US-11) — last-updated line</div>
+  <div class="totals ph">US-8 totals block — unchanged</div>
+  <div class="gridwrap">
+    <div class="tip"><b>Tue 22 Dec 2026</b>Input tokens 1,840<br>Output tokens 921<br>Prompts 214<span class="tag"> — US-7 preview on focus</span></div>
+    <div class="gridblock"><div class="cells">
+      <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell pinned" style="background:var(--l4)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span></div>
+      <div class="col"><span class="cell" style="background:var(--l2)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l3)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span></div>
+      <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span><span class="cell focus" style="background:var(--l3)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span></div>
+      <div class="col"><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l1)"></span><span class="cell" style="background:var(--l0)"></span><span class="cell" style="background:var(--l2)"></span></div>
+    </div></div>
+  </div>
+  <div class="legendrow">
+    <span class="lessmore">Less</span>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l0)"></span><span class="lrange">None</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l1)"></span><span class="lrange">38–210 tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l2)"></span><span class="lrange">211–890 tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l3)"></span><span class="lrange">891–1.9k tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l4)"></span><span class="lrange">1.9k–9.4k tokens</span></div>
+    <span class="lessmore">More</span>
+    <button class="toggletable tog-focus" aria-expanded="false">Show data as table</button>
+  </div>
+  <div class="details">US-7 day-details block — pinned day “Sat 19 Dec 2026” (unchanged)</div>
+  <div class="splits"><div class="ph split">Models split (US-9) — unchanged</div><div class="ph split">Task types split (US-9) — unchanged</div></div>
+</div></div>
+
+<h2 class="doc">2 · Desktop — table expanded (SCR-4 under the heatmap)</h2>
+<p class="note">Toggle activated: name <b>“Hide data table”</b> (§9 verbatim pair — asymmetric as approved),
+aria-expanded=true; the table mounts directly after R-L — day details and splits keep their own heights and move
+down (user-initiated growth). Own horizontal scroller with sticky first column from 768 px (minimums ≈ 830 px &gt;
+688 px inner at 768); container is a tab stop with the §8.4 ring while expanded. Full separated numbers (§8.13);
+newest first; populated days only; caption is <b>proposed copy — OQ-U12-3</b>.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <div class="ph measure-block" style="margin-bottom:16px">toolbar reserved (US-9) — unchanged</div>
+  <div class="band ph" style="background:transparent;color:transparent">status band (US-11)</div>
+  <div class="totals ph">US-8 totals block — unchanged</div>
+  <div class="gridblock ph" style="color:var(--disabled)">grid — unchanged</div>
+  <div class="legendrow">
+    <span class="lessmore">Less</span>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l0)"></span><span class="lrange">None</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l1)"></span><span class="lrange">38–210 tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l2)"></span><span class="lrange">211–890 tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l3)"></span><span class="lrange">891–1.9k tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l4)"></span><span class="lrange">1.9k–9.4k tokens</span></div>
+    <span class="lessmore">More</span>
+    <button class="toggletable" aria-expanded="true">Hide data table</button>
+  </div>
+  <div class="tableblock"><div class="tscroll">
+    <table class="act">
+      <caption>AI usage activity by day, newest first</caption>
+      <thead><tr><th>Date</th><th>Input tokens</th><th>Output tokens</th><th>Prompts</th><th>Models</th><th>Task types</th><th>Tools</th></tr></thead>
+      <tbody>
+        <tr><td>26 Dec 2026</td><td>1,204</td><td>602</td><td>41</td><td>example/Model-A</td><td>Coding/implementation</td><td>example/Tool-A</td></tr>
+        <tr><td>25 Dec 2026</td><td>9,412</td><td>4,706</td><td>611</td><td>example/Model-A, example/Model-B</td><td>Coding/implementation, Review/testing</td><td>example/Tool-A</td></tr>
+        <tr><td>24 Dec 2026</td><td>452</td><td>226</td><td>18</td><td>example/Model-C</td><td>Uncategorised</td><td>example/Tool-A</td></tr>
+        <tr><td>23 Dec 2026</td><td>18,240</td><td>9,120</td><td>1,240</td><td>example/Model-A, example/Model-C</td><td>Coding/implementation</td><td>example/Tool-A</td></tr>
+      </tbody>
+    </table>
+    <p class="more">+ 175 further populated-day rows (newest first; empty days absent — present in the grid as level-0 cells named “…: no activity”)</p>
+  </div></div>
+  <div class="details">US-7 day-details block — pushed down while the table is open (its own height unchanged)</div>
+  <div class="splits"><div class="ph split">Models split — unchanged</div><div class="ph split">Task types split — unchanged</div></div>
+</div></div>
+
+<h2 class="doc">3 · Desktop — zero data (ranges “–”, empty table)</h2>
+<p class="note">rows: [] — all five swatches keep their place (§8.15 consistency); the four range lines render the §5
+tile placeholder “–” (range not computable — reused glyph, no new string); level 0 still “None”. The toggle still
+renders; the opened table shows caption + header row with <b>no body rows</b> — the US-11 band already explains.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <div class="band ph" style="background:transparent;color:var(--muted);justify-content:flex-start;font-size:14px">No activity recorded yet. Tracking started recently, so this graph fills in day by day.<br>Last updated 26 Dec 2026, 00:15 (Singapore time)</div>
+  <div class="totals ph">US-8 zero tiles — literal 0 / 0 days</div>
+  <div class="gridblock ph" style="color:var(--disabled)">grid — all level-0 cells (US-6 zero grid)</div>
+  <div class="legendrow">
+    <span class="lessmore">Less</span>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l0)"></span><span class="lrange">None</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l1)"></span><span class="lrange">–</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l2)"></span><span class="lrange">–</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l3)"></span><span class="lrange">–</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l4)"></span><span class="lrange">–</span></div>
+    <span class="lessmore">More</span>
+    <button class="toggletable" aria-expanded="true">Hide data table</button>
+  </div>
+  <div class="tableblock"><div class="tscroll">
+    <table class="act">
+      <caption>AI usage activity by day, newest first</caption>
+      <thead><tr><th>Date</th><th>Input tokens</th><th>Output tokens</th><th>Prompts</th><th>Models</th><th>Task types</th><th>Tools</th></tr></thead>
+      <tbody><!-- no body rows: zero populated days --></tbody>
+    </table>
+    <p class="more">caption + header row, no body rows</p>
+  </div></div>
+  <div class="details">US-7 block — “Select a day to see its details.”</div>
+</div></div>
+
+<h2 class="doc">4 · Desktop — offline (cached render — legend + table follow the cache)</h2>
+<p class="note">US-11 owns the band (warning fill + Retry). The legend ranges and the table render from the <b>cached</b>
+payload’s quartiles — the same single ADR-5 payload as the grid (AC-3). Keyboard behaviour is identical offline.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <div class="band ph" style="background:var(--warn-surface);color:var(--text);justify-content:flex-start;font-size:14px">Showing the last saved data. The latest figures could not be loaded right now. Last updated 25 Dec 2026. &nbsp;[Retry]</div>
+  <div class="totals ph">cached totals — unchanged</div>
+  <div class="gridblock ph" style="color:var(--disabled)">cached grid — unchanged (keyboard-navigable)</div>
+  <div class="legendrow">
+    <span class="lessmore">Less</span>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l0)"></span><span class="lrange">None</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l1)"></span><span class="lrange">38–210 tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l2)"></span><span class="lrange">211–890 tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l3)"></span><span class="lrange">891–1.9k tokens</span></div>
+    <div class="lgroup"><span class="lswatch" style="background:var(--l4)"></span><span class="lrange">1.9k–9.4k tokens</span></div>
+    <span class="lessmore">More</span>
+    <button class="toggletable" aria-expanded="false">Show data as table</button>
+  </div>
+  <div class="details">US-7 block — cached render</div>
+  <div class="splits"><div class="ph split">cached Models split</div><div class="ph split">cached Task types split</div></div>
+</div></div>
+
+<h2 class="doc">5 · Loading / unavailable (R-L reserved-but-empty — pointer)</h2>
+<p class="note">In both states the R-L row keeps its height with no content (OQ-U12-4: §5 Legend “Hidden” = hidden-but-reserved,
+US-8 OQ-U8-2/3 · US-11 OQ-U11-3 pattern): no payload → no ranges, no toggle, no stray tab stop. Silhouettes:
+loading = the US-6/US-9 skeleton sheet + this empty row; unavailable = the US-11 sheet section 4 + this empty row.
+Heights 44/48 px fine/coarse from 768 px; 117/121 px below — identical to every other state.</p>
+<div class="frame"><div class="card">
+  <div class="h2">AI usage activity</div>
+  <div class="ph measure-block" style="margin-bottom:16px">toolbar reserved-but-empty</div>
+  <div class="band ph">status band reserved-but-empty (US-11)</div>
+  <div class="totals ph">tiles reserved-but-empty</div>
+  <div class="gridblock ph">skeleton grid / unavailable notice (US-6 / US-11)</div>
+  <div class="legendrow ph" style="color:transparent">reserved</div>
+  <div class="details">reserved-but-empty</div>
+</div></div>
+
+<h2 class="doc">6 · Phone 360 px — stacked legend row (117 px) + reflowed table</h2>
+<p class="note">Below 768 px the R-L row stacks: line A = Less + five 12 px swatches + More (21 px), reserved 2-line
+range-chip area (40 px — chips re-wrap between measures with no height change), toggle on its own 44 px line →
+117 px fine (121 coarse), constant in every state. The table reflows to block rows (§8.12: the two-direction-scroll
+exception is the heatmap’s own container only) — pair-line labels are real text nodes (visually-hidden thead only),
+never CSS-generated content.</p>
+<div class="frame narrow"><div class="card">
+  <div class="h2" style="font-size:28px">AI usage activity</div>
+  <div class="ph measure-block" style="margin-bottom:16px">toolbar (US-9) — unchanged</div>
+  <div class="band ph" style="height:139px;background:transparent;color:transparent">status band (US-11) 139 px</div>
+  <div class="totals ph">US-8 tiles — 240 px wrap</div>
+  <div class="gridblock ph" style="color:var(--disabled)">grid — unchanged</div>
+  <div class="legendrow">
+    <div class="lA"><span class="lessmore">Less</span>
+      <span class="lswatch" style="background:var(--l0)"></span><span class="lswatch" style="background:var(--l1)"></span>
+      <span class="lswatch" style="background:var(--l2)"></span><span class="lswatch" style="background:var(--l3)"></span>
+      <span class="lswatch" style="background:var(--l4)"></span><span class="lessmore">More</span></div>
+    <div class="lB"><span class="lrange">None</span><span class="lrange">38–210 tokens</span><span class="lrange">211–890 tokens</span><span class="lrange">891–1.9k tokens</span><span class="lrange">1.9k–9.4k tokens</span></div>
+    <button class="toggletable" aria-expanded="true">Hide data table</button>
+  </div>
+  <div class="tableblock">
+    <table class="act">
+      <caption>AI usage activity by day, newest first</caption>
+      <thead><tr><th>Date</th><th>Input tokens</th><th>Output tokens</th><th>Prompts</th><th>Models</th><th>Task types</th><th>Tools</th></tr></thead>
+      <tbody>
+        <tr><td>26 Dec 2026</td><td><span class="pairlab">Input tokens</span>1,204</td><td><span class="pairlab">Output tokens</span>602</td><td><span class="pairlab">Prompts</span>41</td><td><span class="pairlab">Models</span>example/Model-A</td><td><span class="pairlab">Task types</span>Coding/implementation</td><td><span class="pairlab">Tools</span>example/Tool-A</td></tr>
+        <tr><td>25 Dec 2026</td><td><span class="pairlab">Input tokens</span>9,412</td><td><span class="pairlab">Output tokens</span>4,706</td><td><span class="pairlab">Prompts</span>611</td><td><span class="pairlab">Models</span>example/Model-A, example/Model-B</td><td><span class="pairlab">Task types</span>Coding/implementation, Review/testing</td><td><span class="pairlab">Tools</span>example/Tool-A</td></tr>
+      </tbody>
+    </table>
+    <p class="more">… newest first</p>
+  </div>
+  <div class="details">US-7 block — unchanged</div>
+</div></div>
+
+<h2 class="doc">7 · Spec quick reference</h2>
+<table class="spec">
+  <tr><th>Thing</th><th>Value (token or derivation)</th></tr>
+  <tr><td>Keyboard map</td><td>§6 verbatim: one tab stop · L/R ±1 column (week) · U/D ±1 row (day) · Home/End week ends · PageUp/Down month (clamped) · Enter/Space pin (US-7 handler) · Escape unpin; no announcement per movement (§8.7)</td></tr>
+  <tr><td>Cell name</td><td>“Tue 12 Mar 2024: 18,240 tokens, 12 prompts” / “…: no activity” (§6; §9 names form; full numbers §8.13)</td></tr>
+  <tr><td>R-L row height</td><td>44 px fine / 48 coarse ≥ 768 (toggle is tallest child) · 117/121 below (21 + 4 + 40 reserved chips + 8 + 44/48 toggle); margin-bottom 16 → 24 from 768; constant across all states (UI-9)</td></tr>
+  <tr><td>Legend</td><td>Less/More sm muted (§9); swatch 12 px radius 2; range line xs muted (18 px); level 0 “None” (§6); zero rows → “–” (§5 tile placeholder); recomputes per measure under US-9’s single “Showing …” announcement</td></tr>
+  <tr><td>Toggle</td><td>§5 Button (secondary) 40/44 px, borderStrong, radius 6 px; names “Show data as table” / “Hide data table” (§9 verbatim pair, asymmetric as approved); aria-expanded + aria-controls; never disabled; 0 requests</td></tr>
+  <tr><td>SCR-4 table</td><td>Disclosure-gated (collapsed = not in DOM — owner answer); under the heatmap between R-L and day details (flows SCR-4); 7 columns incl. Tools (owner answer; §8.9/§9 names); populated days only, newest first; caption = PROPOSED (OQ-U12-3); real numbers (§8.13)</td></tr>
+  <tr><td>Table rows</td><td>37 px (sm 21 + spacing.2 8×2); header sm 500 muted; separators 1 px border; padding-inline 16 px; Date “12 Mar 2024” text form (§9); ≥768 own horizontal scroller (minimums ≈ 830 &gt; 688 inner at 768), sticky Date, tab stop + §8.4 ring while expanded; &lt;768 block reflow (§8.12) with real-text pair labels</td></tr>
+  <tr><td>Focus states</td><td>cell: 2 px ring #fafafa + 2 px offset (US-7, container 2 px padding prevents clipping); pinned: tight 2 px #fafafa outline (heat.pinnedOutline); table container ring while expanded</td></tr>
+  <tr><td>Seams</td><td>US-6 container tabindex removed (OQ-U6-1 absorbed); grid role=label PROPOSED (OQ-U12-1); US-11 Retry-success focus → grid active cell (OQ-U12-2, owner amends US-11 wording)</td></tr>
+</table>
+<p class="note" style="margin-top:24px">Open questions to settle at review: OQ-U12-1 (proposed grid name “AI usage activity calendar grid”),
+OQ-U12-2 (Retry-success focus moves to the grid active cell — US-11 spec wording is owner-owned),
+OQ-U12-3 (proposed table caption “AI usage activity by day, newest first”),
+OQ-U12-4 (§5 Legend “Hidden” during loading implemented as hidden-but-reserved),
+OQ-U12-5 (Tools column ships now — AC-3’s list read as a minimum, per §8.9/F-6/§9 and the owner answer),
+OQ-U12-6 (level-0 contrast exemption per flows OQ-3 — owner gate confirmation owed).</p>
+
+</body>
+</html>
