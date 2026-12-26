@@ -30,7 +30,7 @@ import Database from 'better-sqlite3';
  */
 
 /** Default marker when the caller does not supply one. */
-export const AGENT_FIXTURE_MARKER = 'MK-agent-content-6c1b8e03';
+export const AGENT_FIXTURE_MARKER = 'MK-agent-content-6c1b83e0';
 
 /** Canonical import window: inclusive since, exclusive until (both edges are pinned). */
 export const CANONICAL_AGENT_WINDOW = {
@@ -266,7 +266,9 @@ const USAGE_ROWS: UsageSpec[] = [
     updated: '2026-11-26T08:00:00Z',
   },
   {
-    // No total column value: the breakdowns are the only figures available.
+    // A NULL total is 0, and the breakdowns that ARE present are never added to
+    // it: this row stores input_tokens 0 even though both breakdown columns carry
+    // figures. (A table with no total column at all fails closed instead.)
     id: 'u_breakdown_only',
     sessionId: 'ses_breakdown_only',
     model: 'llm-eta',
@@ -513,7 +515,7 @@ export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
   },
   u_breakdown_only: {
     dayLocal: '2026-11-26',
-    inputTokens: 80,
+    inputTokens: 0,
     outputTokens: 40,
     promptCount: 1,
     model: 'llm-eta',

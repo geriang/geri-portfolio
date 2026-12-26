@@ -6,9 +6,11 @@ import { TaskRulesConfig, loadTaskRulesConfig } from '../taskRules';
 import { copySourceDatabase } from '../sourceCopy';
 import {
   AgentToolMapError,
+  MappedRow,
   SessionRow,
   UsageField,
   UsageRow,
+  describeRow,
   mapRow,
   resolveInstant,
 } from './agentToolMap';
@@ -331,6 +333,14 @@ export class AgentToolAdapter implements ToolAdapter {
     });
     const since = Date.parse(sinceUtc);
     const until = Date.parse(untilUtc);
+    // An unparseable bound would make every window comparison false and import
+    // the whole table, so the run refuses instead of failing open.
+    if (!Number.isFinite(since) || !Number.isFinite(until)) {
+      throw new AgentToolAdapterError(
+        'the import window needs an ISO-8601 since and until instant (the ' +
+          `${Number.isFinite(since) ? 'until' : 'since'} bound is not a valid instant)`,
+      );
+    }
     const rulesConfig = this.options.rulesConfig ?? loadTaskRulesConfig();
     let db: Database.Database | undefined;
     try {
@@ -338,7 +348,11 @@ export class AgentToolAdapter implements ToolAdapter {
       const schema = resolveSourceSchema(db);
       const sql = buildSourceQuery(schema);
 
+      // Last row read wins per source id, matching the documented derived-id
+      // merge limit; the signals are counted from this map, so a row that a later
+      // row merges away is not counted twice.
       const bySourceId = new Map<string, RawUsageRecord>();
+      const signalsBySourceId = new Map<string, MappedRow>();
       for (const raw of db.prepare(sql).iterate() as Iterable<Record<string, unknown>>) {
         const { row, session } = splitRow(raw);
         // Window check first: an out-of-window row is never mapped, so one
@@ -363,6 +377,13 @@ export class AgentToolAdapter implements ToolAdapter {
           this.skippedRowCount += 1;
           continue;
         }
+        // Last row read wins, matching the documented derived-id merge limit.
+        bySourceId.set(mapped.record.sourceId, mapped.record);
+        signalsBySourceId.set(mapped.record.sourceId, mapped);
+      }
+      // The signals describe the rows the run actually yielded, so a row that a
+      // later (session, model) row merges away is counted once, not twice.
+      for (const mapped of signalsBySourceId.values()) {
         if (mapped.record.model === MODEL_FALLBACK) {
           this.modelFallbackCount += 1;
         }
@@ -372,8 +393,6 @@ export class AgentToolAdapter implements ToolAdapter {
         if (mapped.straddlesMidnight) {
           this.straddleRowCount += 1;
         }
-        // Last row read wins, matching the documented derived-id merge limit.
-        bySourceId.set(mapped.record.sourceId, mapped.record);
       }
       return [...bySourceId.values()];
     } finally {
@@ -384,18 +403,20 @@ export class AgentToolAdapter implements ToolAdapter {
     }
   }
 
-  /** Wrap a row-level error with its table; the message never carries a value. */
+  /**
+   * Wrap a row-level error with its table. The label comes from `describeRow`,
+   * which names a conservative natural id or falls back to value TYPES, and the
+   * table name is one that already passed `isSafeIdentifier`, so the whole line
+   * stays free of source text — including the `import_run.error` copy that
+   * `sanitizeRunError` stores.
+   */
   private rowError(usageTable: string, row: UsageRow, err: unknown): AgentToolAdapterError {
     const kind = err instanceof AgentToolMapError || err instanceof AgentToolAdapterError
       ? (err as Error).name
       : 'Error';
     const firstLine = err instanceof Error ? err.message.split('\n', 1)[0] : String(err);
-    const label =
-      typeof row.id === 'string' && row.id.trim() !== ''
-        ? row.id.trim()
-        : `session ${typeof row.sessionId === 'string' ? row.sessionId : '<none>'}`;
     return new AgentToolAdapterError(
-      `${kind}: usage row ${label} in "${usageTable}": ${firstLine}`,
+      `${kind}: usage row ${describeRow(row)} in "${usageTable}": ${firstLine}`,
     );
   }
 }

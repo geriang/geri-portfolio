@@ -159,15 +159,22 @@ export function toInstantIso(value: unknown, column: string): string {
   );
 }
 
-/** A safe row label for error text: the natural id, else session + model. */
+/**
+ * A natural row id is a key, not prose, so it is nameable in an error — but only
+ * in its conservative key shape. Anything else is reduced to a value TYPE, the
+ * way describeValue does for every other field: an error line can end up in
+ * `import_run.error`, which is a stored value, so no source text of unknown
+ * shape may be echoed (NFR-5).
+ */
+const SAFE_ROW_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+
+/** A safe row label for error text: a conservative natural id, else value types. */
 export function describeRow(row: UsageRow): string {
   const id = nonEmpty(row.id);
-  if (id !== undefined) {
+  if (id !== undefined && SAFE_ROW_ID.test(id)) {
     return id;
   }
-  const sessionId = nonEmpty(row.sessionId) ?? '<none>';
-  const model = nonEmpty(row.model) ?? '<none>';
-  return `session ${sessionId} model ${model}`;
+  return `row(session ${describeValue(nonEmpty(row.sessionId))} model ${describeValue(nonEmpty(row.model))})`;
 }
 
 /**
@@ -210,21 +217,26 @@ export function readNonNegativeInt(
 }
 
 /**
- * Token figures for a row. The resolved total is used as-is: the cache and
- * reasoning breakdowns are subsets of it and are NEVER added to a total. They
- * are consulted only when the total is absent from the row, and then the
- * available breakdowns are summed (0 when neither exists).
+ * Token figures for a row, straight from the two total columns: a value is used
+ * as-is and NULL is 0. The cache and reasoning breakdowns are subsets of the
+ * total and are NEVER added to it, so they are not consulted here at all.
+ *
+ * The design also describes a breakdown sum for a table with no total column,
+ * but that case cannot be reached: the total column is a required role, so
+ * `resolveSourceSchema` fails the run before any row is read when it is missing
+ * (see the spec's Deviations note).
  */
 export function resolveTokens(
   row: UsageRow,
   rowLabel: string,
 ): { input: number; output: number } {
-  const total = readNonNegativeInt(row.inputTokens, 'input_tokens', rowLabel);
-  const input =
-    total ??
-    (readNonNegativeInt(row.cachedInput, 'cached_input_tokens', rowLabel) ?? 0) +
-      (readNonNegativeInt(row.reasoningInput, 'reasoning_input_tokens', rowLabel) ?? 0);
+  const input = readNonNegativeInt(row.inputTokens, 'input_tokens', rowLabel) ?? 0;
   const output = readNonNegativeInt(row.outputTokens, 'output_tokens', rowLabel) ?? 0;
+  // The two breakdowns are type-checked so drift in them still fails loudly,
+  // then deliberately dropped: they are subsets of the total, so no figure of
+  // theirs may ever reach a stored token count.
+  readNonNegativeInt(row.cachedInput, 'cached_input_tokens', rowLabel);
+  readNonNegativeInt(row.reasoningInput, 'reasoning_input_tokens', rowLabel);
   return { input, output };
 }
 

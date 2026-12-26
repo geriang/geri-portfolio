@@ -20,6 +20,7 @@ import { loadTaskRulesConfig } from '../src/import/taskRules';
 import {
   AGENT_FIXTURE_MARKER,
   CANONICAL_AGENT_WINDOW,
+  badParseModelText,
   writeAgentToolFixture,
 } from './fixtures/agentToolDb';
 import { writeOpencodeFixture } from './fixtures/opencodeDb';
@@ -27,8 +28,36 @@ import { writeOpencodeFixture } from './fixtures/opencodeDb';
 /**
  * US-17 adapter tests: schema resolution and fail-closed errors, the
  * column-list query, copy-before-read (ADR-6) and the read-only guarantee
- * (AC-9), and the drift rows failing loudly (AC-5).
+ * (AC-5), and the drift rows failing loudly (AC-5).
  */
+
+interface MockOpen {
+  path: string;
+  options?: unknown;
+}
+
+/**
+ * Every SQLite open in this file, recorded by a thin constructor wrapper. It is
+ * stashed on globalThis because the factory runs while the imports above are
+ * still being evaluated. This is what proves the read-only open and the
+ * "never open the live source" rule from the adapter's own arguments: a mode-bit
+ * proof would be weak here, where the harness user can bypass file modes.
+ */
+jest.mock('better-sqlite3', () => {
+  type Ctor = (new (p: string, o?: unknown) => unknown) & { prototype: unknown };
+  const actual = jest.requireActual('better-sqlite3') as unknown as Ctor;
+  const store: MockOpen[] = [];
+  (globalThis as { __us17Opens?: MockOpen[] }).__us17Opens = store;
+  function MockDatabase(this: unknown, p: string, o?: unknown): unknown {
+    store.push({ path: String(p), options: o });
+    return new actual(p, o);
+  }
+  MockDatabase.prototype = actual.prototype;
+  return MockDatabase;
+});
+
+const mockOpens: MockOpen[] =
+  (globalThis as { __us17Opens?: MockOpen[] }).__us17Opens ?? [];
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'us17-adapter-'));
 const config = loadTaskRulesConfig();
@@ -416,17 +445,30 @@ describe('copy-before-read (ADR-6, AC-9)', () => {
     expect([...new Set(copySources)]).toEqual([dbPath]);
   });
 
-  test('the copy is opened read-only', () => {
+  test('SQLite is only ever handed the copy, and only with a read-only open', () => {
     const dir = path.join(tmpDir, 'readonly');
-    const { dbPath } = writeAgentToolFixture({ dir });
-    const adapter = adapterFor(dbPath);
-    adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
-    // A read-only open would have thrown for this write attempt.
-    const source = new Database(dbPath, { readonly: true });
-    expect(() =>
-      source.prepare('UPDATE session_model_usage SET model = ? WHERE rowid = 1').run('x'),
-    ).toThrow(/readonly database/);
-    source.close();
+    const info = writeAgentToolFixture({ dir });
+    // Only the opens this run performs: building the fixture opened these files
+    // read-write earlier in the file, and that is the fixture's business.
+    const from = mockOpens.length;
+    adapterFor(info.dbPath).readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    const during = mockOpens.slice(from);
+    // Every open whose path is the temp copy carries {readonly:true}; dropping
+    // that option in the adapter makes this fail.
+    const copyOpens = during.filter((open) => open.path.includes(`${path.sep}usage-src-`));
+    expect(copyOpens.length).toBeGreaterThan(0);
+    for (const open of copyOpens) {
+      expect(open.options).toEqual({ readonly: true });
+    }
+    // AC-5's stronger half: the live source and the decoy named in a session row
+    // are never passed to SQLite at all, only to fs.
+    const opened = during.map((open) => open.path);
+    expect(opened).not.toContain(info.dbPath);
+    expect(opened).not.toContain(`${info.dbPath}-wal`);
+    expect(opened).not.toContain(info.decoyPath);
   });
 
   test('a chmod 0444 source (no write lock available) imports successfully', () => {
@@ -608,6 +650,30 @@ describe('malformed rows in the window fail loudly (AC-5)', () => {
     const records = run(dbFile);
     expect(records).toHaveLength(1);
     expect(records[0].sourceId).toBe('good');
+  });
+
+  test('a row whose model text carries the marker still fails without echoing it', () => {
+    // The bait lives in the model value AND the token figure is drift, so the
+    // row label and the message must both stay content-free.
+    const dir = path.join(tmpDir, 'drift-marker-model');
+    fs.mkdirSync(dir, { recursive: true });
+    const dbFile = path.join(dir, 'drift.db');
+    const db = new Database(dbFile);
+    db.exec(
+      'CREATE TABLE session_model_usage (id TEXT, session_id TEXT, model TEXT, input_tokens REAL, ' +
+        'output_tokens INTEGER, time_updated TEXT);',
+    );
+    db.prepare(
+      'INSERT INTO session_model_usage (id, session_id, model, input_tokens, output_tokens, time_updated) ' +
+        'VALUES (?,?,?,?,?,?)',
+    ).run(null, badParseModelText(AGENT_FIXTURE_MARKER), 'llm-x', 2.5, 3, '2026-11-26T10:00:00Z');
+    db.close();
+
+    const message = messageFrom(dbFile);
+    expect(message).toContain('AgentToolMapError');
+    expect(message).toContain('input_tokens must be an integer >= 0, got number');
+    expect(message).toContain('row(session string(len');
+    expect(message).not.toContain(AGENT_FIXTURE_MARKER);
   });
 
   test('a malformed instant fails loudly whatever the window (a bad time is drift)', () => {

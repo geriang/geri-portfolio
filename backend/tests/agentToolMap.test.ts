@@ -194,19 +194,28 @@ describe('readNonNegativeInt and resolveTokens', () => {
     ).toEqual({ input: 100, output: 40 });
   });
 
-  test('with no total the breakdowns are the only figures, and absent means 0', () => {
+  test('a NULL total is 0 even with breakdown figures present', () => {
     expect(
       resolveTokens(
         row({ inputTokens: null, cachedInput: 60, reasoningInput: 20, outputTokens: 40 }),
         'u_breakdown_only',
       ),
-    ).toEqual({ input: 80, output: 40 });
+    ).toEqual({ input: 0, output: 40 });
     expect(
       resolveTokens(
         row({ inputTokens: null, cachedInput: null, reasoningInput: null, outputTokens: null }),
         'r',
       ),
     ).toEqual({ input: 0, output: 0 });
+  });
+
+  test('a bad breakdown value is still refused (drift is never silent)', () => {
+    expect(() =>
+      resolveTokens(row({ inputTokens: 10, cachedInput: 1.5 }), 'r'),
+    ).toThrow(/cached_input_tokens must be an integer >= 0/);
+    expect(() =>
+      resolveTokens(row({ inputTokens: 10, reasoningInput: 'many' }), 'r'),
+    ).toThrow(/reasoning_input_tokens must be an integer >= 0/);
   });
 });
 
@@ -475,10 +484,15 @@ describe('mapRow', () => {
     expect(json).not.toContain(AGENT_FIXTURE_MARKER);
   });
 
-  test('describeRow labels a row by id, else by session and model', () => {
+  test('describeRow names a conservative natural id, else value types only', () => {
     expect(describeRow(row({ id: 'u_x' }))).toBe('u_x');
+    expect(describeRow(row({ id: 'a.b:c-d_1' }))).toBe('a.b:c-d_1');
     expect(describeRow(row({ id: null, sessionId: 'ses_x', model: 'llm-x' }))).toBe(
-      'session ses_x model llm-x',
+      'row(session string(len 5) model string(len 5))',
+    );
+    // A key-shaped id is nameable; anything with prose shape is not.
+    expect(describeRow(row({ id: `note ${AGENT_FIXTURE_MARKER}` }))).not.toContain(
+      AGENT_FIXTURE_MARKER,
     );
   });
 });

@@ -395,6 +395,33 @@ describe('import_run records every run (AC-4)', () => {
     }
   });
 
+  test('a drift row keeps its source text out of the stored error line', () => {
+    // The fixture's drift rows are the failure; the marker sits in the content
+    // columns and in one model value, and import_run.error is a STORED value, so
+    // neither may appear there.
+    const activity = freshActivityPath();
+    const drifting = writeAgentToolFixture({
+      dir: path.join(tmpRoot, 'drift-source'),
+      withBadRows: true,
+    });
+    const run = runAgent(activity, drifting.dbPath);
+    expect(run.status).toBe('failed');
+    expect(readEvents(activity)).toHaveLength(0);
+
+    const db = openActivityDb({ path: activity, readonly: true });
+    try {
+      const stored = db.prepare("SELECT error FROM import_run WHERE status = 'failed'").all() as Array<{
+        error: string | null;
+      }>;
+      expect(stored).toHaveLength(1);
+      expect(stored[0].error).toContain('AgentToolAdapterError');
+      expect(stored[0].error).not.toContain(AGENT_FIXTURE_MARKER);
+    } finally {
+      db.close();
+    }
+    expect(scanForMarkers(activity, [AGENT_FIXTURE_MARKER])).toEqual([]);
+  });
+
   test('an unrelated database path fails closed with no usage rows and a sanitized error', () => {
     const activity = freshActivityPath();
     // Seed it as a real activity database so the run row can exist at all.
@@ -500,10 +527,12 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     expect(result.status).toBe(0);
     const lines = result.stdout.split('\n').filter((line) => line.trim() !== '');
     expect(lines).toHaveLength(1);
-    // The US-23 numeric suffix is part of the contract line and carries no text.
+    // The US-23 numeric suffix is part of the contract line and carries no text;
+    // the fixture guarantees exactly one fallback row (the unparseable descriptor).
     expect(lines[0]).toMatch(
-      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]*( model_fallbacks=\d+)?$/,
+      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+$/,
     );
+    expect(lines[0]).toMatch(/ model_fallbacks=1$/);
     expect(lines[0]).toContain(`events_seen=${fixture.expectedEvents}`);
     expect(lines[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(result.stderr).not.toContain(AGENT_FIXTURE_MARKER);
@@ -547,6 +576,8 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     expect(out).toHaveLength(1);
     expect(out[0]).toContain('events_written=15');
     expect(out[0]).toContain('days=2026-11-24,2026-11-26,2026-11-27');
+    expect(out[0]).toMatch(/ model_fallbacks=1$/);
+    expect(out[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(err).toEqual([]);
   });
 });
