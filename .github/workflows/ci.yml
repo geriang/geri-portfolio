@@ -41,6 +41,17 @@ jobs:
       - name: Verify export output
         working-directory: frontend
         run: test -d out && echo "Export directory exists"
+      # NFR-1 size gate (US-9 AC-5): re-runs the export build with the baked
+      # e2e API origin and reports client JS gzip vs the recorded baseline +
+      # 30,000 B budget. pipefail so a budget breach is not masked by tee.
+      - name: Size report (NFR-1)
+        working-directory: frontend
+        run: set -o pipefail && npm run size-report | tee size-report.txt
+      - name: Upload size report
+        uses: actions/upload-artifact@v4
+        with:
+          name: size-report
+          path: frontend/size-report.txt
       - name: Install system dependencies for Playwright
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-0
         working-directory: frontend

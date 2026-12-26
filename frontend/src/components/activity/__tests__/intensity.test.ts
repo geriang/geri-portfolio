@@ -136,3 +136,99 @@ describe('fixture buckets map onto the exact tokens.json heat values (AC-4)', ()
     expect(new Set(([0, 1, 2, 3, 4] as const).map(heatColor)).size).toBe(5);
   });
 });
+
+/* ------------------------------------------------------------------ *
+ * US-9 task 3 (design §Modules + owner-accepted OQ-U9-4): per-measure
+ * level tables. The two-argument calls above are the legacy pins and
+ * stay byte-identical; everything below passes the measure explicitly.
+ * ------------------------------------------------------------------ */
+
+describe('levelFor per measure (US-9)', () => {
+  const quartiles = { q1: 3, q2: 5, q3: 7 };
+
+  test('an active day with prompts 0 is level 0 under prompts but level 1 under tokens (OQ-U9-4)', () => {
+    const cell = { tokens: 3, prompts: 0, isEmpty: false };
+    expect(levelFor(cell, quartiles, 'prompts')).toBe(0);
+    expect(levelFor(cell, quartiles, 'tokens')).toBe(1);
+  });
+
+  test('the mirror case: a tokens-0 day floors at 1 under tokens, buckets by prompts under prompts', () => {
+    const cell = { tokens: 0, prompts: 9, isEmpty: false };
+    expect(levelFor(cell, quartiles, 'tokens')).toBe(1);
+    expect(levelFor(cell, quartiles, 'prompts')).toBe(4);
+  });
+
+  test('a missing prompts field reads as 0 (legacy two-field literals)', () => {
+    const legacy = { tokens: 9, isEmpty: false };
+    expect(levelFor(legacy, quartiles, 'prompts')).toBe(0);
+    expect(levelFor(legacy, quartiles, 'tokens')).toBe(4);
+  });
+
+  test('an empty day is level 0 in every measure', () => {
+    for (const measure of ['tokens', 'prompts'] as const) {
+      expect(levelFor({ tokens: 500, prompts: 42, isEmpty: true }, quartiles, measure)).toBe(0);
+    }
+  });
+
+  test('null quartiles floor an active cell at level 1 under the selected measure', () => {
+    expect(levelFor({ tokens: 42, prompts: 0, isEmpty: false }, null, 'tokens')).toBe(1);
+    // prompts-0 wins over the quartiles-null floor: the zero rule comes first
+    expect(levelFor({ tokens: 42, prompts: 0, isEmpty: false }, null, 'prompts')).toBe(0);
+  });
+
+  test('quartiles recomputed per measure from the measureValue series bucket independently', () => {
+    // Same three active days: tokens [1,3,9], prompts [9,3,1] — the ordering
+    // flips, so identical cells must land on different levels per measure.
+    const days = [
+      { tokens: 1, prompts: 9, isEmpty: false },
+      { tokens: 3, prompts: 3, isEmpty: false },
+      { tokens: 9, prompts: 1, isEmpty: false },
+    ];
+    const series = (measure: 'tokens' | 'prompts'): number[] =>
+      days.map(day => (measure === 'tokens' ? day.tokens : day.prompts));
+    const levels = (measure: 'tokens' | 'prompts'): number[] => {
+      const q = computeQuartiles(series(measure));
+      return days.map(day => levelFor(day, q, measure));
+    };
+    expect(levels('tokens')).toEqual([1, 2, 4]);
+    expect(levels('prompts')).toEqual([4, 2, 1]);
+  });
+
+  test('ties share their level in both measures', () => {
+    const values = [3, 3, 5, 5, 7, 7];
+    const q = computeQuartiles(values);
+    for (const measure of ['tokens', 'prompts'] as const) {
+      const cell = (v: number) => ({ tokens: v, prompts: v, isEmpty: false });
+      const levelsOf = values.map(v => levelFor(cell(v), q, measure));
+      // equal selected-series values never straddle a boundary
+      expect(levelsOf.filter((_, i) => values[i] === 3)).toEqual([levelsOf[0], levelsOf[1]]);
+      expect(levelsOf.filter((_, i) => values[i] === 5)).toEqual([levelsOf[2], levelsOf[3]]);
+      expect(levelsOf.filter((_, i) => values[i] === 7)).toEqual([levelsOf[4], levelsOf[5]]);
+    }
+  });
+
+  test('the two-argument legacy calls are byte-identical to the shipped tokens behaviour', () => {
+    // Every legacy expectation above re-checked with an EXPLICIT tokens
+    // argument — the default parameter must equal the shipped rule exactly.
+    const legacyCells: Array<{ tokens: number; isEmpty: boolean; prompts?: number }> = [
+      { tokens: 1, isEmpty: false },
+      { tokens: 3, isEmpty: false },
+      { tokens: 4, isEmpty: false },
+      { tokens: 5, isEmpty: false },
+      { tokens: 6, isEmpty: false },
+      { tokens: 7, isEmpty: false },
+      { tokens: 8, isEmpty: false },
+      { tokens: 999, isEmpty: false },
+      { tokens: 0, isEmpty: false },
+      { tokens: -2, isEmpty: false },
+      { tokens: 42, isEmpty: false },
+      { tokens: 0, isEmpty: true },
+      { tokens: 500, isEmpty: true },
+    ];
+    for (const cell of legacyCells) {
+      for (const q of [quartiles, null]) {
+        expect(levelFor(cell, q)).toBe(levelFor(cell, q, 'tokens'));
+      }
+    }
+  });
+});

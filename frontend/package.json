@@ -11,7 +11,6 @@
     "verify-lazy": "npm run build && node scripts/verifyLazy.js",
     "size-report": "NEXT_PUBLIC_API_URL=http://localhost:8080 next build && node scripts/sizeReport.js",
     "lighthouse": "echo skip",
-
     "test:e2e": "NEXT_PUBLIC_API_URL=http://localhost:8080 npm run build && npx serve -s out -l 3000 & SERVER_PID=$! && npx wait-on http://localhost:3000 && playwright test && kill $SERVER_PID",
     "test-dev": "npm run dev & SERVER_PID=$!; sleep 2; curl -s http://localhost:3000 && kill $SERVER_PID"
   },
@@ -29,6 +28,7 @@
     "@testing-library/jest-dom": "^6.4.0",
     "@testing-library/user-event": "^14.4.3",
     "@types/jest": "^30.0.0",
+    "@types/jest-axe": "^3.5.9",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -39,11 +39,12 @@
     "eslint-config-next": "^14.0.0",
     "eslint-config-prettier": "^9.0.0",
     "jest": "^30.5.2",
+    "jest-axe": "^11.0.0",
     "jest-environment-jsdom": "^30.5.2",
+    "playwright": "^1.44.0",
     "tailwindcss": "^4",
     "ts-jest": "^29.4.15",
     "typescript": "^5",
-    "playwright": "^1.44.0",
     "wait-on": "^7.2.0"
   }
 }
