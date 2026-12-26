@@ -10,7 +10,7 @@ Status: approved (owner, 2026-12-26)
 - NFRs: NFR-4 (unreachable/timeout 5 s → settle ≤ 6 s, other sections render, no uncaught console errors), NFR-5 (0 cached values hold prompt or response text). Supporting: NFR-1 (the +30 KB budget the new code must stay inside), NFR-2 (the ≤ 100 KB payload cap the cached value inherits), NFR-6/US-5 (one request per page load, no retry on 429), NFR-9 (notice/retry accessibility).
 - ADRs: ADR-5 (browser copy of the last successful payload plus a notice; first-visit empty state; reserved height).
 - UX baseline: `docs/ux/screens/US-11-offline-fallback-empty-states.md` (Status: approved, owner 2026-12-26) and `docs/ux/wireframes/US-11-offline-fallback-empty-states.html` (owner-approved); `docs/ux/design-system.md` §5 (Notice, Button secondary, Spinner), §7 (Errors / Loading / Empty states), §9 (approved copy); `docs/ux/tokens.json` (`color.statusSurface.*`).
-- Based on: `agent/design-us11` `c146483` (main). The two blocks this story wraps (`.activity-measure-block`, `.activity-splits-block`) and the `measure` prop threading exist only on `agent/us-9-measure-switch-and-splits` `05ef2c1` (PR #47, open at design time). US-11 implementation must start from main **after** PR #47 merges (story Dependencies, sprint-4 merge order US-9 → US-11 → US-12); names quoted below must be re-checked against main at that point (OQ-D7).
+- Based on: `agent/design-us11` `c146483` (main). Everything named **US-9 branch only** below exists solely on `agent/us-9-measure-switch-and-splits` `05ef2c1` (PR #47, open at design time) and not on main: `.activity-measure-block`, `.activity-splits-block`, the `measure` prop threaded through `ActivityGrid`, `splits.ts` with `computeSplits`, `MeasureToolbar.tsx` and `SplitsBlock.tsx`, and the `jest-axe` devDependency. US-11 implementation must start from main **after** PR #47 merges (story Dependencies, sprint-4 merge order US-9 → US-11 → US-12); names quoted below must be re-checked against main at that point (OQ-D7).
 
 ## Analysis
 
@@ -38,9 +38,9 @@ Status: approved (owner, 2026-12-26)
 | Existing | Reused for |
 |---|---|
 | `activityTypes.parseActivityPayload` (+ `ACTIVITY_*_KEYS` allow-lists) | Cache-content gate on **write** and trust gate on **read** (NFR-5, BR-1) |
-| `dayGrid.resolveRange` / `buildDayCells` / `enumerateDays` / `todayInTimeZone` / `CLIENT_TIME_ZONE` / `MONTH_SHORT` / `weekdayOfYmd` | Grid + band date maths; the `Intl.DateTimeFormat(…, { timeZone: CLIENT_TIME_ZONE })` pattern at `dayGrid.ts:172` is the precedent for the last-updated time |
-| `summaryStats.dateInText` (private, `'12 Mar 2024'` form) | Exported as `formatDateInText` and reused by the last-updated line — no second date-text table |
-| `intensity.computeQuartiles`, `splits.computeSplits`, `summaryStats.computeTotals/computeStreaks`, `dayDetails.buildDayDetails` | Unchanged: every data block renders from `state.payload`, so a **cached** payload renders the identical heatmap, tiles and splits with zero extra code (AC-2) |
+| `dayGrid.resolveRange` / `buildDayCells` / `enumerateDays` / `todayInTimeZone` / `daysBetween` (added) / `CLIENT_TIME_ZONE` / `weekdayOfYmd` / `monthOfYmd` | Grid + band date maths. `todayInTimeZone(instant: Date): Ymd` (`dayGrid.ts:171`) is the SGT calendar-date authority the cached-date conversion reuses, and the `Intl.DateTimeFormat(…, { timeZone: CLIENT_TIME_ZONE })` shape there is the precedent for the last-updated **time** |
+| `summaryStats.dateInText` (private, `'12 Mar 2024'` form) + the private `MONTH_SHORT` tables in `summaryStats.ts:180` and `dayDetails.ts:36` | Exported as `formatDateInText` and reused by the last-updated line and the offline notice's date — no third month-name table and no second date-text implementation |
+| `intensity.computeQuartiles`, `summaryStats.computeTotals/computeStreaks`, `dayDetails.buildDayDetails` (and `splits.computeSplits`, **US-9 branch only**) | Unchanged: every data block renders from `state.payload`, so a **cached** payload renders the identical heatmap, tiles and splits with zero extra code (AC-2) |
 | `activityTokens.tokenValue` / `surfaceColor` / `tokenPx` | Token access; one new sibling accessor for `color.statusSurface.*` |
 | `activityCopy.ts` string convention | All new copy enters here as fragments of the §9-approved set (no new sentences) |
 | `ActivitySkeleton` geometry + the reserved-block CSS convention (`px` heights per width tier, `@media (pointer: coarse)`) | The band's fixed heights and the in-grid notice placement |
@@ -67,10 +67,10 @@ Status: approved (owner, 2026-12-26)
 | `frontend/src/components/activity/summaryStats.ts` | **modified** — export the existing `dateInText` as `formatDateInText`; add `formatLastUpdated` |
 | `frontend/src/components/activity/activity.css` | **modified** — band + notice + retry + spinner geometry and status colours via CSS custom properties |
 | `frontend/src/components/activity/__fixtures__/activityFixture.ts` | **modified** — `stalePayloadFixture()`, `earlyDataFixture(daysSinceFirstActive)` |
-| `frontend/src/components/activity/__tests__/*` | **new** `activityCache`, `activityFailure`, `statusBand`, `StatusBand`, `OfflineFallback`; **modified** `ActivitySection.test.tsx` (4 interim-state cases, OQ-D4) |
+| `frontend/src/components/activity/__tests__/*` | **new** `activityCache`, `activityFailure`, `statusBand`, `StatusBand`, `UnavailableNotice`, `ActivityRetryButton`, `OfflineFallback`; **modified** `ActivitySection.test.tsx` (4 interim-state cases, OQ-D4) |
 | `frontend/tests/e2e/offline-fallback.spec.ts` | **new** — the four failure classes, cleared-storage state, geometry and console-error gates |
 
-Not touched: any backend file, the API contract, `page.tsx`, hero/footer, `useDayDetails`, `DayDetailsPanel`, `DayPreview`, `MeasureToolbar`, `SplitsBlock` (they render from the payload unchanged), `docs/ux/*`, requirements, architecture, backlog.
+Not touched: any backend file, the API contract, `page.tsx`, hero/footer, `useDayDetails`, `DayDetailsPanel`, `DayPreview`, `MeasureToolbar` and `SplitsBlock` (US-9 branch only — they render from the payload unchanged), `docs/ux/*`, requirements, architecture, backlog. No `frontend/package.json` or lockfile change is needed by this story (see the axe note under Test strategy).
 
 **Coupling and cohesion notes**
 
@@ -80,7 +80,7 @@ Not touched: any backend file, the API contract, `page.tsx`, hero/footer, `useDa
 - Cached vs live is one field (`source`) on one state object. Every data block already derives from `payload` alone, so nothing downstream learns about the cache — the seam stays at the section/band boundary. This is what makes AC-2's "cached heatmap, totals and splits" free rather than duplicated.
 - Coupling introduced by the approved focus rule: `ActivitySection` owns a `RefObject` that `ActivityGrid` borrows. One-way (section → grid), optional, and the grid still works when it is absent (US-6/US-7 tests construct `ActivityGrid` directly).
 - Shared-constant coupling to US-9: the band sits **between** `.activity-measure-block` and `.activity-totals-block`, so block order is a contract with US-9's merged code and with US-12 (whose keyboard pass walks band → grid → splits). Re-verify after PR #47 merges (OQ-D7).
-- Size coupling: three new components plus a hook rewrite all land on the home route, inside NFR-1's +30 KB gzip budget (measured, task 14).
+- Size coupling: three new components plus a hook rewrite all land on the home route, inside NFR-1's +30 KB gzip budget (measured, spec task 21).
 
 **Risks**
 
@@ -88,8 +88,8 @@ Not touched: any backend file, the API contract, `page.tsx`, hero/footer, `useDa
 |---|---|
 | A storage failure blanks the section (the sprint-4 risk named for AC-5) | Every storage operation is inside `activityCache` and returns a value/boolean instead of throwing; the live render path never awaits storage |
 | The 5 s timeout turns a slow API into a second request (US-5 60/min limit) | One `AbortController` per attempt, `inFlight` guard, and one `retry()` per activation; the "still one call after 10 min of fake timers" case is kept and extended to assert zero calls after a failure |
-| Cached content silently grows past the localStorage quota | Value is one payload; NFR-2's ≤ 100 KB cap is asserted against the fixture (task 3); the observed 12-month payload is ~12 KB gzip (story Notes) |
-| Geometry drift when a notice appears | Band and grid-block heights are constants per tier, identical in all seven states (UX Geometry table), asserted ±0 in Playwright (task 13) |
+| Cached content silently grows past the localStorage quota | Value is one payload; the ≤ 100 KB size pin derived from NFR-2's response cap is asserted against the fixture (spec task 3); the observed 12-month payload is ~12 KB gzip (story Notes) |
+| Geometry drift when a notice appears | Band and grid-block heights are constants per tier, identical across the states UI-9 enumerates (loading, live, zero-data, offline, unavailable, retrying-frozen), asserted ±0 in Playwright (spec task 20) |
 | Focusing a `disabled` button drops focus to `<body>` and breaks AC-7's "focus returns to Retry" | Retry uses `aria-disabled` + `aria-busy` and ignores clicks in the handler (OQ-D2) |
 | Pre-existing US-6 tests assert the interim "silent placeholder" the story closes | The four cases are updated in one task with their intent (one request, nothing logged) preserved — recorded as a deviation (OQ-D4) |
 | `React.StrictMode` double-invoking the mount effect in dev double-writes the cache | `writeCachedPayload` replaces wholesale (idempotent for one payload), and the `cancelled` guard from US-6 is kept; AC-7's counting is asserted on Retry, not on mount |
@@ -146,7 +146,9 @@ flowchart LR
 // activityCache.ts — the only localStorage touchpoint in the section.
 export const ACTIVITY_CACHE_KEY_PREFIX: 'activity.payload.';   // versioning lives here, never in the value
 export const DEFAULT_PERIOD_ID: 'last-12m';                    // US-19 reuses the Period select values
-export const MAX_CACHED_VALUE_BYTES: 100_000;                  // NFR-2 cap the cached value inherits
+// activityCacheKey takes an optional period (it has a sensible default to name);
+// writeCachedPayload requires it, so a caller can never write the wrong key by omission.
+export const MAX_CACHED_VALUE_BYTES: 100_000;                  // raw serialized pin, derived from NFR-2's ≤ 100 KB gzip response cap (stricter: chars)
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -278,7 +280,7 @@ Render contract for `StatusBand`, one element, one height in every variant:
 | `early-data` | band + `EARLY_DATA_NOTE` row + last-updated row |
 | `last-updated` | band + last-updated row only |
 
-`noticeLabel` composition (exactly the §9 sentence, spaces included): `OFFLINE_NOTICE_LEAD + ' ' + LAST_UPDATED_PREFIX + formatDateInText(cacheDateOnly(lastUpdated))`. Last-updated line: `LAST_UPDATED_PREFIX + formatLastUpdated(lastUpdated) + SINGAPORE_TIME_SUFFIX`.
+`noticeLabel` composition (exactly the §9 sentence, spaces and the closing period included): `OFFLINE_NOTICE_LEAD + ' ' + LAST_UPDATED_PREFIX + formatDateInText(formatCachedDate(lastUpdated)) + NOTICE_SENTENCE_END`, where `formatCachedDate` converts the payload's `lastUpdated` **instant** to its Singapore calendar day through the existing `dayGrid.todayInTimeZone(new Date(lastUpdated))` (so `2026-11-27T16:15:00.000Z` reads `28 Nov 2026`, never `27 Nov` — the AC-6 "never tell stale data fresh" trap). All composition happens in `statusBand.ts`, never in a component, so no punctuation literal reaches JSX. Last-updated line: `LAST_UPDATED_PREFIX + formatLastUpdated(lastUpdated) + SINGAPORE_TIME_SUFFIX`. When `lastUpdated` is `null` (the parser allows it), variant 1 shows `OFFLINE_NOTICE_LEAD` alone and variants 3/4/5 omit the line: no fabricated date, no `NaN`.
 
 ```ts
 // dayGrid.ts — additive pure helper (band maths needs a day distance; enumerateDays is not a distance).
@@ -290,9 +292,13 @@ export function daysBetween(from: string, to: string): number;
 export function formatDateInText(day: string): string;                    // '12 Mar 2024' (was private dateInText)
 export function formatLastUpdated(lastUpdated: string | null): string | null;
 // '…T16:15:00.000Z' → '28 Nov 2026, 00:15' read in CLIENT_TIME_ZONE through the
-// dayGrid.ts:172 Intl.DateTimeFormat({ timeZone: CLIENT_TIME_ZONE }) precedent;
+// dayGrid.ts:171 Intl.DateTimeFormat({ timeZone: CLIENT_TIME_ZONE }) precedent;
 // minutes zero-padded; null or an unparseable instant → null (never 'NaN',
 // never today).
+export function formatCachedDate(lastUpdated: string | null): string | null;
+// The Singapore CALENDAR DAY of a lastUpdated instant, as a Ymd, through the
+// existing dayGrid.todayInTimeZone(new Date(lastUpdated)) — the date the offline
+// notice quotes (AC-6). null/unparseable → null.
 ```
 
 **Post-Retry focus policy** (`ActivitySection`, the only new imperative behaviour):
@@ -323,6 +329,7 @@ export const NO_DATA_YET         = 'No activity recorded yet. Tracking started r
 export const EARLY_DATA_NOTE     = 'Tracking started recently, so earlier months are empty.';
 export const LAST_UPDATED_PREFIX = 'Last updated ';
 export const SINGAPORE_TIME_SUFFIX = ' (Singapore time)';
+export const NOTICE_SENTENCE_END = '.';   // closes §9's offline notice; composition lives in statusBand.ts
 export const RETRY   = 'Retry';
 export const RETRYING = 'Retrying…';
 ```
@@ -347,7 +354,7 @@ export const RETRYING = 'Retrying…';
 | Pattern | Problem it solves here | Where applied | Alternatives considered | Consequences |
 |---|---|---|---|---|
 | **Guarded Gateway** (facade over an unstable external) | `localStorage` can throw on access, on read and on write (private mode, quota) — AC-5 | `activityCache.ts` is the only module that names `Storage`; `resolveStorage()` wraps the accessor; both operations return a value/boolean instead of throwing; optional `storage` parameter is the test seam | Raw `window.localStorage` in the hook (throwing paths leak); a `try/catch` at each call site (three copies of the same swallow, easy to miss one) | One small module to unit-test exhaustively; components cannot get storage errors wrong; the cost is a parameter that exists only for tests, documented as such |
-| **Null Object** (reused from US-6/US-9) | A cache miss, an unreadable value, a null `lastUpdated` or zero rows must produce a complete, honest render with no `undefined` branches | `readCachedPayload → null` means "no copy", not "unknown"; `resolveBandModel → null` means "reserved-empty"; `firstActiveDay → null`, `formatLastUpdated → null`; `computeSplits([])`/`emptyDetail` already in place | Throwing on malformed cache (would surface console errors, breaking NFR-4); `undefined` returns (would leak `NaN` into the band) | Total functions everywhere; tests assert the null answer instead of catching; a bad cache degrades to the same state as no cache |
+| **Null Object** (reused from US-6/US-9) | A cache miss, an unreadable value, a null `lastUpdated` or zero rows must produce a complete, honest render with no `undefined` branches | `readCachedPayload → null` means "no copy", not "unknown"; `resolveBandModel → null` means "reserved-empty"; `firstActiveDay → null`, `formatLastUpdated → null`, `formatCachedDate → null`; `emptyDetail(day)` (US-7) and `computeSplits([]) → []` (US-9 branch only) are the shipped precedent | Throwing on malformed cache (would surface console errors, breaking NFR-4); `undefined` returns (would leak `NaN` into the band) | Total functions everywhere; tests assert the null answer instead of catching; a bad cache degrades to the same state as no cache |
 | **Model-View separation (Presentable Model)** | The band's priority table (1 > 3 > 4 > 5) is logic; putting it in JSX makes it untestable without React and hard for US-19 to reuse | `statusBand.ts` (pure) resolves `BandModel`; `StatusBand.tsx` only renders it | Branching inside `StatusBand` on `state.status`/`rows.length`/dates (logic scattered across JSX, priority bugs invisible in unit tests) | The whole UX priority table is one fast unit test; US-19 reuses the model and only extends the resolver |
 | **State Machine (explicit settled states)** | `loading` is no longer enough: the section must distinguish live data, cached data and "failed with no copy", plus a Retry-in-flight flag | `ActivityState` (`loading` \| `ready`+`source` \| `unavailable`) plus `retrying` on `ActivityView`; single `attempt()` shared by mount and Retry so the two paths cannot diverge | Two booleans (`failed`, `fromCache`) alongside `payload` (allows the impossible `failed && payload`, and 4 states become 8 combinations); separate `useActivity` + `useRetry` hooks (two network owners, one request budget cannot be enforced) | The state union makes impossible states unrepresentable; the request policy (timeout, watchdog, in-flight guard) is written once; `status: 'ready'` is kept so US-6/7/8/9 derivations compile untouched |
 | **Strategy (request policy as data)** | AC-2 must cover four failure classes; they must be provably interchangeable in the UI | `classifyFetchFailure` returns a `FetchFailureClass` used by the hook and asserted by unit tests; the notice is class-independent by construction (no component imports the type) | One `catch (e) { showNotice() }` (impossible to prove 429 and timeout were both exercised); branching the copy per class (needs unapproved strings, §7 forbids codes) | The taxonomy is testable; the UI stays uniform (owner-accepted OQ-U11-5); adding a class later touches one module |
@@ -459,6 +466,7 @@ classDiagram
     }
     %% ActivityGrid.scrollRef is optional (borrows the section's ref; falls back to its own private ref)
     %% ActivityState is a discriminated union on status; source is present only when status is ready
+    %% readCachedPayload, resolveStorage, formatLastUpdated and formatCachedDate return null (never throw) on failure; writeCachedPayload returns boolean
     class parseActivityPayload {
         <<existing>>
         +parseActivityPayload(input) ActivityPayload
@@ -535,10 +543,10 @@ erDiagram
     }
     METADATA {
         string timeZone
-        string asOfDate
-        string lastUpdated
-        string from "served range recorded inside the value"
-        string to "served range recorded inside the value"
+        string asOfDate "nullable"
+        string lastUpdated "nullable"
+        string from "nullable; served range recorded inside the value"
+        string to "nullable; served range recorded inside the value"
         list taskTypes
         list models
         list tools
@@ -611,10 +619,12 @@ erDiagram
 
 | Level | What it covers | Mocked / stubbed |
 |---|---|---|
-| Unit (Jest, import-free modules) | `classifyFetchFailure` full table (429 → `http`, 500 → `http`, reject → `network`, abort → `timeout`, bad JSON / bad parse / over-cap range → `parse`) and that the constants equal 5000/6000; `activityCacheKey`, `readCachedPayload`, `writeCachedPayload` incl. absent storage, throwing accessor, throwing `setItem`, corrupt value, unknown keys, marker scan, `MAX_CACHED_VALUE_BYTES` against the 12-month fixture; `resolveBandModel` priority table, `firstActiveDay`, `isEarlyData` at 59/60/61 days, `daysBetween`, `formatLastUpdated` incl. a UTC date that differs from the Singapore date | `StorageLike` injected (a recording stub and a throwing stub); `Response`-shaped literals; no `Date.now()` in the modules under test |
+| Unit (Jest, import-free modules) | `classifyFetchFailure` full table (429 → `http`, 500 → `http`, reject → `network`, abort → `timeout`, bad JSON / bad parse / over-cap range → `parse`) and that the constants equal 5000/6000; `activityCacheKey`, `readCachedPayload`, `writeCachedPayload` incl. absent storage, throwing accessor, throwing `setItem`, corrupt value, unknown keys, marker scan, `MAX_CACHED_VALUE_BYTES` against the 12-month fixture; `resolveBandModel` priority table, `firstActiveDay`, `isEarlyData` at 59/60/61 days, `daysBetween`, `formatLastUpdated` and `formatCachedDate` incl. the UTC instant whose Singapore date differs from its UTC date | `StorageLike` injected (a recording stub and a throwing stub); `Response`-shaped literals; no `Date.now()` in the modules under test |
 | RTL (jsdom, section-level) | band rendering per variant with cached date ≠ today; zero-data distinct from offline (no Retry); Retry states (`Retrying…`, `aria-busy`, second click ignored), request counting, focus to grid on success / focus stays on failure; `Storage.prototype.setItem` throwing and a throwing `localStorage` accessor; copy purity against `docs/ux/design-system.md` §9; `jest-axe` on the offline and unavailable states | `global.fetch = jest.fn()`; `jest.useFakeTimers()` + `advanceTimersByTime(5000)` for the timeout leg; `jest.spyOn(Storage.prototype,'setItem')`; `Object.defineProperty(window,'localStorage',…)` for the accessor-throws case; fixtures are the only payload source |
 | Playwright (static export on `localhost:3000`, routes intercepted) | the four failure classes with a pre-seeded cache (`addInitScript` writes the key, then reload) rendering cached grid + tiles + splits + warning notice within 6 s; cleared storage → in-grid notice with other sections intact; no `NaN`, no persistent spinner; zero console errors; geometry ±0 for the band (74/95/139) and grid block (122/184) across live, zero-data, offline, unavailable, retrying and loading at 1440/700/360 px; exactly one `GET` per load and one per Retry activation (`page.on('request')`) | `page.route` abort / delay > 5 s / `fulfill` 500 / `fulfill` 429; seeded `localStorage` |
 | Build | `npm run size-report` in `frontend/` stays within the +30 KB gzip budget over the pre-US-6 baseline (NFR-1) | none |
+
+**Axe policy (no new dependency):** the accessibility assertions this story owns run through `jest-axe`, which US-9 already added as a devDependency, on the two degraded states (`StatusBand` offline variant and `UnavailableNotice`) with the matcher registered locally, per US-9's posture. No `@axe-core/playwright` is installed and `frontend/package.json` / `frontend/package-lock.json` are not in this story's file list; the section-wide Playwright axe scan named in the sprint-4 exit condition (splits, totals and the table rendered) belongs to US-12's keyboard and table pass.
 
 How each acceptance criterion is verified:
 
@@ -651,3 +661,4 @@ None. This design adds no component, no inter-component dependency, no data stor
 |---|---|
 | Initial version | Design for US-11 from the approved story, ADR-5, NFR-4/NFR-5, the approved US-11 screen and wireframe, and the shipped US-6/7/8 plus US-9 activity modules. Owner decisions taken this session: optional `scrollRef` prop on `ActivityGrid`; `parseActivityPayload` re-validation inside the cache writer; `AbortController` plus hook-owned timers for the 5 s timeout and the 6 s watchdog |
 | Status approved + OQ-D2/OQ-D4 decided | Owner approval recorded 2026-12-26: design and spec approved as written; the Retry button ships `aria-disabled` + `aria-busy` and ignores clicks (OQ-D2); the four interim-placeholder test assertions may be updated by this story with intent preserved (OQ-D4) |
+| Review round 1 (FIX → fixed) | Corrected the `dayGrid` reuse row (`MONTH_SHORT` is private to `summaryStats.ts:180` and `dayDetails.ts:36`, not a `dayGrid` export); defined the previously undefined cached-date conversion as `summaryStats.formatCachedDate` reusing `dayGrid.todayInTimeZone`, so the offline notice quotes the Singapore calendar day of the payload's instant; restored §9's closing period on the offline notice through `NOTICE_SENTENCE_END`, composed in `statusBand.ts` rather than in JSX; retargeted the risk table's stale task references (size gate → spec task 21, geometry → spec task 20); marked `splits.ts`/`computeSplits`/`MeasureToolbar`/`SplitsBlock` and `jest-axe` as US-9-branch-only in the "Based on" caveat, the reuse table and the not-touched list; added the two missing test files to the impact list; stated the `MAX_CACHED_VALUE_BYTES` derivation (raw chars, from NFR-2's gzip cap) and the UI-9 state enumeration; added the axe policy (`jest-axe` only, no `@axe-core/playwright`, no lockfile change) |
