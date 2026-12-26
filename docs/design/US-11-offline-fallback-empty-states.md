@@ -61,7 +61,7 @@ Status: approved (owner, 2026-12-26)
 | `frontend/src/components/activity/useActivity.ts` | **modified** — timeout + watchdog, failure path, cache read/write, `retry()`, `source` in state |
 | `frontend/src/components/activity/ActivitySection.tsx` | **modified** — band between the measure and totals blocks, notice inside the grid block, grid `scrollRef` + post-retry focus |
 | `frontend/src/components/activity/ActivityGrid.tsx` | **modified** — one optional `scrollRef` prop (owner-approved); private ref becomes the fallback |
-| `frontend/src/components/activity/activityCopy.ts` | **modified** — 8 new constants, all fragments of §9-approved strings |
+| `frontend/src/components/activity/activityCopy.ts` | **modified** — 9 new constants, all fragments of §9-approved strings |
 | `frontend/src/components/activity/activityTokens.ts` | **modified** — `statusColor(name)` for `color.statusSurface.*` |
 | `frontend/src/components/activity/dayGrid.ts` | **modified** — export `daysBetween(from, to)` (new pure helper, additive) |
 | `frontend/src/components/activity/summaryStats.ts` | **modified** — export the existing `dateInText` as `formatDateInText`; add `formatLastUpdated` |
@@ -280,7 +280,7 @@ Render contract for `StatusBand`, one element, one height in every variant:
 | `early-data` | band + `EARLY_DATA_NOTE` row + last-updated row |
 | `last-updated` | band + last-updated row only |
 
-`noticeLabel` composition (exactly the §9 sentence, spaces and the closing period included): `OFFLINE_NOTICE_LEAD + ' ' + LAST_UPDATED_PREFIX + formatDateInText(formatCachedDate(lastUpdated)) + NOTICE_SENTENCE_END`, where `formatCachedDate` converts the payload's `lastUpdated` **instant** to its Singapore calendar day through the existing `dayGrid.todayInTimeZone(new Date(lastUpdated))` (so `2026-11-27T16:15:00.000Z` reads `28 Nov 2026`, never `27 Nov` — the AC-6 "never tell stale data fresh" trap). All composition happens in `statusBand.ts`, never in a component, so no punctuation literal reaches JSX. Last-updated line: `LAST_UPDATED_PREFIX + formatLastUpdated(lastUpdated) + SINGAPORE_TIME_SUFFIX`. When `lastUpdated` is `null` (the parser allows it), variant 1 shows `OFFLINE_NOTICE_LEAD` alone and variants 3/4/5 omit the line: no fabricated date, no `NaN`.
+`noticeLabel` composition (exactly the §9 sentence, spaces and the closing period included): `OFFLINE_NOTICE_LEAD + ' ' + LAST_UPDATED_PREFIX + formatDateInText(formatCachedDate(lastUpdated)) + NOTICE_SENTENCE_END`, where `formatCachedDate` converts the payload's `lastUpdated` **instant** to its Singapore calendar day through the existing `dayGrid.todayInTimeZone(new Date(lastUpdated))` (so `2026-11-27T16:15:00.000Z` reads `28 Nov 2026`, never `27 Nov` — the AC-6 "never tell stale data fresh" trap). Both formatters pre-guard the instant: `parseActivityPayload` accepts any string for `lastUpdated`, and `todayInTimeZone` does not throw on an `Invalid Date` (it yields `0NaN-0NaN-0NaN`), so `Number.isNaN(new Date(lastUpdated).getTime())` returns `null` before any delegation. All composition happens in `statusBand.ts`, never in a component, so no punctuation literal reaches JSX. Last-updated line: `LAST_UPDATED_PREFIX + formatLastUpdated(lastUpdated) + SINGAPORE_TIME_SUFFIX`. When `lastUpdated` is `null` (the parser allows it), variant 1 shows `OFFLINE_NOTICE_LEAD` alone and variants 3/4/5 omit the line: no fabricated date, no `NaN`.
 
 ```ts
 // dayGrid.ts — additive pure helper (band maths needs a day distance; enumerateDays is not a distance).
@@ -298,7 +298,11 @@ export function formatLastUpdated(lastUpdated: string | null): string | null;
 export function formatCachedDate(lastUpdated: string | null): string | null;
 // The Singapore CALENDAR DAY of a lastUpdated instant, as a Ymd, through the
 // existing dayGrid.todayInTimeZone(new Date(lastUpdated)) — the date the offline
-// notice quotes (AC-6). null/unparseable → null.
+// notice quotes (AC-6). PRE-GUARD REQUIRED: parseActivityPayload accepts any
+// string for lastUpdated (isNullableString) and todayInTimeZone does not throw
+// on an Invalid Date (it would yield '0NaN-0NaN-0NaN'), so reject
+// Number.isNaN(instant.getTime()) — and any string that fails the ISO instant
+// shape — and return null BEFORE delegating. null/unparseable → null.
 ```
 
 **Post-Retry focus policy** (`ActivitySection`, the only new imperative behaviour):
@@ -662,3 +666,4 @@ None. This design adds no component, no inter-component dependency, no data stor
 | Initial version | Design for US-11 from the approved story, ADR-5, NFR-4/NFR-5, the approved US-11 screen and wireframe, and the shipped US-6/7/8 plus US-9 activity modules. Owner decisions taken this session: optional `scrollRef` prop on `ActivityGrid`; `parseActivityPayload` re-validation inside the cache writer; `AbortController` plus hook-owned timers for the 5 s timeout and the 6 s watchdog |
 | Status approved + OQ-D2/OQ-D4 decided | Owner approval recorded 2026-12-26: design and spec approved as written; the Retry button ships `aria-disabled` + `aria-busy` and ignores clicks (OQ-D2); the four interim-placeholder test assertions may be updated by this story with intent preserved (OQ-D4) |
 | Review round 1 (FIX → fixed) | Corrected the `dayGrid` reuse row (`MONTH_SHORT` is private to `summaryStats.ts:180` and `dayDetails.ts:36`, not a `dayGrid` export); defined the previously undefined cached-date conversion as `summaryStats.formatCachedDate` reusing `dayGrid.todayInTimeZone`, so the offline notice quotes the Singapore calendar day of the payload's instant; restored §9's closing period on the offline notice through `NOTICE_SENTENCE_END`, composed in `statusBand.ts` rather than in JSX; retargeted the risk table's stale task references (size gate → spec task 21, geometry → spec task 20); marked `splits.ts`/`computeSplits`/`MeasureToolbar`/`SplitsBlock` and `jest-axe` as US-9-branch-only in the "Based on" caveat, the reuse table and the not-touched list; added the two missing test files to the impact list; stated the `MAX_CACHED_VALUE_BYTES` derivation (raw chars, from NFR-2's gzip cap) and the UI-9 state enumeration; added the axe policy (`jest-axe` only, no `@axe-core/playwright`, no lockfile change) |
+| Review round 2 (FIX → fixed) | Impact table's copy count corrected to 9 constants after `NOTICE_SENTENCE_END` was added; `formatCachedDate` and `formatLastUpdated` now specify a pre-guard against an `Invalid Date`, since `parseActivityPayload` accepts any string for `lastUpdated` and `todayInTimeZone` yields `0NaN-0NaN-0NaN` rather than throwing |
