@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { ToolAdapter, clearToolAdapters, registerToolAdapter } from './adapter';
 import { OPENCODE_TOOL, OpenCodeAdapter } from './adapters/opencodeAdapter';
+import { AGENT_TOOL, AgentToolAdapter } from './adapters/agentToolAdapter';
 import {
   DEFAULT_WINDOW_DAYS,
   ImportWindow,
@@ -36,6 +37,7 @@ export type AdapterFactory = (options: AdapterFactoryOptions) => ToolAdapter;
  */
 export const ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
   [OPENCODE_TOOL]: (options) => new OpenCodeAdapter(options),
+  [AGENT_TOOL]: (options) => new AgentToolAdapter(options),
 };
 
 const USAGE =

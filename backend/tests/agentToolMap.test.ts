@@ -1,0 +1,498 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  AGENT_TOOL,
+  MIN_EPOCH_MILLIS,
+  AgentToolMapError,
+  deriveSourceId,
+  describeRow,
+  mapRow,
+  readNonNegativeInt,
+  resolveInstant,
+  resolveModel,
+  resolvePromptCount,
+  resolveTaskType,
+  resolveTokens,
+  toInstantIso,
+  toMetadata,
+  UsageRow,
+} from '../src/import/adapters/agentToolMap';
+import { loadTaskRulesConfig } from '../src/import/taskRules';
+import {
+  AGENT_FIXTURE_DIRS,
+  AGENT_FIXTURE_RULE_AGENT,
+  AGENT_FIXTURE_MARKER,
+  BAD_ROW_IDS,
+  EXPECTED_ROWS,
+  EXCLUDED_ROW_IDS,
+  writeAgentToolFixture,
+} from './fixtures/agentToolDb';
+
+/**
+ * US-17 unit tests over the pure mapping module: instants, tokens with the
+ * never-additive breakdown rule, prompt count, model shapes, metadata
+ * allow-list, ADR-4 task typing and the derived-id stability/merge limit.
+ * Nothing is mocked; the fixture supplies the marker bait.
+ */
+
+const config = loadTaskRulesConfig();
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'us17-map-'));
+
+const ms = (...utcArgs: Parameters<typeof Date.UTC>) => Date.UTC(...utcArgs);
+
+function row(overrides: Partial<UsageRow> = {}): UsageRow {
+  return {
+    id: 'r1',
+    sessionId: 'ses_x',
+    model: 'llm-x',
+    inputTokens: 10,
+    outputTokens: 20,
+    requestCount: 3,
+    timeCreated: '2026-11-26T01:00:00Z',
+    timeUpdated: '2026-11-26T02:00:00Z',
+    ...overrides,
+  };
+}
+
+afterAll(() => {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 2 verification: the generated fixture is what we think it is.
+ * ------------------------------------------------------------------ */
+describe('generated fixture (task 2 smoke)', () => {
+  const dir = path.join(tmpDir, 'fixture');
+  const info = writeAgentToolFixture({ dir });
+
+  test('writes the contract tables and reports its own counts', () => {
+    expect(fs.existsSync(info.dbPath)).toBe(true);
+    expect(fs.existsSync(info.decoyPath)).toBe(true);
+    expect(path.basename(info.dbPath)).toBe('agent-tool.db');
+    expect(info.usageRows).toBe(19);
+    expect(info.sessions).toBe(16);
+    expect(info.inWindowRows).toBe(16);
+    expect(info.expectedSkipped).toBe(1);
+    expect(info.expectedEvents).toBe(15);
+    expect(info.opencodeMessages).toBe(0);
+  });
+
+  test('the canonical expectations cover every in-window row and exclude the rest', () => {
+    for (const id of EXCLUDED_ROW_IDS) {
+      expect(EXPECTED_ROWS[id]).toBeUndefined();
+    }
+    expect(EXPECTED_ROWS['u_edge_since'].dayLocal).toBe('2026-11-24');
+    expect(EXPECTED_ROWS['ses_cross|llm-beta'].dayLocal).toBe('2026-11-27');
+    expect(Object.keys(EXPECTED_ROWS)).toHaveLength(15);
+  });
+
+  test('marker bait sits in the content columns only', () => {
+    // A content column carries the bait; the metadata columns never do.
+    expect(AGENT_FIXTURE_MARKER).toMatch(/^MK-agent-content-/);
+    expect(AGENT_FIXTURE_DIRS.alphaSrc).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(AGENT_FIXTURE_RULE_AGENT).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(BAD_ROW_IDS.seconds).toBe('u_bad_seconds');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+describe('toInstantIso (NFR-11 day boundaries start here)', () => {
+  test('TEXT instant with a UTC designator is returned as-is', () => {
+    expect(toInstantIso('2026-11-26T15:59:59Z', 'time_updated')).toBe('2026-11-26T15:59:59Z');
+    expect(toInstantIso('2026-11-26T23:59:59+08:00', 'time_updated')).toBe(
+      '2026-11-26T23:59:59+08:00',
+    );
+  });
+
+  test('INTEGER epoch millis (number or bigint) become an ISO UTC instant', () => {
+    expect(toInstantIso(ms(2026, 10, 26, 16, 0, 5), 'time_updated')).toMatch(
+      /^2026-11-26T16:00:05(\.0+)?Z$/,
+    );
+    expect(toInstantIso(BigInt(ms(2026, 10, 26, 16, 0, 5)), 'time_updated')).toMatch(
+      /^2026-11-26T16:00:05(\.0+)?Z$/,
+    );
+  });
+
+  test('an epoch value below MIN_EPOCH_MILLIS fails as seconds-not-milliseconds', () => {
+    expect(MIN_EPOCH_MILLIS).toBe(100_000_000_000);
+    expect(() => toInstantIso(1_770_000_000, 'time_updated')).toThrow(AgentToolMapError);
+    expect(() => toInstantIso(1_770_000_000, 'time_updated')).toThrow(/seconds, not milliseconds/);
+    expect(() => toInstantIso(-5, 'time_updated')).toThrow(/seconds, not milliseconds/);
+  });
+
+  test('an instant without a UTC designator fails, naming the column and value type', () => {
+    expect(() => toInstantIso('2026-11-26 08:00:00', 'time_updated')).toThrow(
+      /time_updated: expected an ISO-8601 instant with a UTC designator/,
+    );
+    expect(() => toInstantIso('2026-11-26', 'time_updated')).toThrow(/time_updated/);
+  });
+
+  test('non-integer, non-numeric and out-of-range instants fail loudly', () => {
+    expect(() => toInstantIso(1.5, 'time_updated')).toThrow(/expected integer epoch millis/);
+    expect(() => toInstantIso(true, 'time_updated')).toThrow(/got boolean/);
+    expect(() => toInstantIso(null, 'time_updated')).toThrow(/got null/);
+    expect(() => toInstantIso(9_000_000_000_000_000, 'time_updated')).toThrow(/out of range/);
+  });
+
+  test('error text carries a value type or length, never the source value (NFR-5)', () => {
+    const secret = 'do-not-echo-this-value';
+    let message = '';
+    try {
+      toInstantIso(secret, 'time_updated');
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('string(len');
+    expect(message).not.toContain(secret);
+  });
+});
+
+describe('resolveInstant', () => {
+  test('prefers the last activity over the first', () => {
+    expect(resolveInstant(row({ timeUpdated: '2026-11-26T05:00:00Z' }))).toBe(
+      '2026-11-26T05:00:00Z',
+    );
+  });
+
+  test('falls back to time_created when time_updated is absent', () => {
+    expect(resolveInstant(row({ timeUpdated: null, timeCreated: '2026-11-26T04:00:00Z' }))).toBe(
+      '2026-11-26T04:00:00Z',
+    );
+  });
+
+  test('no instant at all fails, naming the row', () => {
+    expect(() => resolveInstant(row({ timeUpdated: null, timeCreated: null }))).toThrow(
+      /no instant/,
+    );
+  });
+});
+
+describe('readNonNegativeInt and resolveTokens', () => {
+  test('NULL means absent, integers pass, bigints pass', () => {
+    expect(readNonNegativeInt(null, 'input_tokens', 'r')).toBeNull();
+    expect(readNonNegativeInt(undefined, 'input_tokens', 'r')).toBeNull();
+    expect(readNonNegativeInt(42, 'input_tokens', 'r')).toBe(42);
+    expect(readNonNegativeInt(BigInt(4_000_000_000_000), 'input_tokens', 'r')).toBe(4_000_000_000_000);
+  });
+
+  test('REAL, negative, string and boolean token values fail naming the column and type', () => {
+    expect(() => readNonNegativeInt(1.5, 'input_tokens', 'r1')).toThrow(
+      /r1: input_tokens must be an integer >= 0, got number/,
+    );
+    expect(() => readNonNegativeInt(-1, 'output_tokens', 'r1')).toThrow(/output_tokens/);
+    expect(() => readNonNegativeInt('12', 'output_tokens', 'r1')).toThrow(/got string\(len 2\)/);
+    expect(() => readNonNegativeInt(false, 'request_count', 'r1')).toThrow(/got boolean/);
+  });
+
+  test('the cache and reasoning breakdowns are NEVER added to a total', () => {
+    expect(
+      resolveTokens(
+        row({ inputTokens: 100, cachedInput: 60, reasoningInput: 20, outputTokens: 40 }),
+        'u_breakdown',
+      ),
+    ).toEqual({ input: 100, output: 40 });
+  });
+
+  test('a NULL total is 0 even with breakdown figures present', () => {
+    expect(
+      resolveTokens(
+        row({ inputTokens: null, cachedInput: 60, reasoningInput: 20, outputTokens: 40 }),
+        'u_breakdown_only',
+      ),
+    ).toEqual({ input: 0, output: 40 });
+    expect(
+      resolveTokens(
+        row({ inputTokens: null, cachedInput: null, reasoningInput: null, outputTokens: null }),
+        'r',
+      ),
+    ).toEqual({ input: 0, output: 0 });
+  });
+
+  test('a bad breakdown value is still refused (drift is never silent)', () => {
+    expect(() =>
+      resolveTokens(row({ inputTokens: 10, cachedInput: 1.5 }), 'r'),
+    ).toThrow(/cached_input_tokens must be an integer >= 0/);
+    expect(() =>
+      resolveTokens(row({ inputTokens: 10, reasoningInput: 'many' }), 'r'),
+    ).toThrow(/reasoning_input_tokens must be an integer >= 0/);
+  });
+});
+
+describe('resolvePromptCount', () => {
+  test('the count column value wins', () => {
+    expect(resolvePromptCount(row({ requestCount: 7 }), 'u_count')).toEqual({
+      promptCount: 7,
+      defaulted: false,
+    });
+  });
+
+  test('absent count defaults to 1 and reports the default', () => {
+    expect(resolvePromptCount(row({ requestCount: null }), 'u_nocount')).toEqual({
+      promptCount: 1,
+      defaulted: true,
+    });
+    expect(resolvePromptCount(row({ requestCount: undefined }), 'u_nocount')).toEqual({
+      promptCount: 1,
+      defaulted: true,
+    });
+  });
+
+  test('a bad count value fails rather than defaulting', () => {
+    expect(() => resolvePromptCount(row({ requestCount: 'many' }), 'r1')).toThrow(
+      /request_count must be an integer >= 0/,
+    );
+  });
+});
+
+describe('resolveModel (US-23 plus provider join plus brace guard)', () => {
+  test('a plain name is stored as given', () => {
+    expect(resolveModel(row({ model: 'llm-alpha', provider: null }))).toBe('llm-alpha');
+  });
+
+  test('a plain name without a slash gains the provider prefix', () => {
+    expect(resolveModel(row({ model: 'llm-x', provider: 'acme' }))).toBe('acme/llm-x');
+  });
+
+  test('a plain name that already carries a provider is left alone', () => {
+    expect(resolveModel(row({ model: 'vend/llm-y', provider: 'acme' }))).toBe('vend/llm-y');
+  });
+
+  test('a JSON descriptor string becomes provider/id', () => {
+    expect(resolveModel(row({ model: '{"id":"llm-y","providerID":"vend"}', provider: null }))).toBe(
+      'vend/llm-y',
+    );
+  });
+
+  test('an unusable descriptor becomes the fixed fallback and keeps no braces', () => {
+    const marker = AGENT_FIXTURE_MARKER;
+    const bad = resolveModel(row({ model: `{"id":"llm-y","note":"${marker}`, provider: null }));
+    expect(bad).toBe('unknown');
+    expect(bad).not.toContain(marker);
+    expect(bad).not.toMatch(/[{}]/);
+  });
+
+  test('a numeric model value is drift and becomes the fixed fallback', () => {
+    expect(resolveModel(row({ model: 42, provider: null }))).toBe('unknown');
+  });
+
+  test('a row with no model at all is skipped, not defaulted', () => {
+    expect(resolveModel(row({ model: null }))).toBeNull();
+    expect(resolveModel(row({ model: undefined }))).toBeNull();
+    expect(resolveModel(row({ model: '   ' }))).toBeNull();
+  });
+
+  test('the brace guard catches any residue before it could be stored', () => {
+    expect(resolveModel(row({ model: 'weird{name}', provider: null }))).toBe('unknown');
+  });
+});
+
+describe('toMetadata', () => {
+  test('exactly the allow-list keys whose value is a non-empty trimmed string', () => {
+    const metadata = toMetadata(
+      row({ task: ' review/testing ' }),
+      {
+        directory: ' /fixture/projects/alpha ',
+        repository: 'fixture-repo-alpha',
+        source: 'cli',
+        profile: 'default',
+        agent: AGENT_FIXTURE_RULE_AGENT,
+        tools: 'edit,read',
+      },
+    );
+    expect(Object.keys(metadata).sort()).toEqual([
+      'agent',
+      'directory',
+      'profile',
+      'repository',
+      'source',
+      'task',
+      'tools',
+    ]);
+    expect(metadata.directory).toBe('/fixture/projects/alpha');
+    expect(metadata.task).toBe('review/testing');
+  });
+
+  test('absent, blank and non-string values omit the key', () => {
+    const metadata = toMetadata(row({ task: '   ' }), {
+      directory: null,
+      repository: undefined,
+      source: 7,
+      profile: '',
+      agent: '  ',
+      tools: 'edit',
+    });
+    expect(metadata).toEqual({ tools: 'edit' });
+  });
+
+  test('no command or title key is ever invented', () => {
+    const metadata = toMetadata(row({ task: 'internal-mode-7' }), {});
+    expect(Object.keys(metadata)).not.toContain('command');
+    expect(Object.keys(metadata)).not.toContain('title');
+    expect(Object.keys(metadata)).toEqual(['task']);
+    expect(toMetadata(row(), {})).toEqual({});
+  });
+});
+
+describe('resolveTaskType (AC-6)', () => {
+  test('the ADR-4 rules keep authority over the task column', () => {
+    const metadata = {
+      task: 'Review/testing',
+      agent: AGENT_FIXTURE_RULE_AGENT,
+      directory: AGENT_FIXTURE_DIRS.alphaSrc,
+    };
+    // Rule 6/12 match on agent+directory, so classify decided and no preset is set.
+    expect(resolveTaskType(metadata, 'Review/testing', config)).toEqual({});
+  });
+
+  test('a task value naming a configured member gains the config spelling', () => {
+    expect(resolveTaskType({}, ' coding/implementation ', config)).toEqual({
+      taskType: 'Coding/implementation',
+    });
+    expect(resolveTaskType({}, 'REVIEW/TESTING', config)).toEqual({
+      taskType: 'Review/testing',
+    });
+    expect(resolveTaskType({}, 'uncategorised', config)).toEqual({
+      taskType: 'Uncategorised',
+    });
+  });
+
+  test('a task value outside the configured list sets nothing (FR-14)', () => {
+    expect(resolveTaskType({}, 'internal-mode-7', config)).toEqual({});
+    expect(resolveTaskType({}, '', config)).toEqual({});
+    expect(resolveTaskType({}, null, config)).toEqual({});
+    expect(resolveTaskType({}, 42, config)).toEqual({});
+  });
+});
+
+describe('deriveSourceId (ADR-3)', () => {
+  test('the id is derived: plus 32 hex characters', () => {
+    const id = deriveSourceId('ses_dup', 'llm-epsilon');
+    expect(id).toMatch(/^derived:[0-9a-f]{32}$/);
+  });
+
+  test('the same session and model always yield the same id', () => {
+    expect(deriveSourceId('ses_dup', 'llm-epsilon')).toBe(deriveSourceId('ses_dup', 'llm-epsilon'));
+  });
+
+  test('session or model differences change the id', () => {
+    expect(deriveSourceId('ses_dup', 'llm-epsilon')).not.toBe(deriveSourceId('ses_dup', 'llm-zeta'));
+    expect(deriveSourceId('ses_dup', 'llm-epsilon')).not.toBe(deriveSourceId('ses_cross', 'llm-epsilon'));
+  });
+
+  test('the tool name is part of the basis', () => {
+    expect(deriveSourceId('ses_dup', 'llm-epsilon')).not.toBe(
+      deriveSourceId(`${AGENT_TOOL}|ses_dup`, 'llm-epsilon'),
+    );
+  });
+});
+
+describe('mapRow', () => {
+  test('maps a full row to a RawUsageRecord', () => {
+    const mapped = mapRow(
+      row({
+        id: 'u_case',
+        task: ' planning/design ',
+        inputTokens: 100,
+        cachedInput: 60,
+        reasoningInput: 20,
+        outputTokens: 40,
+        requestCount: 2,
+      }),
+      { directory: AGENT_FIXTURE_DIRS.beta },
+      config,
+    );
+    expect(mapped).not.toBeNull();
+    expect(mapped?.record).toEqual({
+      sourceId: 'u_case',
+      occurredAtUtc: '2026-11-26T02:00:00Z',
+      inputTokens: 100,
+      outputTokens: 40,
+      promptCount: 2,
+      model: 'llm-x',
+      metadata: { task: 'planning/design', directory: '/fixture/projects/beta' },
+      taskType: 'Planning/design',
+    });
+    expect(mapped?.usedPromptCountDefault).toBe(false);
+  });
+
+  test('an id-less row gains the derived id while a natural id is kept verbatim', () => {
+    const derived = mapRow(row({ id: null }), {}, config);
+    expect(derived?.record.sourceId).toBe(deriveSourceId('ses_x', 'llm-x'));
+    const natural = mapRow(row({ id: ' u_natural ' }), {}, config);
+    expect(natural?.record.sourceId).toBe(' u_natural ');
+  });
+
+  test('the merge limit: two rows of one session and model share one source id', () => {
+    const first = mapRow(
+      row({ id: null, inputTokens: 10, timeUpdated: '2026-11-26T05:30:00Z' }),
+      {},
+      config,
+    );
+    const second = mapRow(
+      row({ id: null, inputTokens: 80, timeUpdated: '2026-11-26T06:00:00Z' }),
+      {},
+      config,
+    );
+    expect(first?.record.sourceId).toBe(second?.record.sourceId);
+    expect(first?.record.inputTokens).toBe(10);
+  });
+
+  test('a row without a model returns null so the caller skips it', () => {
+    expect(mapRow(row({ model: null }), {}, config)).toBeNull();
+  });
+
+  test('a row without a session id fails, naming the row and the value type', () => {
+    expect(() => mapRow(row({ sessionId: null, id: null, model: 'llm-x' }), {}, config)).toThrow(
+      AgentToolMapError,
+    );
+    expect(() => mapRow(row({ sessionId: null, id: 'r', model: 'llm-x' }), {}, config)).toThrow(
+      /session_id must be a non-empty string, got null/,
+    );
+  });
+
+  test('straddlesMidnight marks a row whose first and last activity differ by day', () => {
+    const crossing = mapRow(
+      row({
+        id: null,
+        sessionId: 'ses_cross',
+        model: 'llm-beta',
+        timeCreated: ms(2026, 10, 26, 15, 59, 0),
+        timeUpdated: ms(2026, 10, 26, 16, 0, 5),
+      }),
+      {},
+      config,
+    );
+    // An INTEGER instant is normalised through Date#toISOString, so the
+    // millisecond field appears; the day is what matters (NFR-11).
+    expect(crossing?.record.occurredAtUtc).toMatch(/^2026-11-26T16:00:05/);
+    expect(crossing?.straddlesMidnight).toBe(true);
+    const sameDay = mapRow(row(), {}, config);
+    expect(sameDay?.straddlesMidnight).toBe(false);
+  });
+
+  test('a malformed sibling timestamp does not fail the informational straddle count', () => {
+    const mapped = mapRow(row({ timeCreated: '2026-11-26 08:00:00' }), {}, config);
+    expect(mapped?.record.occurredAtUtc).toBe('2026-11-26T02:00:00Z');
+    expect(mapped?.straddlesMidnight).toBe(false);
+  });
+
+  test('a yielded record never carries marker text (AC-2, adapter-output half)', () => {
+    const mapped = mapRow(row({ model: `{"id":"llm-y","note":"${AGENT_FIXTURE_MARKER}` }), {}, config);
+    const json = JSON.stringify(mapped);
+    expect(mapped?.record.model).toBe('unknown');
+    expect(json).not.toContain(AGENT_FIXTURE_MARKER);
+  });
+
+  test('describeRow names a conservative natural id, else value types only', () => {
+    expect(describeRow(row({ id: 'u_x' }))).toBe('u_x');
+    expect(describeRow(row({ id: 'a.b:c-d_1' }))).toBe('a.b:c-d_1');
+    expect(describeRow(row({ id: null, sessionId: 'ses_x', model: 'llm-x' }))).toBe(
+      'row(session string(len 5) model string(len 5))',
+    );
+    // A key-shaped id is nameable; anything with prose shape is not.
+    expect(describeRow(row({ id: `note ${AGENT_FIXTURE_MARKER}` }))).not.toContain(
+      AGENT_FIXTURE_MARKER,
+    );
+  });
+});
