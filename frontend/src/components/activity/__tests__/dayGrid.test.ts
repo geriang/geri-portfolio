@@ -10,6 +10,7 @@ import {
   addMonths,
   buildDayCells,
   dayIndex,
+  daysBetween,
   enumerateDays,
   isValidYmd,
   monthOfYmd,
@@ -257,5 +258,21 @@ describe('resolveRange (metadata authority, client default only when null)', () 
       from: '2025-11-28',
       to: '2026-11-28',
     });
+  });
+});
+
+/* US-11 task 4: the band's day-distance helper (UI-8 threshold support). */
+describe('daysBetween (US-11 early-data distance)', () => {
+  test('0 for the same day, whole-day counts across months', () => {
+    expect(daysBetween('2026-11-27', '2026-11-27')).toBe(0);
+    expect(daysBetween('2026-09-29', '2026-11-27')).toBe(59);
+    expect(daysBetween('2026-09-28', '2026-11-27')).toBe(60);
+    expect(daysBetween('2026-09-27', '2026-11-27')).toBe(61);
+  });
+
+  test('throws RangeError on an inverted range or an invalid endpoint', () => {
+    expect(() => daysBetween('2026-11-27', '2026-11-26')).toThrow(RangeError);
+    expect(() => daysBetween('2026-02-30', '2026-11-27')).toThrow(RangeError);
+    expect(() => daysBetween('2026-11-27', 'not-a-date')).toThrow(RangeError);
   });
 });
