@@ -165,6 +165,11 @@ Mocking policy (unchanged from US-6/US-9): RTL never hits the network — `globa
 
 (Empty — the implementer appends one line per completed task with the verification actually run.)
 
+- Baseline: `npm test` on a clean `origin/main` checkout has 2 pre-existing failures in `src/components/__tests__/ChatOverlay.test.tsx` (stale snapshot; `jest.spyOn(global,'fetch')` unsupported in the jsdom env) — out of this story's scope, pinned as a known baseline (266 passing); every gate below reads "no new failures vs that baseline".
+- Task 1 (confirm the tree): re-confirmed on `origin/main` — the five reserved blocks exist in `activity.css`, `ActivitySection.tsx` renders measure → totals → grid → details → splits, `ActivityGridProps` has no `scrollRef`, and `git log --oneline 28ee6cb..HEAD -- frontend/src/components/activity` is empty. Branch `agent/us-11-offline-fallback-empty-states` created.
+- Task 2 (failure taxonomy): `activityFailure.ts` + new `__tests__/activityFailure.test.ts` — `npx jest activityFailure` green (full classification table + constants = 5000/6000).
+- Task 3 (cache module): `activityCache.ts` + new `__tests__/activityCache.test.ts` — `npx jest activityCache` green (key derivation, round trip, throwing `getItem`/`setItem`, absent storage, corrupt JSON, unknown-key value → null, `FIXTURE_MARKER` absent from written values, fixture serialized under `MAX_CACHED_VALUE_BYTES`).
+
 ## Change log
 
 | Change | Reason |
