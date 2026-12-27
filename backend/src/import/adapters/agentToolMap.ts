@@ -1,0 +1,418 @@
+import crypto from 'crypto';
+import { RawUsageRecord } from '../types';
+import { UNCATEGORISED, classify } from '../classifier';
+import { toDayLocal } from '../dayLocal';
+import { MODEL_FALLBACK, normaliseModel } from '../modelNormalise';
+import { TaskRulesConfig } from '../taskRules';
+
+/**
+ * Pure row mapping for the Agent-tool adapter (US-17): one per-session-per-model
+ * usage row plus its session metadata in, one RawUsageRecord (or a skip) out.
+ * This module imports no fs and no SQLite, so the whole contract is unit-testable
+ * without a database, and the adapter keeps only the source-access concern.
+ *
+ * Column roles and their candidate names live in the adapter; this module sees
+ * them already resolved onto `UsageRow` / `SessionRow`. Content columns
+ * (title, prompt, response, content, summary, note) are never resolved onto
+ * these shapes at all, so prompt text cannot reach a record (BR-1, AC-2).
+ *
+ * Every error message carries a row label, a column role and a VALUE TYPE
+ * (or a string length) — never a source value (NFR-5).
+ */
+
+/** The --tool name and usage_event.tool value (aliased per the backlog header). */
+export const AGENT_TOOL = 'agent-tool';
+
+/**
+ * Below this an integer instant cannot be epoch milliseconds in any realistic
+ * dataset (1e11 ms is 1973), so it is almost certainly epoch seconds. Failing
+ * loudly beats importing 1970 rows and reporting events_seen=0.
+ */
+export const MIN_EPOCH_MILLIS = 100_000_000_000;
+
+/** Thrown by the mapping module; names rows, column roles and value types only. */
+export class AgentToolMapError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AgentToolMapError';
+  }
+}
+
+/** Roles resolved from the per-session-per-model usage table. */
+export type UsageField =
+  | 'id'
+  | 'sessionId'
+  | 'model'
+  | 'provider'
+  | 'task'
+  | 'inputTokens'
+  | 'cachedInput'
+  | 'reasoningInput'
+  | 'outputTokens'
+  | 'requestCount'
+  | 'timeCreated'
+  | 'timeUpdated';
+
+/** One row of the adapter's column-list SELECT, keyed by role. */
+export interface UsageRow {
+  id?: unknown;
+  sessionId?: unknown;
+  model?: unknown;
+  provider?: unknown;
+  task?: unknown;
+  inputTokens?: unknown;
+  cachedInput?: unknown;
+  reasoningInput?: unknown;
+  outputTokens?: unknown;
+  requestCount?: unknown;
+  timeCreated?: unknown;
+  timeUpdated?: unknown;
+}
+
+/** The LEFT-JOINed session row: ADR-4 classifier input only, never an event source. */
+export interface SessionRow {
+  directory?: unknown;
+  repository?: unknown;
+  source?: unknown;
+  profile?: unknown;
+  agent?: unknown;
+  tools?: unknown;
+}
+
+export interface MappedRow {
+  record: RawUsageRecord;
+  /** Row's first and last activity fall on different Asia/Singapore days. */
+  straddlesMidnight: boolean;
+  /** prompt_count came from the default, not from a count column. */
+  usedPromptCountDefault: boolean;
+}
+
+/** An ISO-8601 instant with an explicit UTC designator (Z or ±HH:MM) after a time. */
+const UTC_DESIGNATOR = /\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** Metadata keys the adapter may hand the classifier — a fixed allow-list. */
+const METADATA_KEYS = {
+  task: 'task',
+  agent: 'agent',
+  profile: 'profile',
+  directory: 'directory',
+  repository: 'repository',
+  source: 'source',
+  tools: 'tools',
+} as const;
+
+/** Describe a value by type (and string length) only — never echo source text (NFR-5). */
+function describeValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return `string(len ${value.length})`;
+  }
+  if (value === null) {
+    return 'null';
+  }
+  return typeof value;
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/**
+ * Normalise a source instant to an ISO-8601 UTC string.
+ *   number | bigint >= MIN_EPOCH_MILLIS -> new Date(ms).toISOString()
+ *   number | bigint below it            -> error: "epoch seconds, not milliseconds"
+ *   string with Z / ±HH:MM               -> returned as-is
+ *   anything else                        -> AgentToolMapError (fail loud on drift)
+ */
+export function toInstantIso(value: unknown, column: string): string {
+  const raw = typeof value === 'bigint' ? Number(value) : value;
+  if (typeof raw === 'number') {
+    if (!Number.isInteger(raw)) {
+      throw new AgentToolMapError(
+        `${column}: expected integer epoch millis, got ${describeValue(raw)}`,
+      );
+    }
+    if (raw < MIN_EPOCH_MILLIS) {
+      throw new AgentToolMapError(
+        `${column}: epoch value looks like seconds, not milliseconds (${String(raw)} ms is before 1973)`,
+      );
+    }
+    let iso: string;
+    try {
+      iso = new Date(raw).toISOString();
+    } catch {
+      throw new AgentToolMapError(
+        `${column}: epoch millis out of range (${describeValue(raw)})`,
+      );
+    }
+    return iso;
+  }
+  if (typeof raw === 'string') {
+    if (!UTC_DESIGNATOR.test(raw) || Number.isNaN(Date.parse(raw))) {
+      throw new AgentToolMapError(
+        `${column}: expected an ISO-8601 instant with a UTC designator (Z or ±HH:MM), got ${describeValue(raw)}`,
+      );
+    }
+    return raw;
+  }
+  throw new AgentToolMapError(
+    `${column}: expected an ISO-8601 string or integer epoch millis, got ${describeValue(raw)}`,
+  );
+}
+
+/**
+ * A natural row id is a key, not prose, so it is nameable in an error — but only
+ * in its conservative key shape. Anything else is reduced to a value TYPE, the
+ * way describeValue does for every other field: an error line can end up in
+ * `import_run.error`, which is a stored value, so no source text of unknown
+ * shape may be echoed (NFR-5).
+ */
+const SAFE_ROW_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+
+/** A safe row label for error text: a conservative natural id, else value types. */
+export function describeRow(row: UsageRow): string {
+  const id = nonEmpty(row.id);
+  if (id !== undefined && SAFE_ROW_ID.test(id)) {
+    return id;
+  }
+  return `row(session ${describeValue(nonEmpty(row.sessionId))} model ${describeValue(nonEmpty(row.model))})`;
+}
+
+/**
+ * The instant the row is attributed to: its last activity (`timeUpdated`), else
+ * its first activity (`timeCreated`). One aggregate row belongs to one instant,
+ * so it lands on exactly one Asia/Singapore day.
+ */
+export function resolveInstant(row: UsageRow): string {
+  if (row.timeUpdated !== undefined && row.timeUpdated !== null) {
+    return toInstantIso(row.timeUpdated, 'time_updated');
+  }
+  if (row.timeCreated !== undefined && row.timeCreated !== null) {
+    return toInstantIso(row.timeCreated, 'time_created');
+  }
+  throw new AgentToolMapError(
+    `${describeRow(row)}: no instant — both time_updated and time_created are absent`,
+  );
+}
+
+/**
+ * One non-negative integer counter: NULL/absent -> null (the caller decides the
+ * default); number or bigint >= 0 -> the value; anything else -> throw naming
+ * the column and the value type.
+ */
+export function readNonNegativeInt(
+  value: unknown,
+  column: string,
+  rowLabel: string,
+): number | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  const raw = typeof value === 'bigint' ? Number(value) : value;
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) {
+    throw new AgentToolMapError(
+      `${rowLabel}: ${column} must be an integer >= 0, got ${describeValue(raw)}`,
+    );
+  }
+  return raw;
+}
+
+/**
+ * Token figures for a row, straight from the two total columns: a value is used
+ * as-is and NULL is 0. The cache and reasoning breakdowns are subsets of the
+ * total and are NEVER added to it, so they are not consulted here at all.
+ *
+ * The design also describes a breakdown sum for a table with no total column,
+ * but that case cannot be reached: the total column is a required role, so
+ * `resolveSourceSchema` fails the run before any row is read when it is missing
+ * (see the spec's Deviations note).
+ */
+export function resolveTokens(
+  row: UsageRow,
+  rowLabel: string,
+): { input: number; output: number } {
+  const input = readNonNegativeInt(row.inputTokens, 'input_tokens', rowLabel) ?? 0;
+  const output = readNonNegativeInt(row.outputTokens, 'output_tokens', rowLabel) ?? 0;
+  // The two breakdowns are type-checked so drift in them still fails loudly,
+  // then deliberately dropped: they are subsets of the total, so no figure of
+  // theirs may ever reach a stored token count.
+  readNonNegativeInt(row.cachedInput, 'cached_input_tokens', rowLabel);
+  readNonNegativeInt(row.reasoningInput, 'reasoning_input_tokens', rowLabel);
+  return { input, output };
+}
+
+/**
+ * prompt_count for a row: the count column's value, else 1 with `defaulted`
+ * set (the adapter keeps the numeric signal; see the design's prompt_count
+ * decision — user-message-derived events were rejected).
+ */
+export function resolvePromptCount(
+  row: UsageRow,
+  rowLabel: string,
+): { promptCount: number; defaulted: boolean } {
+  const count = readNonNegativeInt(row.requestCount, 'request_count', rowLabel);
+  return count === null ? { promptCount: 1, defaulted: true } : { promptCount: count, defaulted: false };
+}
+
+/**
+ * The stored model name: US-23 normalisation, then a provider join for a plain
+ * name that carries no '/', then the brace guard.
+ *
+ * Returns null when the row has no model at all — such a row is either drift or
+ * a per-session roll-up and cannot be attributed to FR-8's model split, so the
+ * caller skips it instead of storing a silent 'unknown'.
+ */
+export function resolveModel(row: UsageRow): string | null {
+  if (row.model === undefined || row.model === null) {
+    return null;
+  }
+  if (typeof row.model === 'string' && row.model.trim() === '') {
+    return null;
+  }
+  const normalised = normaliseModel(row.model);
+  let model = normalised.model;
+  const provider = nonEmpty(row.provider);
+  if (normalised.source === 'plain' && !model.includes('/') && provider !== undefined) {
+    model = `${provider.trim()}/${model}`;
+  }
+  // Brace guard: AC-6 requires 0 stored values containing '{' or '}', so any
+  // residue becomes the fixed fallback rather than being stored verbatim.
+  if (model.includes('{') || model.includes('}')) {
+    return MODEL_FALLBACK;
+  }
+  return model;
+}
+
+/**
+ * Classifier metadata: exactly the allow-list keys whose source value is a
+ * non-empty string, trimmed. `command` and `title` are never invented, and no
+ * content column can appear here because the adapter never resolves one.
+ */
+export function toMetadata(row: UsageRow, session: SessionRow): Record<string, string> {
+  const sources: Record<string, unknown> = {
+    [METADATA_KEYS.task]: row.task,
+    [METADATA_KEYS.agent]: session.agent,
+    [METADATA_KEYS.profile]: session.profile,
+    [METADATA_KEYS.directory]: session.directory,
+    [METADATA_KEYS.repository]: session.repository,
+    [METADATA_KEYS.source]: session.source,
+    [METADATA_KEYS.tools]: session.tools,
+  };
+  const metadata: Record<string, string> = {};
+  for (const [key, value] of Object.entries(sources)) {
+    const text = nonEmpty(value);
+    if (text !== undefined) {
+      metadata[key] = text.trim();
+    }
+  }
+  return metadata;
+}
+
+/**
+ * Task type for a row, ADR-4 first: the ordered rules decide. Only when no rule
+ * matched may the raw task column contribute, and then only when it names a
+ * configured list member — the stored string is taken from `config.taskTypes`,
+ * never from the source (AC-6). Anything undeterminable stays unassigned and
+ * becomes `Uncategorised` (FR-14).
+ */
+export function resolveTaskType(
+  metadata: Record<string, string>,
+  taskValue: unknown,
+  config: TaskRulesConfig,
+): { taskType?: string } {
+  if (classify(metadata, config) !== UNCATEGORISED) {
+    return {};
+  }
+  const raw = nonEmpty(taskValue);
+  if (raw === undefined) {
+    return {};
+  }
+  const needle = raw.trim().toLowerCase();
+  const member = config.taskTypes.find((type) => type.trim().toLowerCase() === needle);
+  return member === undefined ? {} : { taskType: member };
+}
+
+/**
+ * Derive a source id for a row without a natural one: "derived:" plus the first
+ * 32 hex chars of sha256("agent-tool|sessionId|model").
+ *
+ * The basis deliberately excludes tokens, counters and instants so a session
+ * whose aggregate grows between daily runs keeps the SAME id and updates in
+ * place (FR-17, NFR-7) instead of adding a second row.
+ *
+ * MERGE LIMIT (ADR-3, accepted trade-off, same shape as US-3's): two genuinely
+ * distinct rows that share a session and a model collapse into ONE row on
+ * UNIQUE(tool, source_id); the last one read wins. The fixture pins this with
+ * session `ses_dup`.
+ */
+export function deriveSourceId(sessionId: string, model: string): string {
+  const basis = [AGENT_TOOL, sessionId, model].join('|');
+  const hex = crypto.createHash('sha256').update(basis, 'utf8').digest('hex').slice(0, 32);
+  return `derived:${hex}`;
+}
+
+/** Whether first and last activity fall on different local days (informational). */
+function straddles(row: UsageRow, timeZone: string): boolean {
+  if (row.timeUpdated === undefined || row.timeUpdated === null) {
+    return false;
+  }
+  if (row.timeCreated === undefined || row.timeCreated === null) {
+    return false;
+  }
+  try {
+    const first = toDayLocal(toInstantIso(row.timeCreated, 'time_created'), timeZone);
+    const last = toDayLocal(toInstantIso(row.timeUpdated, 'time_updated'), timeZone);
+    return first !== last;
+  } catch {
+    // An unused-but-malformed sibling timestamp is not this row's instant; the
+    // signal stays false rather than failing a run over an informational count.
+    return false;
+  }
+}
+
+/**
+ * Map one usage row (plus its session metadata) to a RawUsageRecord, or return
+ * null when the row carries no usable model and must be skipped.
+ */
+export function mapRow(
+  row: UsageRow,
+  session: SessionRow,
+  config: TaskRulesConfig,
+): MappedRow | null {
+  const occurredAtUtc = resolveInstant(row);
+  const model = resolveModel(row);
+  if (model === null) {
+    return null;
+  }
+  const sessionId = nonEmpty(row.sessionId);
+  if (sessionId === undefined) {
+    throw new AgentToolMapError(
+      `${describeRow(row)}: session_id must be a non-empty string, got ${describeValue(row.sessionId)}`,
+    );
+  }
+  const rowLabel = describeRow(row);
+  const tokens = resolveTokens(row, rowLabel);
+  const prompt = resolvePromptCount(row, rowLabel);
+  const metadata = toMetadata(row, session);
+  const preset = resolveTaskType(metadata, row.task, config);
+
+  const record: RawUsageRecord = {
+    sourceId: nonEmpty(row.id) ?? deriveSourceId(sessionId, model),
+    occurredAtUtc,
+    inputTokens: tokens.input,
+    outputTokens: tokens.output,
+    promptCount: prompt.promptCount,
+    model,
+    metadata,
+  };
+  // Honoured by toUsageEvent only after it re-checks membership in
+  // config.taskTypes, so nothing outside the configured list can be stored.
+  if (preset.taskType !== undefined) {
+    record.taskType = preset.taskType;
+  }
+
+  return {
+    record,
+    straddlesMidnight: straddles(row, config.timezone),
+    usedPromptCountDefault: prompt.defaulted,
+  };
+}

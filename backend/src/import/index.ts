@@ -41,3 +41,22 @@ export {
   OpenCodeAdapter,
   OpenCodeAdapterError,
 } from './adapters/opencodeAdapter';
+export {
+  AGENT_TOOL,
+  deriveSourceId,
+  mapRow,
+  resolveTaskType,
+  toInstantIso,
+} from './adapters/agentToolMap';
+export type { MappedRow, SessionRow, UsageField, UsageRow } from './adapters/agentToolMap';
+export {
+  AgentToolAdapter,
+  AgentToolAdapterError,
+  buildSourceQuery,
+  resolveSourceSchema,
+} from './adapters/agentToolAdapter';
+export type {
+  AgentToolAdapterOptions,
+  ResolvedSchema,
+  SessionField,
+} from './adapters/agentToolAdapter';
