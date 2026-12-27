@@ -47,6 +47,13 @@ export interface ActivityGridProps {
    * parameter posture the design adopted for levelFor's prompts field.
    */
   measure?: Measure;
+  /**
+   * US-11 (owner-approved): the section may lend its own RefObject so the
+   * post-Retry focus effect can move focus to the scroll container. The
+   * grid falls back to its private ref when none is supplied, so every
+   * US-6/US-7 direct construction is untouched.
+   */
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 /** spacing.2 of slack on each side when scrolling a pinned cell into view. */
@@ -106,12 +113,16 @@ export function ActivityGrid({
   details,
   controls,
   measure = DEFAULT_MEASURE,
+  scrollRef,
 }: ActivityGridProps): React.JSX.Element {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const ownScrollRef = useRef<HTMLDivElement | null>(null);
+  // US-11: the section's lent ref wins when present (post-Retry focus
+  // target); otherwise the grid keeps its own — behaviour is identical.
+  const scrollRefCurrent = scrollRef ?? ownScrollRef;
 
   // Far-right park: most recent week visible on arrival, direct assignment.
   useEffect(() => {
-    const el = scrollRef.current;
+    const el = scrollRefCurrent.current;
     if (el !== null) {
       el.scrollLeft = el.scrollWidth - el.clientWidth;
     }
@@ -126,7 +137,7 @@ export function ActivityGrid({
     if (pinnedDay === null) {
       return;
     }
-    const el = scrollRef.current;
+    const el = scrollRefCurrent.current;
     const cellEl = el === null ? null : el.querySelector<HTMLElement>(`[data-day="${pinnedDay}"]`);
     if (el === null || cellEl === null) {
       return;
@@ -259,7 +270,7 @@ export function ActivityGrid({
         tabIndex={0}
         role="group"
         aria-label={GRID_LABEL}
-        ref={scrollRef}
+        ref={scrollRefCurrent}
       >
         <div className="activity-canvas">
           <div className="activity-month-row" aria-hidden={true}>

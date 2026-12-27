@@ -13,7 +13,10 @@ import {
   FIXTURE_FROM_DAY,
   FIXTURE_TO_DAY,
   fixturePayload,
+  stalePayloadFixture,
+  earlyDataFixture,
 } from '../__fixtures__/activityFixture';
+import { daysBetween } from '../dayGrid';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -158,5 +161,41 @@ describe('parseActivityPayload', () => {
       'output_tokens',
       'prompt_count',
     ]);
+  });
+
+  /*
+   * US-11 task 13: the two new fixtures are contract payloads, not test
+   * bait — both must parse, keep the allow-listed shape at every level,
+   * and carry no marker text anywhere (the marker lives only in the
+   * never-rendered fixture fields of markerFixture, never in these).
+   */
+  test('the US-11 stale-cached fixture parses with yesterday-dated metadata', () => {
+    const parsed = parseActivityPayload(clone(stalePayloadFixture()));
+    expect(parsed).not.toBeNull();
+    expect(Object.keys(parsed!).sort()).toEqual([...ACTIVITY_TOP_LEVEL_KEYS].sort());
+    expect(Object.keys(parsed!.metadata).sort()).toEqual([...ACTIVITY_METADATA_KEYS].sort());
+    for (const row of parsed!.rows) {
+      expect(Object.keys(row).sort()).toEqual([...ACTIVITY_ROW_KEYS].sort());
+    }
+    // range end minus one day, on both metadata fields (the AC-6 quote date).
+    expect(parsed!.metadata.asOfDate).toBe('2026-11-26');
+    expect(parsed!.metadata.lastUpdated).toBe('2026-11-26T15:30:00.000Z');
+    expect(JSON.stringify(parsed)).not.toContain('MK-');
+  });
+
+  test('the US-11 early-data fixtures parse with the requested first-active-day distance', () => {
+    for (const days of [40, 200] as const) {
+      const parsed = parseActivityPayload(clone(earlyDataFixture(days)));
+      expect(parsed).not.toBeNull();
+      expect(Object.keys(parsed!.metadata).sort()).toEqual([...ACTIVITY_METADATA_KEYS].sort());
+      for (const row of parsed!.rows) {
+        expect(Object.keys(row).sort()).toEqual([...ACTIVITY_ROW_KEYS].sort());
+      }
+      // first active day sits exactly `days` before the as-of date,
+      // measured with the same helper the band model uses.
+      const firstActive = parsed!.rows.map(r => r.day_local).sort()[0];
+      expect(daysBetween(firstActive, parsed!.metadata.asOfDate as string)).toBe(days);
+      expect(JSON.stringify(parsed)).not.toContain('MK-');
+    }
   });
 });

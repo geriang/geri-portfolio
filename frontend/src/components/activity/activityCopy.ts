@@ -165,7 +165,7 @@ export function barWidth(sharePercent: number): string {
  * US-11 approved strings (design-system §9 "Proposed copy": Offline notice,
  * Unavailable, No data yet, Early data note, Last updated + the §5 Button
  * Retry/Retrying… pair). The constants are FRAGMENTS of the §9 sentences so
- * statusBand.ts can compose the offline notice byte-exactly — no
+ * bandModel.ts can compose the offline notice byte-exactly — no
  * punctuation or spacing literal ever appears in JSX. The copy-purity suite
  * (__tests__/activityCopy.test.ts) asserts each constant exists verbatim in
  * the §9 approved set and introduces no sentence §9 does not carry.
@@ -190,7 +190,7 @@ export const LAST_UPDATED_PREFIX = 'Last updated ';
 /** Last-updated line zone suffix (§9: the zone is stated in the line). */
 export const SINGAPORE_TIME_SUFFIX = ' (Singapore time)';
 
-/** Closes §9's offline notice; composition lives in statusBand.ts. */
+/** Closes §9's offline notice; composition lives in bandModel.ts. */
 export const NOTICE_SENTENCE_END = '.';
 
 /** §5 Button (secondary) label. */

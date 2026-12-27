@@ -70,7 +70,7 @@ describe('US-11 copy purity (§9 approved set only)', () => {
   }
 
   test('the composed offline notice equals §9\'s Offline notice row verbatim', () => {
-    // statusBand.ts composes exactly: LEAD + ' ' + PREFIX + <date> + END.
+    // bandModel.ts composes exactly: LEAD + ' ' + PREFIX + <date> + END.
     const row = NINE.split('\n').find(line => line.startsWith('| Offline notice |'));
     expect(row).toBeDefined();
     const approved = (row as string).split('|')[2].trim().replace(/ \[Retry\]$/, '');
