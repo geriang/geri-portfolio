@@ -22,6 +22,8 @@ import { isValidYmd, monthOfYmd, weekdayOfYmd } from './dayGrid';
 import type { DayCell, Ymd } from './dayGrid';
 import { levelFor } from './intensity';
 import type { Quartiles } from './intensity';
+import { DEFAULT_MEASURE } from './measure';
+import type { Measure } from './measure';
 import { heatColor, tokenValue } from './activityTokens';
 import { GRID_LABEL } from './activityCopy';
 import { detailFor } from './dayDetails';
@@ -38,6 +40,13 @@ export interface ActivityGridProps {
   pinnedDay: Ymd | null;
   details: Map<Ymd, DayDetail>;
   controls: DayDetailsControls;
+  /**
+   * US-9: the shading measure the container's memo already levelled the
+   * quartiles for. Optional with the shipped default so pre-US-9 callers
+   * ({cells, quartiles, …}) keep their exact behaviour — same optional-
+   * parameter posture the design adopted for levelFor's prompts field.
+   */
+  measure?: Measure;
 }
 
 /** spacing.2 of slack on each side when scrolling a pinned cell into view. */
@@ -96,6 +105,7 @@ export function ActivityGrid({
   pinnedDay,
   details,
   controls,
+  measure = DEFAULT_MEASURE,
 }: ActivityGridProps): React.JSX.Element {
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -274,7 +284,7 @@ export function ActivityGrid({
             onClick={handleClick}
           >
             {cells.map((cell, index) => {
-              const level = levelFor(cell, quartiles);
+              const level = levelFor(cell, quartiles, measure);
               const style: CSSProperties =
                 index === 0
                   ? { backgroundColor: heatColor(level), gridRowStart: startWeekday + 1 }

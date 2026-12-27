@@ -133,6 +133,18 @@ describe('activity.css px ↔ tokens.json parity', () => {
   allow(92, 'R0 totals block reserved height ≥640 px (US-8 screen spec fixed: heading 24 + 16 + tile row 52)');
   allow(240, 'R0 totals block reserved height <640 px (US-8 screen spec fixed: 2-line heading 48 + 12 + 3×52 + 2×12)');
 
+  // US-9 (US-9 screen Geometry table): toolbar and split-block derivations.
+  // 44/48 block heights are verbatim controlHeightCoarse/spacing.12 values
+  // the scan already admits; the rest reuse the closeFine/closeCoarse token
+  // sizes declared above and add the named derivations below.
+  allow(closeFine - 2, 'measure radio fine = controlHeight − 2 (fills the pill minus its 1 px border)');
+  allow(closeCoarse - 2, 'measure radio coarse = controlHeightCoarse − 2 (design geometry table)');
+  allow(33, 'meter row = 21 name/figure line + 4 bar margin + 8 bar (US-9 screen Geometry fixed)');
+  allow(21, 'meter name/figure line = font.size.sm × lineHeight normal (14 × 1.5, geometry-table line height)');
+  allow(197, 'rows viewport = 5 × 33 + 4 × 8 (US-9 screen Geometry fixed)');
+  allow(255, 'split sub-block = 21.6 heading + 8 + 197 + 4 + 24 (US-9 screen Geometry fixed)');
+  allow(526, 'splits region reserves the stacked pair 2 × 255 + 16 gap while loading (no-shift, UI-5)');
+
   const allowedSet = (): Map<number, string> => {
     const map = new Map<number, string>();
     for (const value of tokenPxValues(tokens)) {

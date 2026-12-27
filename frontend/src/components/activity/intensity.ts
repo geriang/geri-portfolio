@@ -5,6 +5,8 @@
  * quartiles of the non-zero day totals in view ("empty plus four levels").
  */
 import type { DayCell } from './dayGrid';
+import { DEFAULT_MEASURE, measureValue } from './measure';
+import type { Measure } from './measure';
 
 export type HeatLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -37,21 +39,38 @@ export function computeQuartiles(activeTotals: readonly number[]): Quartiles | n
  * A day that has rows but zero tokens is still activity (GitHub shades by
  * presence) → level 1. `quartiles === null` only ever co-occurs with empty
  * cells in-app; an active cell then still floors at level 1.
+ *
+ * US-9 (design §Modules + owner-accepted OQ-U9-4): the level is taken from
+ * the SELECTED measure's series — a day whose selected measure value is 0
+ * floors at level 0 under `prompts` (0 prompts is empty in prompts shading,
+ * the measure-true answer) but keeps the shipped US-6 floor of level 1 under
+ * `tokens` (assistant-only rows are still activity). `prompts` is optional
+ * so the pre-US-9 two-argument callers ({ tokens, isEmpty }) stay
+ * type-clean; a missing prompts reads as 0 (never a real payload case —
+ * buildDayCells always fills both series).
  */
-export function levelFor(cell: Pick<DayCell, 'tokens' | 'isEmpty'>, quartiles: Quartiles | null): HeatLevel {
+export function levelFor(
+  cell: Pick<DayCell, 'tokens' | 'isEmpty'> & Partial<Pick<DayCell, 'prompts'>>,
+  quartiles: Quartiles | null,
+  measure: Measure = DEFAULT_MEASURE,
+): HeatLevel {
   if (cell.isEmpty) {
     return 0;
   }
-  if (cell.tokens <= 0 || quartiles === null) {
+  const value = measureValue({ tokens: cell.tokens, prompts: cell.prompts ?? 0 }, measure);
+  if (value <= 0) {
+    return measure === 'tokens' ? 1 : 0;
+  }
+  if (quartiles === null) {
     return 1;
   }
-  if (cell.tokens <= quartiles.q1) {
+  if (value <= quartiles.q1) {
     return 1;
   }
-  if (cell.tokens <= quartiles.q2) {
+  if (value <= quartiles.q2) {
     return 2;
   }
-  if (cell.tokens <= quartiles.q3) {
+  if (value <= quartiles.q3) {
     return 3;
   }
   return 4;

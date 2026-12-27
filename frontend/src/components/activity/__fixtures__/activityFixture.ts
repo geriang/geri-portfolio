@@ -412,3 +412,170 @@ export function emptyRowsFixture(): ActivityPayload {
     rows: [],
   };
 }
+
+/* ------------------------------------------------------------------ *
+ * US-9 seams (design §Fixtures): the 9-model × 3-task-type splits
+ * payload. All deterministic — a greedy two-way fill over fixed orders,
+ * the shared LCG never touched here, no wall clock, no Math.random.
+ * ------------------------------------------------------------------ */
+
+/**
+ * The nine model names (BR-5/US-23 `provider/id` forms). Case and
+ * punctuation vary deliberately: a lowercase `model-g` and a name that
+ * itself contains `{`/`}` (the design OQ-D1 render-as-text case — React
+ * escapes it, no `dangerouslySetInnerHTML`). No `MK-` text anywhere:
+ * marker bait lives only in the never-displayed tool fields below.
+ */
+export const SPLITS_MODELS = [
+  'example/Model-A',
+  'example/Model-B',
+  'example/Model-C',
+  'example/Model-D',
+  'example/Model-E',
+  'example/Model-F',
+  'example/model-g',
+  'example/Model-H',
+  'example/Model-{I}',
+] as const;
+
+/** The three BR-6 task types from the approved fixture vocabulary. */
+export const SPLITS_TASK_TYPES = [
+  'Coding/implementation',
+  'Debugging/fixing',
+  'Uncategorised',
+] as const;
+
+/** Metadata-side decoy: present in metadata.models, in NO row (UI-3). */
+export const SPLITS_METADATA_DECOY = 'example/Model-Z';
+
+/**
+ * AC-4 grouping-authority instant: 18:30 UTC on 26 Nov is 02:30 on 27 Nov
+ * in Asia/Singapore (UTC date ≠ SGT calendar date). Any code deriving days
+ * from this instant (a `new Date(string)` misread) would misdate figures
+ * keyed off the `day_local` strings (US-8 assumption pattern).
+ */
+export const SPLITS_LAST_UPDATED = '2026-11-26T18:30:00.000Z';
+
+/** UX screen fixture tables (all largest-remainder-consistent to 100). */
+const SPLITS_MODEL_TOKENS = [12410, 8600, 4000, 2300, 1400, 1100, 900, 700, 500];
+const SPLITS_MODEL_PROMPTS = [620, 420, 260, 230, 200, 120, 90, 70, 40];
+const SPLITS_TASK_TOKENS = [17200, 8000, 6710];
+const SPLITS_TASK_PROMPTS = [900, 640, 510];
+
+/** Greedy two-way fill row: consume each row marginal against the columns. */
+function greedyMatrix(rowMarginals: readonly number[], columnMarginals: readonly number[]): number[][] {
+  const remaining = [...columnMarginals];
+  return rowMarginals.map(marginal => {
+    const cells = remaining.map(() => 0);
+    let left = marginal;
+    for (let j = 0; j < remaining.length && left > 0; j += 1) {
+      const part = Math.min(left, remaining[j]);
+      cells[j] = part;
+      remaining[j] -= part;
+      left -= part;
+    }
+    if (left !== 0) {
+      throw new Error(`splits fixture fill lost ${left}`);
+    }
+    return cells;
+  });
+}
+
+/** Split `total` into `parts` integers (leading part carries the remainder). */
+function splitIntoParts(total: number, parts: number): number[] {
+  const base = Math.floor(total / parts);
+  return Array.from({ length: parts }, (_, k) => (k === 0 ? total - base * (parts - 1) : base));
+}
+
+function buildSplitsFixture(): ActivityPayload {
+  const tokenMatrix = greedyMatrix(SPLITS_MODEL_TOKENS, SPLITS_TASK_TOKENS);
+  const promptMatrix = greedyMatrix(SPLITS_MODEL_PROMPTS, SPLITS_TASK_PROMPTS);
+  const rows: ActivityGroupRow[] = [];
+  let cell = 0;
+  for (let i = 0; i < SPLITS_MODELS.length; i += 1) {
+    for (let j = 0; j < SPLITS_TASK_TYPES.length; j += 1) {
+      const tokens = tokenMatrix[i][j];
+      const prompts = promptMatrix[i][j];
+      if (tokens === 0 && prompts === 0) {
+        continue;
+      }
+      const parts = 1 + (cell % 3);
+      cell += 1;
+      const tokenParts = splitIntoParts(tokens, parts);
+      const promptParts = splitIntoParts(prompts, parts);
+      for (let k = 0; k < parts; k += 1) {
+        // Fixed spread across the last ~45 days of the served range
+        // (ages 1..44): cell- and part-dependent so day totals under
+        // BOTH measures spread over the quartile levels (asserted
+        // test-side by recomputing quartiles from these rows).
+        const age = 1 + ((cell * 5 + k * 13 + i * 3 + j * 7) % 44);
+        const day = dayForIndex(age);
+        const part = tokenParts[k];
+        const inputTokens = Math.floor(part * 0.6);
+        rows.push({
+          day_local: day,
+          // Approved marker bait shape, planted only in the field neither
+          // split ever displays (the tool row is US-20): the AC-6/UI-6 DOM
+          // scan must find none of it in both measures.
+          tool: `${FIXTURE_TOOLS[(cell + k) % 2]}-${FIXTURE_MARKER}-${cell}-${k}`,
+          model: SPLITS_MODELS[i],
+          task_type: SPLITS_TASK_TYPES[j],
+          input_tokens: inputTokens,
+          output_tokens: part - inputTokens,
+          prompt_count: promptParts[k],
+        });
+      }
+    }
+  }
+
+  // Loud self-check (FIXTURE_DETAIL_DAY precedent): the fill must honour
+  // all four UX-table marginals exactly, in both directions.
+  const sum = (pick: (row: ActivityGroupRow) => number, key: 'model' | 'task_type', want: readonly number[]): void => {
+    const totals = new Map<string, number>();
+    for (const row of rows) {
+      totals.set(row[key], (totals.get(row[key]) ?? 0) + pick(row));
+    }
+    const names = key === 'model' ? SPLITS_MODELS : SPLITS_TASK_TYPES;
+    names.forEach((name, index) => {
+      if ((totals.get(name) ?? 0) !== want[index]) {
+        throw new Error(`splits fixture lost the ${key} marginal for ${name}: ${String(totals.get(name))} ≠ ${want[index]}`);
+      }
+    });
+  };
+  const tokensOf = (row: ActivityGroupRow): number => row.input_tokens + row.output_tokens;
+  sum(tokensOf, 'model', SPLITS_MODEL_TOKENS);
+  sum(row => row.prompt_count, 'model', SPLITS_MODEL_PROMPTS);
+  sum(tokensOf, 'task_type', SPLITS_TASK_TOKENS);
+  sum(row => row.prompt_count, 'task_type', SPLITS_TASK_PROMPTS);
+
+  return {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: FIXTURE_TO_DAY,
+      lastUpdated: SPLITS_LAST_UPDATED,
+      from: FIXTURE_FROM_DAY,
+      to: FIXTURE_TO_DAY,
+      taskTypes: [...SPLITS_TASK_TYPES],
+      // metadata ∩ rows enumeration: the decoy must never appear (UI-3).
+      models: [...SPLITS_MODELS, SPLITS_METADATA_DECOY],
+      tools: sortedDistinct(rows.map(r => r.tool)),
+    },
+    rows,
+  };
+}
+
+const SPLITS_BUILT = buildSplitsFixture();
+
+/**
+ * AC-3/UI-2/UI-3/UI-7 payload: exactly the UX screen's nine-value model set
+ * and three task-type sets per measure — tokens/models
+ * 12,410 · 8,600 · 4,000 · 2,300 · 1,400 · 1,100 · 900 · 700 · 500
+ * (Σ 31,910; shares 39/27/13/7/4/3/3/2/2); prompts/models
+ * 620 · 420 · 260 · 230 · 200 · 120 · 90 · 70 · 40
+ * (Σ 2,050; shares 30/21/13/11/10/6/4/3/2); tokens/tasks
+ * 17,200 · 8,000 · 6,710 (54/25/21); prompts/tasks 900 · 640 · 510
+ * (44/31/25). Same values serialize byte-identically across loads.
+ */
+export function splitsFixture(): ActivityPayload {
+  return JSON.parse(JSON.stringify(SPLITS_BUILT)) as ActivityPayload;
+}
