@@ -123,7 +123,14 @@ async function expectCachedFallback(page: Page, mode: 'abort' | 'delay' | 500 | 
   }
 
   await page.goto(HOME_URL);
-  await expect(page.locator('.activity-status-band--warning')).toBeVisible();
+  // The locator budget must EXCEED the 5 s client timeout: on the delay
+  // leg the band cannot paint before the hook's own timeout tick — which
+  // is armed when the request is ISSUED, i.e. after React boots, while
+  // this budget starts here at the expect() call. The default 5000 ms
+  // therefore races (and lost, on a slower CI runner) the timeout it
+  // waits for. The AC-2 contract itself stays gated below: settleMs is
+  // timed from the request and must stay inside the 6 s bound.
+  await expect(page.locator('.activity-status-band--warning')).toBeVisible({ timeout: 10_000 });
   const settleMs = Date.now() - t0;
 
   // cached grid, tiles and splits render from the seeded copy
