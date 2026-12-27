@@ -48,6 +48,11 @@ export function useActivity(periodId: string = DEFAULT_PERIOD_ID): ActivityView 
   const inFlightRef = useRef(false);
   const cancelledRef = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
+  // Design postcondition "no timer, timeout or interval is left behind":
+  // the unmount cleanup clears the current attempt's ticks directly —
+  // clearing them in `settle` alone would park both timers for the rest
+  // of their terms (each reading localStorage once) after unmount.
+  const timerIdsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   /**
    * One attempt: issue the GET under the shared policy, settle exactly
@@ -125,6 +130,7 @@ export function useActivity(periodId: string = DEFAULT_PERIOD_ID): ActivityView 
       };
       timeoutId = setTimeout(onTimeout, FETCH_TIMEOUT_MS);
       watchdogId = setTimeout(onTimeout, SETTLE_LIMIT_MS);
+      timerIdsRef.current.push(timeoutId, watchdogId);
 
       const accept = (json: unknown): void => {
         const payload = parseActivityPayload(json);
@@ -192,6 +198,8 @@ export function useActivity(periodId: string = DEFAULT_PERIOD_ID): ActivityView 
     attempt(false);
     return () => {
       cancelledRef.current = true;
+      timerIdsRef.current.forEach(id => clearTimeout(id));
+      timerIdsRef.current = [];
       const controller = controllerRef.current;
       controllerRef.current = null;
       try {

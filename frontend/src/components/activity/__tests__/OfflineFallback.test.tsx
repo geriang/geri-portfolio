@@ -134,6 +134,11 @@ describe('AC-1 / UI-1: a successful mount caches and shows the last-updated line
     expect(stored).not.toBeNull();
     expect(stored).toBe(JSON.stringify(parseActivityPayload(JSON.parse(JSON.stringify(fixturePayload())))));
     expect(JSON.parse(stored as string)).toEqual(fixturePayload());
+    // UI-1: the mount wrote exactly ONE activity.payload.* key.
+    const payloadKeys = Array.from({ length: window.localStorage.length }, (_, i) =>
+      window.localStorage.key(i),
+    ).filter(key => key !== null && key.startsWith('activity.payload.'));
+    expect(payloadKeys).toEqual([CACHE_KEY]);
 
     // §9 last-updated line, Singapore zone stated (fixture instant 15:30Z
     // is 23:30 in SGT — the date is the ZONE-local day).
@@ -173,6 +178,28 @@ describe('AC-3 / AC-2: the 5 s timeout and 6 s watchdog legs settle inside the b
     );
     expect(noticeText(container)).toBe(FRESH_OFFLINE_NOTICE);
     expect(cellEls(container)).toHaveLength(366); // cached grid paints
+  });
+
+  test('AC-3: unmounting a pending load leaves no timer behind (no post-unmount storage read)', async () => {
+    jest.useFakeTimers();
+    seedCache(fixturePayload());
+    serveHangingFetch();
+    const view = render(<ActivitySection />);
+    await flushMicrotasks(); // the request is issued and still pending
+
+    const getItemSpy = jest.spyOn(Storage.prototype, 'getItem');
+    view.unmount();
+    getItemSpy.mockClear();
+
+    // Well past FETCH_TIMEOUT_MS and SETTLE_LIMIT_MS: with the unmount
+    // cleanup in place, neither tick fires again (design postcondition
+    // "no timer, timeout or interval is left behind"), so the cache
+    // gateway is never consulted post-unmount.
+    await act(async () => {
+      jest.advanceTimersByTime(7_000);
+    });
+    expect(getItemSpy).not.toHaveBeenCalled();
+    getItemSpy.mockRestore();
   });
 });
 

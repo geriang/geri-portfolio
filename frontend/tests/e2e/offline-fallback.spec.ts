@@ -193,6 +193,7 @@ test.describe('AC-3 — cleared storage shows the no-copy state @1440', () => {
 
     expect(collectors.requests).toHaveLength(1);
     expect(collectors.errors).toEqual([]);
+    expect(collectors.logs).toEqual([]);
   });
 });
 
