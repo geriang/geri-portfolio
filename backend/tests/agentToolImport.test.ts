@@ -15,8 +15,10 @@ import { loadTaskRulesConfig } from '../src/import/taskRules';
 import { main } from '../src/import/cli';
 import {
   AGENT_FIXTURE_MARKER,
+  BAD_INSTANT_IDS,
   CANONICAL_AGENT_WINDOW,
   EXPECTED_ROWS,
+  REAL_INSTANT_IDS,
   writeAgentToolFixture,
 } from './fixtures/agentToolDb';
 import { writeOpencodeFixture, DEFAULT_FIXTURE_MARKER } from './fixtures/opencodeDb';
@@ -585,5 +587,324 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     expect(out[0]).not.toMatch(/ instants_unresolved=/);
     expect(out[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(err).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-24 integration: the two REAL pins row-by-row (AC-1, AC-2).
+ * ------------------------------------------------------------------ */
+function runMain(activityPath: string, args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  process.env.ACTIVITY_DB_PATH = activityPath;
+  try {
+    const code = main(args, {
+      out: (line) => out.push(line),
+      err: (line) => err.push(line),
+    });
+    return { code, out, err };
+  } finally {
+    delete process.env.ACTIVITY_DB_PATH;
+  }
+}
+
+function storedErrors(activityPath: string): string[] {
+  const db = openActivityDb({ path: activityPath, readonly: true });
+  try {
+    return (db.prepare('SELECT error FROM import_run').all() as Array<{ error: string | null }>)
+      .map((row) => row.error)
+      .filter((value): value is string => value !== null);
+  } finally {
+    db.close();
+  }
+}
+
+describe('the two REAL instant pins import row-by-row (AC-1, AC-2)', () => {
+  const activity = freshActivityPath();
+  const adapter = agentAdapterFor(fixture.dbPath);
+  const summary = runImport({
+    adapters: [adapter],
+    activityDbPath: activity,
+    window: WINDOW,
+    rulesConfig: config,
+    now: NOW,
+  });
+  const rows = readEvents(activity);
+
+  test('the source pins are REAL storage, not an accident of binding', () => {
+    const db = new Database(fixture.dbPath, { readonly: true });
+    try {
+      const typeOf = (id: string): string =>
+        (db
+          .prepare('SELECT typeof(time_updated) AS t FROM session_model_usage WHERE id = ?')
+          .get(id) as { t: string }).t;
+      expect(typeOf(REAL_INSTANT_IDS.integral)).toBe('real');
+      expect(typeOf(REAL_INSTANT_IDS.fractional)).toBe('real');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the integral REAL pin stores its exact millisecond value (AC-2)', () => {
+    const row = rows.find((event) => event.source_id === REAL_INSTANT_IDS.integral);
+    expect(row).toBeDefined();
+    const expected = EXPECTED_ROWS[REAL_INSTANT_IDS.integral];
+    expect({
+      tool: row?.tool,
+      source_id: row?.source_id,
+      occurred_at_utc: row?.occurred_at_utc,
+      day_local: row?.day_local,
+      input_tokens: row?.input_tokens,
+      output_tokens: row?.output_tokens,
+      prompt_count: row?.prompt_count,
+      model: row?.model,
+      task_type: row?.task_type,
+    }).toEqual({
+      tool: AGENT_TOOL,
+      source_id: REAL_INSTANT_IDS.integral,
+      occurred_at_utc: '2026-11-26T16:00:00.000Z',
+      day_local: expected.dayLocal, // Asia/Singapore midnight boundary -> 2026-11-27
+      input_tokens: expected.inputTokens,
+      output_tokens: expected.outputTokens,
+      prompt_count: expected.promptCount,
+      model: expected.model,
+      task_type: expected.taskType,
+    });
+  });
+
+  test('the fractional REAL pin stores the value truncated toward zero (AC-1)', () => {
+    const row = rows.find((event) => event.source_id === REAL_INSTANT_IDS.fractional);
+    expect(row).toBeDefined();
+    const expected = EXPECTED_ROWS[REAL_INSTANT_IDS.fractional];
+    expect({
+      tool: row?.tool,
+      source_id: row?.source_id,
+      occurred_at_utc: row?.occurred_at_utc,
+      day_local: row?.day_local,
+      input_tokens: row?.input_tokens,
+      output_tokens: row?.output_tokens,
+      prompt_count: row?.prompt_count,
+      model: row?.model,
+      task_type: row?.task_type,
+    }).toEqual({
+      tool: AGENT_TOOL,
+      source_id: REAL_INSTANT_IDS.fractional,
+      // +400.75 truncated toward zero to .400, and its Singapore day stays
+      // 2026-11-26 (the instant sits 0.6 s before local midnight — NFR-11).
+      occurred_at_utc: '2026-11-26T15:59:59.400Z',
+      day_local: expected.dayLocal,
+      input_tokens: expected.inputTokens,
+      output_tokens: expected.outputTokens,
+      prompt_count: expected.promptCount,
+      model: expected.model,
+      task_type: expected.taskType,
+    });
+  });
+
+  test('the truncation signal counts exactly the fractional row (AC-1/AC-2)', () => {
+    expect(adapter.instantTruncationCount).toBe(1);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(summary.instantsTruncated).toBe(1);
+    expect(summary.instantsUnresolved).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-24 integration: unresolvable instants skip; the column fails closed.
+ * ------------------------------------------------------------------ */
+describe('unresolvable instants skip and the whole column fails closed (AC-3)', () => {
+  test('withBadInstants: every other row imports, status success, exit 0', () => {
+    const info = writeAgentToolFixture({ dir: path.join(tmpRoot, 'ac3-bad'), withBadInstants: true });
+    const activity = freshActivityPath();
+    const adapter = agentAdapterFor(info.dbPath);
+    const run = runImport({
+      adapters: [adapter],
+      activityDbPath: activity,
+      window: WINDOW,
+      rulesConfig: config,
+      now: NOW,
+    });
+    expect(run.status).toBe('success');
+    expect(run.eventsWritten).toBe(info.expectedEvents);
+    expect(adapter.unresolvedInstantCount).toBe(info.expectedUnresolved);
+    const ids = readEvents(activity).map((row) => row.source_id);
+    for (const bad of Object.values(BAD_INSTANT_IDS)) {
+      expect(ids).not.toContain(bad);
+    }
+    // The exit-code half: main() returns 0 for the same source.
+    const mainRun = runMain(freshActivityPath(), [
+      '--tool',
+      AGENT_TOOL,
+      '--db',
+      info.dbPath,
+      '--now',
+      '2026-11-28T00:00:00Z',
+      '--window-days',
+      '4',
+    ]);
+    expect(mainRun.code).toBe(0);
+    expect(mainRun.out[0]).toMatch(/ instants_unresolved=3 instants_truncated=1$/);
+  });
+
+  test('withFirstBadInstant: the physically-first bad row still yields a success run', () => {
+    const info = writeAgentToolFixture({
+      dir: path.join(tmpRoot, 'ac3-first'),
+      withFirstBadInstant: true,
+    });
+    const activity = freshActivityPath();
+    const adapter = agentAdapterFor(info.dbPath);
+    const run = runImport({
+      adapters: [adapter],
+      activityDbPath: activity,
+      window: WINDOW,
+      rulesConfig: config,
+      now: NOW,
+    });
+    expect(run.status).toBe('success');
+    expect(run.eventsWritten).toBe(info.expectedEvents);
+    expect(adapter.unresolvedInstantCount).toBe(info.expectedUnresolved);
+    expect(readEvents(activity).map((row) => row.source_id)).not.toContain(BAD_INSTANT_IDS.first);
+  });
+
+  test('allInstantsUnusable: fail closed with 0 rows, non-zero exit, types-only error', () => {
+    const info = writeAgentToolFixture({
+      dir: path.join(tmpRoot, 'ac3-all'),
+      allInstantsUnusable: true,
+    });
+    const activity = freshActivityPath();
+    const run = runImport({
+      adapters: [agentAdapterFor(info.dbPath)],
+      activityDbPath: activity,
+      window: WINDOW,
+      rulesConfig: config,
+      now: NOW,
+    });
+    expect(run.status).toBe('failed');
+    expect(run.eventsWritten).toBe(0);
+    expect(readEvents(activity)).toHaveLength(0);
+
+    const errors = storedErrors(activity);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('AgentToolAdapterError');
+    expect(errors[0]).toContain('no row carried a resolvable instant');
+    expect(errors[0]).toContain(`${info.usageRows} of ${info.usageRows} rows`);
+    expect(errors[0]).toContain('string(len');
+    // The error names table/counts/types only — never a value or the marker.
+    expect(errors[0]).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(errors[0]).not.toContain('2026-11-26 09:00:00');
+
+    const mainRun = runMain(freshActivityPath(), [
+      '--tool',
+      AGENT_TOOL,
+      '--db',
+      info.dbPath,
+      '--now',
+      '2026-11-28T00:00:00Z',
+      '--window-days',
+      '4',
+    ]);
+    expect(mainRun.code).not.toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-24 integration (AC-4): the instant-carried marker survives nowhere.
+ * ------------------------------------------------------------------ */
+describe('marker bait carried inside an instant value reaches no artifact (AC-4)', () => {
+  const info = writeAgentToolFixture({ dir: path.join(tmpRoot, 'ac4'), withBadInstants: true });
+  const activity = freshActivityPath();
+  const adapter = agentAdapterFor(info.dbPath);
+  runImport({
+    adapters: [adapter],
+    activityDbPath: activity,
+    window: WINDOW,
+    rulesConfig: config,
+    now: NOW,
+  });
+  // A main() run over the same source so stdout/stderr are captured too.
+  const mainActivity = freshActivityPath();
+  const mainRun = runMain(mainActivity, [
+    '--tool',
+    AGENT_TOOL,
+    '--db',
+    info.dbPath,
+    '--now',
+    '2026-11-28T00:00:00Z',
+    '--window-days',
+    '4',
+  ]);
+
+  test('the marker inside the bad instant values is in no database byte (AC-4)', () => {
+    // u_bad_i_text carries AGENT_FIXTURE_MARKER inside its time_updated value;
+    // it is skipped, so the bait must appear in neither file nor sidecars.
+    expect(adapter.unresolvedInstantCount).toBe(info.expectedUnresolved);
+    expect(scanForMarkers(activity, [AGENT_FIXTURE_MARKER])).toEqual([]);
+    expect(scanForMarkers(mainActivity, [AGENT_FIXTURE_MARKER])).toEqual([]);
+  });
+
+  test('stdout and stderr carry only numeric suffixes, never the marker (AC-4)', () => {
+    expect(mainRun.out.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(mainRun.err.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    for (const line of mainRun.out) {
+      expect(line).toMatch(/ instants_unresolved=\d+ instants_truncated=\d+$/);
+    }
+  });
+
+  test('the fail-closed import_run.error is content-free too (AC-4)', () => {
+    const unusable = writeAgentToolFixture({
+      dir: path.join(tmpRoot, 'ac4-all'),
+      allInstantsUnusable: true,
+    });
+    const failed = freshActivityPath();
+    runImport({
+      adapters: [agentAdapterFor(unusable.dbPath)],
+      activityDbPath: failed,
+      window: WINDOW,
+      rulesConfig: config,
+      now: NOW,
+    });
+    // The unusable instants carry the marker inside them as well.
+    expect(storedErrors(failed).join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(scanForMarkers(failed, [AGENT_FIXTURE_MARKER])).toEqual([]);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-24 integration (AC-5): re-reads of the widened parser change nothing.
+ * ------------------------------------------------------------------ */
+describe('re-running the REAL-instant import changes nothing (AC-5)', () => {
+  function snapshot(activityPath: string) {
+    const db = openActivityDb({ path: activityPath, readonly: true });
+    try {
+      const count = (db.prepare('SELECT COUNT(*) AS c FROM usage_event').get() as { c: number }).c;
+      const totals = db
+        .prepare(
+          `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+                  SUM(prompt_count) AS prompts
+           FROM usage_event GROUP BY day_local ORDER BY day_local`,
+        )
+        .all();
+      return { count, totals };
+    } finally {
+      db.close();
+    }
+  }
+
+  const activity = freshActivityPath();
+  runAgent(activity, fixture.dbPath);
+  const before = snapshot(activity);
+
+  test('the same window twice leaves COUNT(*) and every per-day SUM unchanged', () => {
+    runAgent(activity, fixture.dbPath);
+    expect(snapshot(activity)).toEqual(before);
+  });
+
+  test('an overlapping shifted window changes COUNT(*) and every SUM by 0', () => {
+    // Covers exactly the same events (every fixture instant lies inside it).
+    runAgent(activity, fixture.dbPath, {
+      sinceUtc: '2026-11-23T00:00:00Z',
+      untilUtc: '2026-11-27T00:00:00Z',
+    });
+    expect(snapshot(activity)).toEqual(before);
   });
 });

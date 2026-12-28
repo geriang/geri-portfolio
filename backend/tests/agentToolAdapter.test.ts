@@ -689,9 +689,10 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
         'VALUES (?,?,?,?,?,?)',
     );
     insert.run('good', 's1', 'llm-x', 1, 2, '2026-11-26T10:00:00Z');
-    // Rows whose token figures would fail mapping, but whose instant puts them
-    // outside the window: they are window-checked before mapping, so they are
-    // skipped instead of poisoning every later run.
+    // Rows whose token figures would fail mapping, but whose (resolvable)
+    // instant puts them outside the window: the window test runs on the
+    // resolved instant before mapping, so they are skipped instead of
+    // poisoning every later run.
     insert.run('ancient', 's2', 'llm-x', 1.5, 4, '2020-01-01T00:00:00Z');
     insert.run('future', 's3', 'llm-x', 2.5, 6, '2030-01-01T00:00:00Z');
     db.close();
