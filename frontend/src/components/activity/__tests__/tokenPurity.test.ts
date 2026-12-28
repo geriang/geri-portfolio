@@ -156,6 +156,32 @@ describe('activity.css px ↔ tokens.json parity', () => {
     allow(px('breakpoints.sm') - 1, 'sub-md stacked-Retry rule boundary = breakpoints.sm − 1 (the max-width side of the 640 px tier, US-11 screen Responsive table)');
   }
 
+  // US-12 (US-12 screen Geometry table): the R-L legend/toggle row reserves
+  // one height per (width, pointer) pair, identical across every state
+  // (UI-9), and the ≥768 table carries the screen's per-column minimum sum.
+  // 44/48 (≥768 R-L) are numerically controlHeightCoarse/spacing.12 values
+  // the scan already admits; 123/127/71/728 register below with the
+  // screen's own derivation lines.
+  {
+    const smLine = 21; // sm 14 × lineHeight normal 1.5 (US-9 meter-line precedent)
+    const legendBudget = smLine + 4 + (2 * smLine + 4); // range-chip line keeps the 2-sm budget
+    const blockPadding = 2 * px('size.focusRingWidth'); // US-9 toolbar block: 2 px all round
+    allow(legendBudget, 'R-L legend stacked reserve = sm line 21 + spacing.1 4 + 2 sm lines + spacing.2 4 → 21 + 4 + 46 = 71 (US-12 screen Geometry fixed)');
+    allow(legendBudget + 8 + closeFine + blockPadding, 'R-L height <768 fine = legend 71 + spacing.2 8 + toggle controlHeight 40 + 2×2 block padding → 123 (US-12 screen Geometry fixed)');
+    allow(legendBudget + 8 + closeCoarse + blockPadding, 'R-L height <768 coarse = legend 71 + spacing.2 8 + toggle controlHeightCoarse 44 + 2×2 block padding → 127 (US-12 screen Geometry fixed)');
+    allow(93 + 100 + 110 + 65 + 120 * 3, 'table min-width ≥768 = sum of the screen per-column minimums Date 93 + Input 100 + Output 110 + Prompts 65 + 3×120 flex floors (US-12 screen Geometry fixed)');
+  }
+
+  test('the US-12 screen derivations hold against the tokens', () => {
+    const smLine = 21;
+    const legendBudget = smLine + 4 + (2 * smLine + 4);
+    const blockPadding = 2 * px('size.focusRingWidth');
+    expect(legendBudget).toBe(71); // R-L legend stacked reserve
+    expect(legendBudget + 8 + closeFine + blockPadding).toBe(123); // R-L <768 fine
+    expect(legendBudget + 8 + closeCoarse + blockPadding).toBe(127); // R-L <768 coarse
+    expect(93 + 100 + 110 + 65 + 120 * 3).toBe(728); // table min-width ≥768
+  });
+
   const allowedSet = (): Map<number, string> => {
     const map = new Map<number, string>();
     for (const value of tokenPxValues(tokens)) {
@@ -194,6 +220,14 @@ describe('activity.css px ↔ tokens.json parity', () => {
     expect(css).toMatch(/height:\s*74px/);
     expect(css).toMatch(/height:\s*95px/);
     expect(css).toMatch(/height:\s*139px/);
+    // US-12: the reserved R-L heights (stacked tiers) and the table
+    // min-width are really written into the stylesheet (US-12 screen
+    // Geometry table).
+    expect(css).toMatch(/height:\s*123px/);
+    expect(css).toMatch(/height:\s*127px/);
+    expect(css).toMatch(/min-width:\s*728px/);
+    // US-12: the container tab stop is gone with its focus rule.
+    expect(css).not.toMatch(/\.activity-grid-scroll:focus-visible/);
   });
 
   test('the facade returns tokens.json values byte-for-byte', () => {

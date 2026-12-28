@@ -150,10 +150,6 @@
   overflow-y: hidden;
   padding: 2px;
 }
-.activity-grid-scroll:focus-visible {
-  outline: 2px solid var(--a-focus-ring);
-  outline-offset: 2px;
-}
 
 .activity-canvas {
   width: max-content;
@@ -1022,5 +1018,283 @@
 @media (prefers-reduced-motion: reduce) {
   .activity-spinner {
     animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * US-12 "R-L" legend + table-toggle row and "SCR-4" table alternative.
+ * Geometry only (US-12 screen Geometry table, normative) — colours
+ * arrive as custom properties from the facade; tokenPurity registers
+ * 123/127 (stacked R-L) and 728 (table min-width = the screen's
+ * per-column minimum sum).
+ *
+ * R-L heights are pointer-media (like the toolbar/grid blocks):
+ *   ≥ 768 px  single row: 2 px block padding ×2 + toggle 40/44 = 44/48
+ *   < 768     stacked: legend 71 (21 line + 4 + 46 chip budget) + 8
+ *             + toggle 40/44 + 2×2 block padding = 123/127
+ * Constant in every state (loading renders the empty reserved div).
+ * ------------------------------------------------------------------ */
+.activity-cell-row {
+  /* display: contents — the role="row" wrappers are not boxes, so the
+     explicit cell placements sit in the SAME tracks auto-flow resolved
+     (gaps and sizing unchanged; US-6/7/8/9/11 geometry pins hold). */
+  display: contents;
+}
+
+.activity-legend-row {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  height: 123px;
+  padding: 2px;
+  margin-bottom: 16px;
+}
+@media (pointer: coarse) {
+  .activity-legend-row {
+    height: 127px;
+  }
+}
+@media (min-width: 768px) {
+  .activity-legend-row {
+    flex-direction: row;
+    align-items: center;
+    height: 44px;
+    margin-bottom: 24px;
+  }
+}
+@media (min-width: 768px) and (pointer: coarse) {
+  .activity-legend-row {
+    height: 48px;
+  }
+}
+
+/* Legend: static text (Less/five groups/More), no tab stops. */
+.activity-legend {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 4px;
+  /* the stacked chip budget: sm line 21 + 4 + two sm lines 42 + 4 = 71 */
+  height: 71px;
+}
+@media (min-width: 768px) {
+  .activity-legend {
+    height: auto;
+    column-gap: 4px;
+  }
+}
+.activity-legend-end {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+}
+@media (min-width: 768px) {
+  .activity-legend-end {
+    /* Less/More separated by spacing.2 from the swatch groups */
+    margin: 0 8px;
+  }
+}
+/* group: swatch with its range line beneath (§5 Legend) */
+.activity-legend-group {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+@media (min-width: 768px) {
+  .activity-legend-group {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+.activity-legend-swatch {
+  display: block;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+.activity-legend-range {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+  white-space: nowrap;
+}
+
+/* §5 Button (secondary) as the table toggle (same recipe as .activity-retry). */
+.activity-table-toggle {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 40px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--a-text);
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .activity-table-toggle {
+    height: 44px;
+  }
+}
+@media (min-width: 768px) {
+  .activity-table-toggle {
+    width: auto;
+    margin-top: 0;
+    margin-left: auto; /* right-aligned in the single row */
+  }
+}
+.activity-table-toggle:hover {
+  border-color: var(--a-primary-hover);
+  color: var(--a-primary-hover);
+}
+.activity-table-toggle:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+
+/*
+ * SCR-4 table. < 768 px: single-direction reflow (§8.12) — each body
+ * row is a stacked block (Date line + label/value pair lines from REAL
+ * text nodes), the header row is visually hidden (caption names the
+ * table) and the page keeps its one scroll direction. ≥ 768 px: the
+ * table sits in its own horizontal scroll container (§5 Data table):
+ * min-width = sum of the screen's per-column minimums, sticky Date with
+ * a surface fill, 2 px padding so the focus ring never clips (§8.4).
+ * Row rhythm is natural: sm line 21 + 8 + 8 = 37 px, no literal needed.
+ */
+.activity-table-block {
+  box-sizing: border-box;
+  width: 100%;
+}
+.activity-table-scroll {
+  box-sizing: border-box;
+  padding: 2px;
+}
+.activity-table-scroll:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+.activity-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--a-font-body);
+}
+.activity-table-caption {
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+  padding-bottom: 8px;
+}
+/* thead goes visually hidden while stacked (the 0-size clip utility
+   shape — no off-token px; the caption keeps naming the table). */
+.activity-table thead {
+  position: absolute;
+  width: 0;
+  height: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.activity-table tbody tr {
+  display: block;
+  box-sizing: border-box;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--a-border);
+}
+.activity-table-date {
+  display: block;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--a-text);
+}
+.activity-table-cell {
+  display: flex;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.activity-table-cell-label {
+  color: var(--a-muted);
+  white-space: nowrap;
+}
+.activity-table-cell-value {
+  color: var(--a-text);
+}
+@media (min-width: 768px) {
+  .activity-table {
+    /* sum of the screen's per-column minimums:
+       93 + 100 + 110 + 65 + 120 + 120 + 120 (registered in tokenPurity) */
+    min-width: 728px;
+  }
+  .activity-table-scroll {
+    overflow-x: auto;
+  }
+  .activity-table thead {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+  }
+  .activity-table thead th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--a-text);
+  }
+  .activity-table tbody tr {
+    display: table-row;
+  }
+  /* §5 Data table hover row highlight (approved screen: cosmetic, no
+     geometry effect). The sticky Date cell keeps its own surface fill
+     there — its declared background suppresses the row tint. */
+  .activity-table tbody tr:hover {
+    background-color: var(--a-raised);
+  }
+  .activity-table th,
+  .activity-table td {
+    display: table-cell;
+    text-align: left;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: nowrap;
+    padding-inline: 16px;
+    padding-block: 8px;
+    border-bottom: 1px solid var(--a-border);
+  }
+  .activity-table-date {
+    display: table-cell;
+    font-weight: 400;
+    /* sticky Date: rows must not bleed through while the container scrolls */
+    position: sticky;
+    left: 0;
+    background-color: var(--a-surface);
+  }
+  /* the pair-line labels exist only for the stacked presentation (the
+     visible th scope="col" headers carry the meaning from 768 px up) */
+  .activity-table-cell-label {
+    display: none;
   }
 }

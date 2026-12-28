@@ -18,6 +18,7 @@ import ActivitySection from '../ActivitySection';
 import { parseActivityPayload, type ActivityPayload } from '../activityTypes';
 import { activityCacheKey } from '../activityCache';
 import {
+  FIXTURE_TO_DAY,
   fixturePayload,
   stalePayloadFixture,
   earlyDataFixture,
@@ -33,6 +34,26 @@ import {
 } from '../activityCopy';
 
 process.env.NEXT_PUBLIC_API_URL = 'http://api.test';
+
+/* jsdom has no matchMedia; US-12's post-Retry focus lands on the grid
+   active cell, whose focus runs the shipped focus delegation
+   (isFinePointer gate) — stub it as the DayDetails suite does. */
+beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query === '(pointer: fine)',
+      media: query,
+      onchange: null,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }),
+  });
+});
 
 const CACHE_KEY = activityCacheKey();
 
@@ -286,12 +307,11 @@ describe('AC-6 / UI-6: the offline notice quotes the cache date, Retry refreshes
 });
 
 describe('AC-7 / UI-7: one request per Retry activation and focus policy', () => {
-  test('AC-7 UI-7: a successful Retry issues one request and lands focus on the grid scroll container', async () => {
+  test('AC-7 UI-7: a successful Retry issues one request and lands focus on the grid active cell', async () => {
     seedCache(fixturePayload());
     serveStatus(503);
     const { container } = render(<ActivitySection />);
-    await waitFor(() =>
-      expect(container.querySelector('.activity-status-band--warning')).not.toBeNull(),
+    await waitFor(() => expect(container.querySelector('.activity-status-band--warning')).not.toBeNull(),
     );
 
     servePayload(fixturePayload());
@@ -300,8 +320,14 @@ describe('AC-7 / UI-7: one request per Retry activation and focus policy', () =>
     fireEvent.click(button); // second click while in flight must not double-request
     expect(fetchMock).toHaveBeenCalledTimes(2); // mount + one GET per activation
 
-    await waitFor(() => expect(document.activeElement).toBe(gridScroll(container)));
+    // US-12 (screen OQ-U12-2): the container tab stop is gone — a
+    // successful Retry focuses the grid's active cell (initially the
+    // last drawn day) INSIDE the (still unfocusable) scroll container.
+    const activeCell = container.querySelector<HTMLElement>('[data-day][tabindex="0"]');
+    await waitFor(() => expect(document.activeElement).toBe(activeCell));
+    expect(activeCell?.getAttribute('data-day')).toBe(FIXTURE_TO_DAY);
     expect(gridScroll(container)).not.toBeNull();
+    expect(gridScroll(container)?.getAttribute('tabindex')).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

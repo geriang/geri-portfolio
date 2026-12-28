@@ -1,7 +1,9 @@
 /**
- * US-6 approved static copy (OQ-6 set + the owner-accepted OQ-U6-4 container
- * label). Components import these constants and never inline strings; the
- * AC-6 textContent whitelist compares against them.
+ * US-6 approved static copy (OQ-6 set). Components import these constants
+ * and never inline strings; the AC-6 textContent whitelist compares
+ * against them. (US-12: the unapproved OQ-U6-4 container label GRID_LABEL
+ * left with the scroll container's tab stop — the label retired per the
+ * approved US-12 screen.)
  */
 export const ACTIVITY_HEADING = 'AI usage activity';
 
@@ -9,8 +11,6 @@ export const ACTIVITY_INTRO =
   'A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.';
 
 export const LOADING_TEXT = 'Loading activity…';
-
-export const GRID_LABEL = 'AI usage activity calendar grid, scroll horizontally';
 
 /*
  * US-7 approved strings (design-system §9 OQ-6 set + the owner-approved
@@ -198,3 +198,65 @@ export const RETRY = 'Retry';
 
 /** §5 Button loading form (aria-busy, ignores clicks). */
 export const RETRYING = 'Retrying…';
+
+/*
+ * US-12 approved strings (design-system §9 "Legend"/"Table toggle"/"Panel
+ * rows" rows + §6 cell-name pattern + the three owner-approved
+ * screen-sourced strings of docs/ux/screens/US-12-keyboard-table-
+ * alternative.md — grid name OQ-U12-1, table caption OQ-U12-3, and the
+ * §8.9 Date header). Same rule as above: components import these and
+ * never inline copy; the three composers below own all punctuation.
+ */
+
+/** Accessible name of the role="grid" element (screen OQ-U12-1, approved). */
+export const GRID_NAME = 'AI usage activity calendar grid';
+
+/** Table caption (screen OQ-U12-3, approved; §8.9 mandates a caption). */
+export const TABLE_CAPTION = 'AI usage activity by day, newest first';
+
+/** §9 Table toggle row, collapsed form (the asymmetric pair ships as-is). */
+export const SHOW_TABLE = 'Show data as table';
+
+/** §9 Table toggle row, expanded form. */
+export const HIDE_TABLE = 'Hide data table';
+
+/** §9 Legend row, left end. */
+export const LEGEND_LESS = 'Less';
+
+/** §9 Legend row, right end. */
+export const LEGEND_MORE = 'More';
+
+/** §6 level-0 range line, verbatim. */
+export const LEGEND_NONE = 'None';
+
+/** Range not computable (`rows: []`): the §5 Summary-tile '–' glyph. */
+export const LEGEND_NO_RANGE = '\u2013';
+
+/** §8.9 first column header (the six siblings ship as ROW_INPUT…ROW_TASK_TYPES). */
+export const COL_DATE = 'Date';
+
+/** §9 "Panel rows" seventh entry — the table's Tools column (screen OQ-U12-5). */
+export const ROW_TOOLS = 'Tools';
+
+/**
+ * §6 cell name, verbatim pattern: `Tue 12 Mar 2024: 18,240 tokens, 12
+ * prompts`. Numbers arrive pre-formatted (formatCount — always full per
+ * §8.13); dayLabel is dayDetails.formatDayLabel (the §9 "names" form).
+ */
+export function cellName(dayLabel: string, tokensText: string, promptsText: string): string {
+  return `${dayLabel}: ${tokensText} ${TOKEN_UNIT}, ${promptsText} ${PROMPT_UNIT_PLURAL}`;
+}
+
+/** §6 empty name: `Tue 12 Mar 2024: no activity`. */
+export function cellNameEmpty(dayLabel: string): string {
+  return `${dayLabel}: no activity`;
+}
+
+/**
+ * `1,901–21.3k tokens` / equal endpoints `58 tokens` (en dash, unit
+ * always named — AC-5). Texts arrive pre-formatted (formatCountShort —
+ * the shipped tile formatter the legend pins).
+ */
+export function legendRangeLine(minText: string, maxText: string, unit: string): string {
+  return minText === maxText ? `${minText} ${unit}` : `${minText}\u2013${maxText} ${unit}`;
+}

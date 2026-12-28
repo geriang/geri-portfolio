@@ -19,7 +19,7 @@
  */
 import { createRef } from 'react';
 import { render } from '@testing-library/react';
-import { ActivityGrid, MONTH_LABEL_MIN_COLUMN_GAP } from '../ActivityGrid';
+import { ActivityGrid, MONTH_LABEL_MIN_COLUMN_GAP, focusActiveGridCell } from '../ActivityGrid';
 import { buildDayCells, weekdayOfYmd } from '../dayGrid';
 import { computeQuartiles } from '../intensity';
 import { FIXTURE_FROM_DAY, FIXTURE_TO_DAY, fixturePayload } from '../__fixtures__/activityFixture';
@@ -168,14 +168,34 @@ describe('ActivityGrid month-label shift rule (tasks 17/18)', () => {
 });
 
 /*
- * US-11 task 15: the optional scrollRef prop. The section lends its own
- * ref so the post-Retry focus effect targets the grid's scroll container
- * (UI-7); when a ref is supplied it must BE the element the container
- * attaches — and therefore the element that receives focus — not the
- * grid's private fallback.
+ * US-11 task 15 (amended by US-12): the optional scrollRef prop. The
+ * section lends its own ref for the grid's scroll container so the post-
+ * Retry focus effect can reach it — but since US-12 the FOCUS target is
+ * the grid's active cell inside that container (screen OQ-U12-2), not the
+ * container itself (US-6 OQ-U6-1 absorbed: the container lost its tab
+ * stop). The lent ref must still BE the element the container attaches.
  */
-describe('ActivityGrid lent scrollRef (US-11 task 15)', () => {
-  test('an externally supplied ref is the scroll container that receives focus', () => {
+describe('ActivityGrid lent scrollRef (US-11 task 15, US-12 amended)', () => {
+  // jsdom has no matchMedia; focusing a cell runs the shipped focus
+  // delegation (isFinePointer gate), so stub it as DayDetails.test.tsx does.
+  beforeEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query === '(pointer: fine)',
+        media: query,
+        onchange: null,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      }),
+    });
+  });
+
+  test('the lent ref is the (now unfocusable) scroll container whose active cell focusActiveGridCell focuses', () => {
     const model = cellsOver(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
     const external = createRef<HTMLDivElement>();
     const { container } = render(
@@ -194,9 +214,14 @@ describe('ActivityGrid lent scrollRef (US-11 task 15)', () => {
     expect(scrollEl).not.toBeNull();
     // The lent ref is wired to the one scroll container…
     expect(external.current).toBe(scrollEl);
-    // …so focusing it is what moves focus — the section's post-Retry
-    // effect targets exactly this element (UI-7).
-    external.current?.focus();
-    expect(document.activeElement).toBe(external.current);
+    // …which US-12 left out of the tab order (no tabindex attribute).
+    expect(scrollEl?.getAttribute('tabindex')).toBeNull();
+    // The post-Retry focus helper lands on the active cell (initially the
+    // last drawn day) inside that container — the section's effect calls
+    // exactly this (OfflineFallback asserts the same from the section).
+    focusActiveGridCell(external.current);
+    expect(document.activeElement).toBe(
+      container.querySelector<HTMLElement>(`[data-day="${FIXTURE_TO_DAY}"]`),
+    );
   });
 });

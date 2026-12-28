@@ -7,12 +7,13 @@
  * assert DOM order, classes/attributes and inline styles. jsdom serialises
  * inline colours to `rgb(…)`, so comparisons go through a hex→rgb helper.
  */
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import HomePage from '@/app/page';
 import ActivitySection from '../ActivitySection';
 import { enumerateDays, addMonths, todayInTimeZone, weekdayOfYmd } from '../dayGrid';
 import { heatColor } from '../activityTokens';
-import { ACTIVITY_HEADING, ACTIVITY_INTRO, LOADING_TEXT, RETRY, UNAVAILABLE_NOTICE } from '../activityCopy';
+import { ACTIVITY_HEADING, ACTIVITY_INTRO, LOADING_TEXT, RETRY, UNAVAILABLE_NOTICE, HIDE_TABLE, SHOW_TABLE, TABLE_CAPTION } from '../activityCopy';
+import { DATA_TABLE_ID } from '../ActivityDataTable';
 import {
   FIXTURE_BUCKET_DAYS,
   FIXTURE_FROM_DAY,
@@ -143,7 +144,9 @@ describe('AC-3: one cell per served day from the fixture', () => {
     const days = cellDays(container);
     const expected = enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
     expect(days).toHaveLength(366);
-    expect(days).toEqual(expected);
+    // US-12: the cell grid renders row-major inside the role="row"
+    // wrappers, so document order is weekday-first — compare the set.
+    expect([...days].sort()).toEqual(expected);
 
     // rendered set == payload day_local set ∪ fills == the full range
     const payloadDays = new Set(fixturePayload().rows.map(r => r.day_local));
@@ -167,10 +170,19 @@ describe('AC-3: one cell per served day from the fixture', () => {
     }
   });
 
-  test('first cell carries the weekday gridRowStart of the range start (no phantom cells)', async () => {
+  test('the range-start cell carries its weekday row and the first week column (no phantom cells)', async () => {
     const container = await renderReady();
-    const first = cellEls(container)[0];
-    expect(first.style.gridRowStart).toBe(String(weekdayOfYmd(FIXTURE_FROM_DAY) + 1));
+    // US-12 row-major DOM: the range start is no longer the first node,
+    // so its placement is asserted explicitly (auto-flow's coordinates).
+    const start = container.querySelector<HTMLElement>(`[data-day="${FIXTURE_FROM_DAY}"]`);
+    expect(start).not.toBeNull();
+    expect((start as HTMLElement).style.gridRowStart).toBe(String(weekdayOfYmd(FIXTURE_FROM_DAY) + 1));
+    expect((start as HTMLElement).style.gridColumnStart).toBe('1');
+    // no cell sits before the first week column (the startWeekday offset
+    // stays empty rather than filled with phantom cells).
+    for (const el of cellEls(container)) {
+      expect(Number(el.style.gridColumnStart)).toBeGreaterThanOrEqual(1);
+    }
   });
 
   test('a row with a malformed (marker) day_local is dropped; all 366 real days still render', async () => {
@@ -314,7 +326,8 @@ describe('AC-5: exactly one parameterless request per page load', () => {
     const { container } = render(<ActivitySection />);
     await waitFor(() => expect(cellEls(container).length).toBeGreaterThan(300));
     const today = todayInTimeZone(new Date());
-    expect(cellDays(container)).toEqual(enumerateDays(addMonths(today, -12), today));
+    // US-12 row-major document order — compare the set (see AC-3 case).
+    expect([...cellDays(container)].sort()).toEqual(enumerateDays(addMonths(today, -12), today));
     for (const el of cellEls(container)) {
       expect(el.getAttribute('data-level')).toBe('0');
       expect(el.style.backgroundColor).toBe(cssColor(heatColor(0)));
@@ -404,5 +417,104 @@ describe('US-11 task 16: composed block order and mount focus policy', () => {
     // Focus policy (design §Post-Retry focus): the ready transition from a
     // first mount carries retrying=false, so the focus effect stays idle.
     expect(document.activeElement).not.toBe(scroll);
+    // US-12: since the active CELL is the post-Retry target (OQ-U12-2),
+    // the pin extends to it — the first ready paint steals no focus there
+    // either (document.activeElement is still the jsdom default).
+    const activeCell = container.querySelector<HTMLElement>('[data-day][tabindex=\"0\"]');
+    expect(activeCell).not.toBeNull();
+    expect(document.activeElement).not.toBe(activeCell);
+  });
+});
+
+/*
+ * US-12 UI-6: the disclosure-gated SCR-4 table (owner answer — not in the
+ * DOM while collapsed) with the toggle contract and the flows F-6
+ * focus-return. The fetch spy proves every disclosure leg is request-free
+ * (ADR-5: the table renders the memo's payload rows).
+ */
+describe('US-12 UI-6: disclosure-gated table + toggle contract', () => {
+  const toggleOf = (container: HTMLElement): HTMLButtonElement =>
+    container.querySelector('.activity-table-toggle') as HTMLButtonElement;
+
+  test('collapsed: no table element under the card; the toggle is named with aria-expanded=false', async () => {
+    servePayload(fixturePayload());
+    const container = await renderReady();
+    expect(container.querySelector('table')).toBeNull();
+    const toggle = toggleOf(container);
+    expect(toggle.textContent).toBe(SHOW_TABLE);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.hasAttribute('aria-controls')).toBe(false); // id must exist to be referenced
+    expect(fetchMock).toHaveBeenCalledTimes(1); // mount GET only
+  });
+
+  test('expanding: the block renders directly after R-L (details follows), focus stays on the toggle, no request', async () => {
+    servePayload(fixturePayload());
+    const container = await renderReady();
+    const toggle = toggleOf(container);
+    toggle.focus();
+    fireEvent.click(toggle);
+
+    const legendRow = container.querySelector('.activity-legend-row');
+    const tableBlock = container.querySelector('.activity-table-block');
+    const detailsBlock = container.querySelector('.activity-details-block');
+    expect(legendRow).not.toBeNull();
+    expect(tableBlock).not.toBeNull();
+    expect(detailsBlock).not.toBeNull();
+    // DOM order equals the approved focus order (screen Accessibility):
+    // R-L → SCR-4 → day-details.
+    expect((legendRow as Element).nextElementSibling).toBe(tableBlock);
+    expect((tableBlock as Element).nextElementSibling).toBe(detailsBlock);
+
+    expect(toggle.textContent).toBe(HIDE_TABLE);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.getAttribute('aria-controls')).toBe(DATA_TABLE_ID);
+    expect(document.activeElement).toBe(toggle); // expanding keeps focus on the toggle
+    expect(container.querySelector('caption')?.textContent).toBe(TABLE_CAPTION);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // disclosure never requests
+  });
+
+  test('collapsing with focus on the table scroll container returns focus to the toggle (never body/null — flows F-6)', async () => {
+    servePayload(fixturePayload());
+    const container = await renderReady();
+    const toggle = toggleOf(container);
+    fireEvent.click(toggle);
+
+    const scroll = container.querySelector<HTMLElement>(`#${DATA_TABLE_ID}`);
+    expect(scroll).not.toBeNull();
+    (scroll as HTMLElement).focus();
+    expect(document.activeElement).toBe(scroll);
+
+    fireEvent.click(toggle);
+    expect(container.querySelector('table')).toBeNull(); // disclosure-gated: unmounted
+    expect(document.activeElement).toBe(toggle); // never body/null
+    expect(toggle.textContent).toBe(SHOW_TABLE);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.hasAttribute('aria-controls')).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // still mount GET only
+  });
+
+  test('loading renders the R-L row reserved-but-empty (no legend, no toggle — OQ-U12-4)', async () => {
+    let release: ((value: unknown) => void) | undefined;
+    fetchMock.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        }),
+    );
+    const { container } = render(<ActivitySection />);
+    const row = container.querySelector('.activity-legend-row');
+    expect(row).not.toBeNull();
+    expect((row as Element).children).toHaveLength(0); // no payload → no ranges, no toggle
+    expect(container.querySelector('.activity-table-toggle')).toBeNull();
+    release?.({
+      ok: true,
+      status: 200,
+      json: async () => JSON.parse(JSON.stringify(fixturePayload())) as ActivityPayload,
+    });
+    await waitFor(() => expect(cellEls(container)).toHaveLength(366));
+    // ready fills the SAME row in place (legend + toggle), still one request
+    expect(container.querySelectorAll('.activity-legend-row')).toHaveLength(1);
+    expect(container.querySelector('.activity-table-toggle')).not.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
