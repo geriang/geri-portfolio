@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import Database from 'better-sqlite3';
 import {
   AGENT_TOOL,
   MIN_EPOCH_MILLIS,
@@ -23,9 +24,11 @@ import {
   AGENT_FIXTURE_DIRS,
   AGENT_FIXTURE_RULE_AGENT,
   AGENT_FIXTURE_MARKER,
+  BAD_INSTANT_IDS,
   BAD_ROW_IDS,
   EXPECTED_ROWS,
   EXCLUDED_ROW_IDS,
+  REAL_INSTANT_IDS,
   writeAgentToolFixture,
 } from './fixtures/agentToolDb';
 
@@ -70,11 +73,14 @@ describe('generated fixture (task 2 smoke)', () => {
     expect(fs.existsSync(info.dbPath)).toBe(true);
     expect(fs.existsSync(info.decoyPath)).toBe(true);
     expect(path.basename(info.dbPath)).toBe('agent-tool.db');
-    expect(info.usageRows).toBe(19);
-    expect(info.sessions).toBe(16);
-    expect(info.inWindowRows).toBe(16);
+    // US-24 added the two canonical REAL pins (19 + 2 rows, 16 + 1 sessions).
+    expect(info.usageRows).toBe(21);
+    expect(info.sessions).toBe(17);
+    expect(info.inWindowRows).toBe(18);
     expect(info.expectedSkipped).toBe(1);
-    expect(info.expectedEvents).toBe(15);
+    expect(info.expectedEvents).toBe(17);
+    expect(info.expectedTruncated).toBe(1);
+    expect(info.expectedUnresolved).toBe(0);
     expect(info.opencodeMessages).toBe(0);
   });
 
@@ -84,7 +90,9 @@ describe('generated fixture (task 2 smoke)', () => {
     }
     expect(EXPECTED_ROWS['u_edge_since'].dayLocal).toBe('2026-11-24');
     expect(EXPECTED_ROWS['ses_cross|llm-beta'].dayLocal).toBe('2026-11-27');
-    expect(Object.keys(EXPECTED_ROWS)).toHaveLength(15);
+    expect(EXPECTED_ROWS[REAL_INSTANT_IDS.integral].dayLocal).toBe('2026-11-27');
+    expect(EXPECTED_ROWS[REAL_INSTANT_IDS.fractional].dayLocal).toBe('2026-11-26');
+    expect(Object.keys(EXPECTED_ROWS)).toHaveLength(17);
   });
 
   test('marker bait sits in the content columns only', () => {
@@ -93,6 +101,83 @@ describe('generated fixture (task 2 smoke)', () => {
     expect(AGENT_FIXTURE_DIRS.alphaSrc).not.toContain(AGENT_FIXTURE_MARKER);
     expect(AGENT_FIXTURE_RULE_AGENT).not.toContain(AGENT_FIXTURE_MARKER);
     expect(BAD_ROW_IDS.seconds).toBe('u_bad_seconds');
+    expect(BAD_INSTANT_IDS.first).toBe('u_bad_i_first');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 2 verification: the US-24 REAL pins and bad-instant variants.
+ * ------------------------------------------------------------------ */
+describe('US-24 fixture pins and variants (task 2 smoke)', () => {
+  const dir = path.join(tmpDir, 'us24-variant');
+
+  test('the two REAL pins are physically REAL and named distinctly', () => {
+    const info = writeAgentToolFixture({ dir, fileName: 'real.db' });
+    expect(REAL_INSTANT_IDS).toEqual({ integral: 'u_real_integral', fractional: 'u_real_fractional' });
+    expect(info.expectedTruncated).toBe(1);
+    const db = new Database(info.dbPath, { readonly: true });
+    try {
+      const storage = (id: string): string =>
+        (db
+          .prepare('SELECT typeof(time_updated) AS t FROM session_model_usage WHERE id = ?')
+          .get(id) as { t: string }).t;
+      // Both are REAL storage, not an accident of binding: the integral one is
+      // CAST(? AS REAL), so Number.isInteger would accept the wrong shape only.
+      expect(storage(REAL_INSTANT_IDS.integral)).toBe('real');
+      expect(storage(REAL_INSTANT_IDS.fractional)).toBe('real');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('withBadInstants writes three unresolvable preferred instants', () => {
+    const info = writeAgentToolFixture({ dir, fileName: 'bad-inst.db', withBadInstants: true });
+    expect(info.expectedUnresolved).toBe(3);
+    // The canonical in-window usable count is unchanged by the skip rows.
+    expect(info.inWindowRows).toBe(18);
+    const db = new Database(info.dbPath, { readonly: true });
+    try {
+      const storage = (id: string): string =>
+        (db
+          .prepare('SELECT typeof(time_updated) AS t FROM session_model_usage WHERE id = ?')
+          .get(id) as { t: string }).t;
+      // Designator-less text, epoch-seconds REAL fraction, and a BLOB.
+      expect(storage(BAD_INSTANT_IDS.text)).toBe('text');
+      expect(storage(BAD_INSTANT_IDS.seconds)).toBe('real');
+      expect(storage(BAD_INSTANT_IDS.blob)).toBe('blob');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('withFirstBadInstant puts the bad row at the lowest rowid', () => {
+    const info = writeAgentToolFixture({ dir, fileName: 'first.db', withFirstBadInstant: true });
+    expect(info.expectedUnresolved).toBe(1);
+    const db = new Database(info.dbPath, { readonly: true });
+    try {
+      const first = db
+        .prepare('SELECT id FROM session_model_usage ORDER BY rowid ASC LIMIT 1')
+        .get() as { id: string };
+      expect(first.id).toBe(BAD_INSTANT_IDS.first);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('allInstantsUnusable makes every row report expectedUnresolved rows', () => {
+    const info = writeAgentToolFixture({ dir, fileName: 'all-bad.db', allInstantsUnusable: true });
+    expect(info.expectedUnresolved).toBe(info.usageRows);
+    expect(info.expectedUnresolved).toBeGreaterThan(0);
+    expect(info.expectedTruncated).toBe(0);
+    const db = new Database(info.dbPath, { readonly: true });
+    try {
+      const bad = db
+        .prepare("SELECT COUNT(*) AS c FROM session_model_usage WHERE typeof(time_updated) = 'text'")
+        .get() as { c: number };
+      expect(bad.c).toBe(info.usageRows);
+    } finally {
+      db.close();
+    }
   });
 });
 
