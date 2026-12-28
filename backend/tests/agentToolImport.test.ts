@@ -529,10 +529,13 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     expect(lines).toHaveLength(1);
     // The US-23 numeric suffix is part of the contract line and carries no text;
     // the fixture guarantees exactly one fallback row (the unparseable descriptor).
+    // US-24 grows the two OPTIONAL instant suffixes only because the canonical
+    // fixture now stores a truncated REAL row (instant-drift consequence — the
+    // one stdout-regex edit the US-17 suite confinement review flagged).
     expect(lines[0]).toMatch(
-      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+$/,
+      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+( instants_unresolved=\d+)?( instants_truncated=\d+)?$/,
     );
-    expect(lines[0]).toMatch(/ model_fallbacks=1$/);
+    expect(lines[0]).toMatch(/ model_fallbacks=1 instants_truncated=1$/);
     expect(lines[0]).toContain(`events_seen=${fixture.expectedEvents}`);
     expect(lines[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(result.stderr).not.toContain(AGENT_FIXTURE_MARKER);
@@ -574,9 +577,12 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     }
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain('events_written=15');
+    expect(out[0]).toContain('events_written=17');
     expect(out[0]).toContain('days=2026-11-24,2026-11-26,2026-11-27');
-    expect(out[0]).toMatch(/ model_fallbacks=1$/);
+    // US-24: the REAL-instant run reports its truncation on the line; there is
+    // nothing unresolved, so no instants_unresolved= suffix appears at all.
+    expect(out[0]).toMatch(/ model_fallbacks=1 instants_truncated=1$/);
+    expect(out[0]).not.toMatch(/ instants_unresolved=/);
     expect(out[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(err).toEqual([]);
   });
