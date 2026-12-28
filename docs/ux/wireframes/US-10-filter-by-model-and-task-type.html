@@ -6,8 +6,16 @@
 <!--
   Review artifact only. Not application code. No scripts, no external resources.
   Every colour, size and spacing literal below is copied from docs/ux/tokens.json (approved);
-  the token path is named in the CSS comment beside it. The only non-token numbers are the
-  2 px ring-room block padding and the 1 px borders that design-system §5 prescribes.
+  the token path is named in the CSS comment beside it. Declared non-token exceptions, each with
+  a source in the approved screens: the 2 px ring-room block padding (US-9 toolbar, US-12 R-L row),
+  the 1 px borders design-system §5 prescribes, the measure pill's inner buttons at 38/42 px
+  ("pill minus its 1 px border", US-9 geometry table), and the intro's 65ch readability measure
+  (US-6, declared there as outside the spacing scale). Fixed block heights are sums of token values,
+  recorded as such in the screen docs they belong to: US-6 grid block 122/184 px, US-7 panel 176/200 px,
+  US-8 tiles 92/240 px, US-9 splits 255 px and toolbar 44/48 px, US-12 legend row 44/48 and 123/127 px,
+  and this story's R-F 69/73 and 150/158 px and R-C 44/48 and 76/100 px. The 21 px lines are a
+  font.size.sm line at line-height 1.5. The 360 / 700 / 100 px widths are this file's own review
+  scaffolding, not UI.
   Content is the generated display fixture from docs/ux/screens/US-10-filter-by-model-and-task-type.md
   (§ Display fixture): example/Model-A, example/Model-B, example/Model-C and three task types.
   Grid shading is illustrative — bucket boundaries are the tech lead's module (US-9/US-12 precedent).
@@ -24,7 +32,7 @@
   .frame > h2 { font: 700 18px "Raleway", sans-serif; line-height: 1.2; margin: 0 0 4px; } /* font.size.lg */
   .frame > .meta { font: 400 12px "Roboto", sans-serif; color: #a3a3a3; margin: 0 0 16px; } /* font.size.xs */
   .note { font: 400 12px "Roboto", sans-serif; color: #a3a3a3; margin: 12px 0 0; }
-  .annot { font: 400 12px "Roboto", sans-serif; color: #6b6b6b; letter-spacing: .01em; } /* color.textDisabled — annotation only, never a UI control */
+  .annot { font: 400 12px "Roboto", sans-serif; color: #6b6b6b; } /* color.textDisabled — annotation only, never a UI control */
   .phone { max-width: 360px; } .tablet { max-width: 700px; }
 
   /* ---- the section card (US-6, unchanged): color.surface, color.border, radius.lg ---- */
@@ -33,10 +41,10 @@
   .activity-intro { font: 400 16px "Roboto", sans-serif; line-height: 1.5; margin: 0 0 24px; max-width: 65ch; } /* font.size.base, spacing.6 */
 
   /* ---- R-T measure toolbar (US-9, unchanged) — block 44px fine / 48px coarse ---- */
-  .measure-block { height: 48px; padding: 2px; display: flex; align-items: center; gap: 8px; margin-bottom: 16px; } /* size.controlHeightCoarse 44 + 2x2 padding; spacing.2 */
+  .measure-block { height: 44px; padding: 2px; display: flex; align-items: center; gap: 8px; margin-bottom: 16px; } /* size.controlHeightCoarse 44 + 2x2 padding; spacing.2 */
   .measure-label { font: 400 14px "Roboto", sans-serif; color: #a3a3a3; } /* color.textMuted, spacing.1 gap */
   .pill { display: inline-flex; border: 1px solid #8a8a8a; border-radius: 9999px; height: 40px; } /* color.borderStrong, radius.pill, size.controlHeight */
-  .pill span { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; font: 400 14px "Roboto", sans-serif; color: #fafafa; }
+  .pill span { display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; font: 400 14px "Roboto", sans-serif; color: #fafafa; } /* spacing.1 glyph gap, spacing.3 */
   .pill .on { background: #ff5c5c; color: #0a0a0a; border-radius: 9999px; } /* color.primary, color.onPrimary */
 
   /* ---- R-F filter toolbar (NEW) — 69px fine / 73px coarse ≥640; 150/158 below 640 ---- */
@@ -91,7 +99,7 @@
   /* ---- R-M no-match notice (NEW) — info style, +80/+84 ≥640, +109/+113 below 640 ---- */
   .notice { margin-top: 16px; background: #121f33; border: 1px solid #3d3d3d; border-radius: 8px; padding: 12px; display: flex; align-items: center; gap: 8px; } /* color.statusSurface.info, color.border, radius.lg, spacing.3, spacing.4 */
   .notice.col { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .notice .ico { width: 16px; height: 16px; border-radius: 9999px; background: #60a5fa; color: #121f33; font: 700 11px "Roboto", sans-serif; display: inline-flex; align-items: center; justify-content: center; flex: none; } /* color.status.info, spacing.4; drawn as a glyph stand-in — shipped icon is InformationCircleIcon, aria-hidden */
+  .notice .ico { width: 16px; height: 16px; border-radius: 9999px; background: #60a5fa; color: #121f33; font: 700 12px "Roboto", sans-serif; /* font.size.xs */ display: inline-flex; align-items: center; justify-content: center; flex: none; } /* color.status.info, spacing.4; drawn as a glyph stand-in — shipped icon is InformationCircleIcon, aria-hidden */
   .notice p { font: 400 14px "Roboto", sans-serif; color: #fafafa; margin: 0; }
   .empty-band { border-top: 1px dotted #3d3d3d; }
 
@@ -108,6 +116,8 @@
   .panel .stats { display: flex; gap: 16px; }
   .panel .sl { font: 400 14px "Roboto", sans-serif; color: #a3a3a3; }
   .panel .sv { font: 700 22px "Raleway", sans-serif; line-height: 1.2; }
+  .panel .listrows { margin: 8px 0 0; font: 400 14px "Roboto", sans-serif; } /* spacing.2; US-7 P3 list rows */
+  .panel .lv { color: #fafafa; } /* color.text */
   .panel .prompt { height: 100%; display: flex; align-items: center; justify-content: center; color: #a3a3a3; font: 400 14px "Roboto", sans-serif; }
 
   /* ---- R-S splits (US-9, unchanged) 255px per sub-block ---- */
@@ -145,7 +155,7 @@
       <div class="chip-band row-44"><span class="annot">R-C · 44 px · reserved-but-empty while no filter is active (no text, no button in the shipped DOM)</span></div>
 
       <div class="totals">
-        <p class="h">158 prompts from 1 Dec 2025 to 30 Nov 2026</p>
+        <p class="h">158 prompts from 28 Dec 2025 to 27 Dec 2026</p>
         <div class="tiles">
           <div class="tile"><div class="l">Input tokens</div><div class="v">10.2k</div></div>
           <div class="tile"><div class="l">Output tokens</div><div class="v">11.2k</div></div>
@@ -164,10 +174,10 @@
       <div class="legend-row">
         <span class="lg"><b>Less</b></span>
         <span class="lg"><i style="background:#2e2e2e"></i><b>None</b></span>
-        <span class="lg"><i style="background:#b83b43"></i><b>300–1,200 tokens</b></span>
-        <span class="lg"><i style="background:#d44a52"></i><b>1,201–6,000 tokens</b></span>
-        <span class="lg"><i style="background:#ee5a60"></i><b>6,001–11,400 tokens</b></span>
-        <span class="lg"><i style="background:#ffb3b3"></i><b>11,401–11,400 tokens</b></span>
+        <span class="lg"><i style="background:#b83b43"></i><b>400–1,200 tokens</b></span>
+        <span class="lg"><i style="background:#d44a52"></i><b>2,400 tokens</b></span>
+        <span class="lg"><i style="background:#ee5a60"></i><b>6,000 tokens</b></span>
+        <span class="lg"><i style="background:#ffb3b3"></i><b>11.4k tokens</b></span>
         <span class="lg"><b>More</b></span>
         <span class="spacer"></span><span class="clear">Show data as table</span>
       </div>
@@ -177,13 +187,13 @@
       <div class="splits">
         <div class="split"><h3>Models</h3>
           <div class="srow"><div class="row-l"><span>example/Model-A</span><s>21.4k · 86%</s></div><div class="bar"><i style="width:86%"></i></div></div>
-          <div class="srow"><div class="row-l"><span>example/Model-B</span><s>1.8k · 8%</s></div><div class="bar"><i style="width:8%"></i></div></div>
-          <div class="srow"><div class="row-l"><span>example/Model-C</span><s>1.2k · 6%</s></div><div class="bar"><i style="width:6%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>example/Model-B</span><s>1,800 · 8%</s></div><div class="bar"><i style="width:8%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>example/Model-C</span><s>1,200 · 6%</s></div><div class="bar"><i style="width:6%"></i></div></div>
         </div>
         <div class="split"><h3>Task types</h3>
           <div class="srow"><div class="row-l"><span>Coding/implementation</span><s>18.6k · 87%</s></div><div class="bar"><i style="width:87%"></i></div></div>
-          <div class="srow"><div class="row-l"><span>Debugging/fixing</span><s>1.4k · 7%</s></div><div class="bar"><i style="width:7%"></i></div></div>
-          <div class="srow"><div class="row-l"><span>Uncategorised</span><s>1.4k · 6%</s></div><div class="bar"><i style="width:6%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>Debugging/fixing</span><s>1,400 · 7%</s></div><div class="bar"><i style="width:7%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>Uncategorised</span><s>1,400 · 6%</s></div><div class="bar"><i style="width:6%"></i></div></div>
         </div>
       </div>
     </div>
@@ -212,7 +222,7 @@
       <p class="annot">R-C · 44 px · chips 24 px tall (<code>size.minTarget</code>), raised surface pill, one line, ellipsis; the remove button’s accessible name is <code>Remove filter Model: example/Model-A</code> and the full untruncated string reaches AT in a visually-hidden sibling · Clear filters at the row end is the §5 stock secondary button, 40 px</p>
 
       <div class="totals">
-        <p class="h">115 prompts from 1 Dec 2025 to 30 Nov 2026</p>
+        <p class="h">115 prompts from 28 Dec 2025 to 27 Dec 2026</p>
         <div class="tiles">
           <div class="tile"><div class="l">Input tokens</div><div class="v">7,500</div></div>
           <div class="tile"><div class="l">Output tokens</div><div class="v">9,900</div></div>
@@ -233,10 +243,10 @@
       <div class="legend-row">
         <span class="lg"><b>Less</b></span>
         <span class="lg"><i style="background:#2e2e2e"></i><b>None</b></span>
-        <span class="lg"><i style="background:#b83b43"></i><b>2,400–2,400 tokens</b></span>
-        <span class="lg"><i style="background:#d44a52"></i><b>6,000–6,000 tokens</b></span>
-        <span class="lg"><i style="background:#ee5a60"></i><b>—</b></span>
-        <span class="lg"><i style="background:#ffb3b3"></i><b>10,000–10,000 tokens</b></span>
+        <span class="lg"><i style="background:#b83b43"></i><b>2,400 tokens</b></span>
+        <span class="lg"><i style="background:#d44a52"></i><b>5,000 tokens</b></span>
+        <span class="lg"><i style="background:#ee5a60"></i><b>–</b></span>
+        <span class="lg"><i style="background:#ffb3b3"></i><b>10k tokens</b></span>
         <span class="lg"><b>More</b></span>
         <span class="spacer"></span><span class="clear">Show data as table</span>
       </div>
@@ -245,10 +255,11 @@
       <div class="panel">
         <p class="d">Tue 22 Dec 2026</p>
         <div class="stats">
-          <div><div class="sl">Input tokens</div><div class="sv">2,500</div></div>
-          <div><div class="sl">Output tokens</div><div class="sv">3,500</div></div>
-          <div><div class="sl">Prompts</div><div class="sv">50</div></div>
+          <div><div class="sl">Input tokens</div><div class="sv">2,000</div></div>
+          <div><div class="sl">Output tokens</div><div class="sv">3,000</div></div>
+          <div><div class="sl">Prompts</div><div class="sv">40</div></div>
         </div>
+        <p class="listrows"><span class="sl">Models</span> <span class="lv">example/Model-A</span> · <span class="sl">Task types</span> <span class="lv">Coding/implementation</span></p>
       </div>
       <p class="annot">Pinned panel shows the <b>filtered</b> day values; the Models and Task types rows list only the filtered values (US-7 layout, unchanged)</p>
 
@@ -257,8 +268,7 @@
           <div class="srow"><div class="row-l"><span>example/Model-A</span><s>17.4k · 100%</s></div><div class="bar"><i style="width:100%"></i></div></div>
         </div>
         <div class="split"><h3>Task types</h3>
-          <div class="srow"><div class="row-l"><span>Coding/implementation</span><s>17.4k · 95%</s></div><div class="bar"><i style="width:95%"></i></div></div>
-          <div class="srow"><div class="row-l"><span>Uncategorised</span><s>1,000 · 5%</s></div><div class="bar"><i style="width:5%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>Coding/implementation</span><s>17.4k · 100%</s></div><div class="bar"><i style="width:100%"></i></div></div>
         </div>
       </div>
     </div>
@@ -283,7 +293,7 @@
         <span class="spacer"></span><span class="annot">Clear filters suppressed here</span>
       </div>
       <div class="totals">
-        <p class="h">0 prompts from 1 Dec 2025 to 30 Nov 2026</p>
+        <p class="h">0 prompts from 28 Dec 2025 to 27 Dec 2026</p>
         <div class="tiles">
           <div class="tile"><div class="l">Input tokens</div><div class="v">0</div></div>
           <div class="tile"><div class="l">Output tokens</div><div class="v">0</div></div>
@@ -423,14 +433,13 @@
       </div>
       <p class="annot">Chips 44 px with a coarse pointer (<code>size.controlHeightCoarse</code>), each capped at half the band width; the ellipsised tail never reaches AT (visually-hidden sibling + the remove button’s name carry it)</p>
       <div class="grid-block" style="height:184px"><div class="cells coarse"><span class="cell c1"></span><span class="cell"></span><span class="cell c4"></span><span class="cell"></span><span class="cell c2"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span></div></div>
-      <div class="notice col" style="padding:12px"><span class="ico" style="width:20px;height:20px">i</span><p>No activity matches these filters.</p><span class="clear coarse">Clear filters</span></div>
-      <p class="annot">Below 640 px the notice stacks its text over its button: +113 px of growth for a coarse pointer (+109 px fine)</p>
+      <p class="annot">Model A + Coding/implementation matches three days, so no notice here and the band keeps its Clear filters — frame 10 shows the phone no-match</p>
     </div>
   </section>
 
   <section class="frame">
     <h2>9 · Tablet 700 px (640–767 px band) — one selects row, stacked chip band</h2>
-    <p class="meta">Card inner ≈ 576 px: two selects fit one row (69 px), but two full chips plus Clear filters do not, so the band stacks (76 px fine).</p>
+    <p class="meta">Card inner ≈ 636 px at this width (the stacking test is against the 576 px inner at the 640 px floor): two selects fit one row (69 px), two full chips plus Clear filters do not, so the band stacks (76 px fine).</p>
     <div class="section tablet" style="padding-bottom:8px">
       <div class="filter-block row-69">
         <div class="filter-field"><span class="filter-label">Model</span><span class="select"><span class="val">example/Model-A</span><span class="chev">▾</span></span></div>
@@ -444,6 +453,29 @@
         <span class="clear">Clear filters</span>
       </div>
       <p class="annot">Announcement for that last change: <code>Task type filter on: 2 active days, 1,400 tokens</code> — full numbers, never “1.4k” (§8.13); <code>1 active day</code> singular</p>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>10 · Phone 360 px — no match (coarse pointer)</h2>
+    <p class="meta">Model = example/Model-B and Task type = Coding/implementation matches zero rows: grid at level 0, notice shown, and the chip band’s Clear filters suppressed so exactly one Clear control is on screen.</p>
+    <div class="section phone" style="padding-bottom:8px">
+      <h2 class="activity-h" style="font-size:28px">AI usage activity</h2>
+      <div class="measure-block" style="height:48px"><span class="measure-label">Measure</span><span class="pill" style="height:44px"><span class="on" style="height:42px">✓ Tokens</span><span style="height:42px">Prompts</span></span></div>
+      <div class="filter-block stack-158">
+        <div class="filter-field"><span class="filter-label">Model</span><span class="select coarse"><span class="val">example/Model-B</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label">Task type</span><span class="select coarse"><span class="val">Coding/implementation</span><span class="chev">▾</span></span></div>
+      </div>
+      <div class="chip-band stack-100">
+        <div class="chip-row">
+          <span class="chip coarse" style="max-width:calc(50% - 4px)"><span class="txt">Model: example/Model-B</span><span class="chip-x coarse">✕</span></span>
+          <span class="chip coarse" style="max-width:calc(50% - 4px)"><span class="txt">Task type: Coding/imp…</span><span class="chip-x coarse">✕</span></span>
+        </div>
+        <span class="annot">Clear filters suppressed here</span>
+      </div>
+      <div class="grid-block" style="height:184px"><div class="cells coarse"><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span></div></div>
+      <div class="notice col" style="padding:12px"><span class="ico" style="width:20px;height:20px">i</span><p>No activity matches these filters.</p><span class="clear coarse">Clear filters</span></div>
+      <p class="annot">Below 640 px the notice stacks its text over its button: +113 px of growth for a coarse pointer (+109 px fine); the totals above would show US-8’s zero state and the legend four <code>–</code> lines, as in frame 3</p>
     </div>
   </section>
 
