@@ -110,7 +110,7 @@ Candidate chains — resolved per run against the actual `PRAGMA table_info` out
 
 | Source | `usage_event` field | Rule |
 |---|---|---|
-| `time_updated` ?? `time_created` | `occurredAtUtc` | `toInstantIso(value, column)`: integer ≥ `MIN_EPOCH_MILLIS` (1e11) → `new Date(ms).toISOString()`; integer below it (including negatives) → `AgentToolMapError` naming the column and stating "epoch value looks like seconds, not milliseconds" (fail loudly rather than silently import 1970 rows and report `events_seen=0`); string with a `Z`/`±HH:MM` designator → as-is; anything else → error naming the column and value type. Rows are window-checked **before** mapping (US-3 R3 fix), so a malformed out-of-window row cannot break every future run. |
+| `time_updated` ?? `time_created` | `occurredAtUtc` | **Widened by US-24** (`docs/design/US-24-agent-tool-instant-import.md`, which is normative here): `toInstantParts(value, column)` accepts an ISO-8601 string with a `Z`/`±HH:MM` designator (as-is) or a **finite number/bigint** (US-24 widened the set to non-integers) whose `Math.trunc` value is an integer ≥ `MIN_EPOCH_MILLIS` (1e11) and inside the `Date` range — stored truncated toward zero with the parts' `truncated` flag feeding the adapter's `instantTruncationCount`. Below `MIN_EPOCH_MILLIS` after truncation → `AgentToolMapError` naming the column and stating "epoch value looks like seconds, not milliseconds"; NaN/±Infinity/BLOB/boolean/other → error naming the column and value type. **A row whose preferred instant cannot be resolved is SKIPPED and tallied in the adapter's numeric `unresolvedInstantCount` — it does not fail the run** (owner decision 2026-12-28): resolution must precede the window comparison, so the earlier "window-checked before mapping" promise was unreachable for the instant column and is replaced by skip-with-signal, which protects every window width equally. A usage table with rows but **not one** resolvable instant still fails the run closed (0 rows, non-zero exit; error names table, counts and value types only). Other-column drift (tokens, count) still fails the run loudly. |
 | `id` column, else hash | `sourceId` | non-empty string id → as-is; else `derived:` + first 32 hex of `sha256("agent-tool|" + sessionId + "|" + normalisedModel)`. **Merge limit (ADR-3, documented in code and pinned by the fixture):** two genuinely distinct rows sharing session and model collapse into one row, last one read wins (`ORDER BY rowid ASC`, so the result is deterministic). The basis deliberately excludes tokens and instants so a session whose aggregate grows between daily runs **updates in place** instead of adding a second row (FR-17/NFR-7). |
 | `input_tokens` (+ breakdown rule) | `inputTokens` | resolved total column value → used as-is. The cache/reasoning breakdown columns are **never added** to a total (they are subsets of it): they are read only when the total column is absent from the table, and then input = sum of the breakdowns that exist (0 when none). Value must be a non-negative integer (`number` or `bigint`); NULL → 0; REAL/string/negative → `AgentToolMapError` naming column + value type. |
 | `output_tokens` | `outputTokens` | same value rule; no breakdowns. |
@@ -224,8 +224,11 @@ export interface MappedRow {
   usedPromptCountDefault: boolean;
 }
 
-export function toInstantIso(value: unknown, column: string): string;      // ISO-Z; see rules above
-export function resolveInstant(row: UsageRow): string;                      // timeUpdated ?? timeCreated
+export function toInstantIso(value: unknown, column: string): string;      // ISO-Z; facade over toInstantParts (US-24)
+export interface InstantParts { iso: string; truncated: boolean }           // US-24
+export function toInstantParts(value: unknown, column: string): InstantParts; // widened accept-set, see row-mapping table
+export function resolveInstant(row: UsageRow): string;                      // facade; timeUpdated ?? timeCreated (presence)
+export function resolveInstantParts(row: UsageRow): InstantParts;           // US-24
 export function readNonNegativeInt(value: unknown, column: string, rowLabel: string): number | null;
 export function resolveTokens(row: UsageRow, rowLabel: string): { input: number; output: number };
 export function resolvePromptCount(row: UsageRow, rowLabel: string): { promptCount: number; defaulted: boolean };
@@ -276,11 +279,17 @@ export class AgentToolAdapter implements ToolAdapter {
   promptCountDefaultCount = 0;     // informational, tests only
   skippedRowCount = 0;             // rows without a usable model, tests only
   straddleRowCount = 0;            // aggregate rows spanning two local days, tests only
+  // US-24 additions (both summed by runImport into optional numeric summary suffixes):
+  unresolvedInstantCount = 0;      // rows read whose preferred instant was unresolvable (skipped, not failed)
+  instantTruncationCount = 0;      // yielded rows stored with the instant truncated toward zero
   constructor(options: AgentToolAdapterOptions);
   /**
    * copySourceDatabase → open the copy { readonly: true } → resolveSourceSchema
-   * → iterate buildSourceQuery (ORDER BY rowid) → window-check the resolved instant
-   * (inclusive since / exclusive until) → mapRow → close + cleanup in finally.
+   * → iterate buildSourceQuery (ORDER BY rowid) → resolve the instant
+   * (unresolvable → skip + unresolvedInstantCount) → window-check the resolved
+   * instant (inclusive since / exclusive until) → mapRow (other-column drift
+   * still fails the run) → close + cleanup in finally.
+   * Rows read > 0 with zero resolvable instants → AgentToolAdapterError (fail closed).
    * Signals reset at the start of every call, like US-3's modelFallbackCount.
    */
   readEvents(sinceUtc: string, untilUtc: string): RawUsageRecord[];   // widened Iterable
@@ -342,11 +351,12 @@ export const CANONICAL_AGENT_WINDOW: { sinceUtc: string; untilUtc: string };  //
 export const AGENT_FIXTURE_MARKER = 'MK-agent-content-6c1b83e0';
 ```
 
-Handcrafted content (constants only; instants pin both TEXT-with-designator and INTEGER epoch-millis storage):
+Handcrafted content (constants only; instants pin TEXT-with-designator, INTEGER epoch-millis, and — **US-24** — REAL storage-class instants):
 
 | Session | Purpose |
 |---|---|
 | `ses_cross` | two usage rows, model A last seen `2026-11-26T15:59:59Z` → `2026-11-26`, model B last seen `2026-11-26T16:00:05Z` → `2026-11-27`: the AC-1 `Asia/Singapore` split (NFR-11) |
+| `ses_real` (US-24) | the two named REAL-instant pins, `SELECT typeof()` = `real` on both: `u_real_integral` (`time_updated` = integral REAL of `Date.UTC(2026,10,26,16,0,0)` → exact ms stored, **no** truncation signal, `day_local` `2026-11-27`) and `u_real_fractional` (`time_updated` = non-integer REAL `Date.UTC(2026,10,26,15,59,59) + 400.75` → stored truncated toward zero as `2026-11-26T15:59:59.400Z`, truncation signal +1, `day_local` `2026-11-26` — 0.6 s before local midnight) |
 | `ses_task_in` | task value `' coding/implementation '` (a configured member with noise) → stored as `config.taskTypes` spelling `Coding/implementation` (AC-6) |
 | `ses_task_out` | task value `'internal-mode-7'` → `Uncategorised` (AC-6, FR-14) |
 | `ses_task_rule` | session row with `agent = 'build'` and `working_directory = /fixture/projects/alpha/src` → the merged ADR-4 rule wins over the task column value, proving rules keep authority |
@@ -361,7 +371,8 @@ Handcrafted content (constants only; instants pin both TEXT-with-designator and 
 | `ses_old` | rows far older than the window → excluded by every canonical run |
 | `ses_nosession` | a usage row whose `session_id` has no session row → LEFT JOIN gives no session metadata, event still valid |
 | bulk (`usageCount`) | generated rows stepping back one second each, for the sanity check |
-| `withBadRows` | one row with `time_updated = 1_770_000_000` (epoch seconds), one with `input_tokens = 1.5` (REAL), one with `time_created = '2026-11-26 08:00:00'` (no designator) — each in its own session, opt-in, so the canonical run stays green |
+| `withBadRows` | one row with `time_updated = 1_770_000_000` (epoch seconds), one with `input_tokens = 1.5` (REAL), one with `time_created = '2026-11-26 08:00:00'` (no designator) — each in its own session, opt-in, so the canonical run stays green. **US-24 semantics:** the two bad-instant rows are now *skipped* (tallied in `unresolvedInstantCount`); the REAL-token row still aborts the run, so the `withBadRows` run still fails and names `u_bad_real_token`. |
+| `withBadInstants` (US-24) | three in-window rows whose preferred `time_updated` is unresolvable — designator-less text carrying the marker bait, non-integer REAL epoch-seconds `1_770_000_000.5`, and a BLOB — run still `success`, `expectedUnresolved = 3`. Plus `withFirstBadInstant` (an unresolvable-instant row at the lowest rowid — the first row the loop meets — run still succeeds) and `allInstantsUnusable` (every row's preferred instant unresolvable → run `failed`, 0 rows). |
 
 Marker rule (AC-2): the bait string is written into the content columns only — `title`, `prompt`, `response`, `content`, `note`, `summary` on both tables — none of which belongs to a role chain. Metadata columns use fixed generated values (`/fixture/projects/alpha/src`, `fixture-repo-alpha`, `cli`, `default`, `edit`), because ADR-4 and the architecture's Security section allow project/workspace names as rule inputs; they are never stored.
 
@@ -404,6 +415,8 @@ classDiagram
         +promptCountDefaultCount: number
         +skippedRowCount: number
         +straddleRowCount: number
+        +unresolvedInstantCount: number
+        +instantTruncationCount: number
         -options: AgentToolAdapterOptions
     }
     class ResolvedSchema {
@@ -422,6 +435,8 @@ classDiagram
         +resolveTaskType(metadata task config) TaskType
         +deriveSourceId(sessionId model) string
         +toInstantIso(value column) string
+        +toInstantParts(value column) InstantParts
+        +resolveInstantParts(row) InstantParts
     }
     class SourceCopy {
         <<existing>>
@@ -604,8 +619,10 @@ The only data-model-adjacent change is the **optional interface field** `RawUsag
 | Usage table exists but no session table | `sessionTable = null`, no session metadata keys; run succeeds | adapter test |
 | Ambiguous names / odd identifiers (e.g. a column named `a"b`) | `isSafeIdentifier` rejects before any SQL interpolation → the role is treated as unresolved (fail closed), never interpolated | adapter test |
 | Row without a usable model (NULL/blank) | Skipped, `skippedRowCount += 1`; the run does not fail on a roll-up row | map test |
-| `time_updated` integer below `MIN_EPOCH_MILLIS` (epoch seconds) | `AgentToolMapError` naming the column and the "seconds, not milliseconds" reason → run `failed` (loud, rather than 0 rows in 1970) | map test with `withBadRows` |
-| Instant text without a UTC designator | `AgentToolMapError` → run `failed` | map test with `withBadRows` |
+| `time_updated` numeric below `MIN_EPOCH_MILLIS` (epoch seconds, integer or fractional — US-24) | pure parser throws `AgentToolMapError` naming the column and the "seconds, not milliseconds" reason; **the adapter skips the row and tallies `unresolvedInstantCount` — the run continues** (a wholly unusable instant column still fails the run closed) | map test with `withBadRows`/`withBadInstants` + adapter test |
+| Instant text without a UTC designator (US-24) | pure parser throws; **the adapter skips the row and tallies `unresolvedInstantCount`** | map test with `withBadRows`/`withBadInstants` + adapter test |
+| `time_updated` non-integer number ≥ `MIN_EPOCH_MILLIS` (REAL fraction — US-24) | stored truncated toward zero (`instantTruncated`); `instantTruncationCount += 1` on the yielded row | map + import tests on `u_real_fractional` |
+| NaN / ±Infinity / BLOB / boolean instant (US-24) | unresolvable → row skipped and tallied; message names value TYPE only | parser + adapter tests |
 | Token value REAL / string / negative | `AgentToolMapError` naming column + value type; NULL → 0 | map test with `withBadRows` |
 | Breakdown columns present alongside the total | Total wins; breakdowns ignored (never summed in) | map test (`ses_breakdown`) |
 | No count column / NULL count | `prompt_count = 1`, `promptCountDefaultCount += 1` | map test (`ses_nocount`) |
@@ -674,3 +691,4 @@ none. The story implements ADR-3 (adapter behind the shared interface, derived s
 |---|---|
 | Initial version | US-17 design from the approved story, merged US-2/US-3/US-23 code, US-1 §3.1 findings, ADR-3/ADR-4/ADR-6; owner decisions recorded for prompt count, the source column contract and task-column wiring |
 | Status: draft → approved | Owner approved this design and `docs/specs/us-17-agent-tool-adapter.md` on 2026-12-26; no content changed |
+| US-24 update 2026-12-28 (§Row mapping instant row, parser/adapter interfaces and signals, fixture contract, error table) | Sprint-5 start gate: defect 1 (live instant is a non-integer REAL) and defect 2 (the window-check-before-map promise is unreachable for the instant column) recorded by the owner's 2026-12-28 AC-8 run; owner decided skip-with-signal. The owner approved these sections on 2026-12-28 alongside `docs/design/US-24-agent-tool-instant-import.md` and `docs/specs/us-24-agent-tool-instant-import.md` |
