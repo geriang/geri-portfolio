@@ -586,7 +586,7 @@ async function sampleLegendGeometry(page: Page): Promise<LegendSample> {
     const card = rect('.activity-card');
     return { legend: legend.height, grid: grid.height, cardBottom: card.y + card.height };
   });
-  expect(typeof data.legend).toBe('number'); // guard vacuous compares
+  expect(data.legend).toBeGreaterThan(0); // guard vacuous undefined-compares
   return data;
 }
 
@@ -802,25 +802,31 @@ test.describe('UI-8 keep-in-view @700 fine (grid overflows the container)', () =
 
 /* ------------------------------------------------------------------ *
  * UI-2 — the offline band Retry (the "band Retry when present" control
- * the walkthrough's live-state legs cannot reach) is a keyboard tab stop
- * with a ring and a non-empty name, and Enter re-fires the section's
- * own request path. (Shipped US-11 owns Retry's fetch-policy behaviour;
- * this leg only pins it is keyboard-reachable and operable.)
+ * the walkthrough's live-state legs cannot reach): the warning band
+ * (StatusBand) carries the shared ActivityRetryButton, and it must be a
+ * keyboard tab stop with a ring and a non-empty name, operable with
+ * Enter. (Shipped US-11 owns Retry's fetch-policy behaviour; this leg
+ * only pins it is keyboard-reachable and operable.)
  * ------------------------------------------------------------------ */
 test.describe('band Retry keyboard @1440 fine (offline)', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('AC-2: Retry is a named tab stop with a focus ring and activates on Enter', async ({ page }) => {
+  test('AC-2: the warning band Retry control is a named tab stop with a ring and activates on Enter', async ({ page }) => {
     const mouseCalls = attachMouseSpy(page);
-    // abort the first load → the no-copy band with Retry renders (US-11 path)
-    await page.addInitScript(() => window.localStorage.clear());
+    // return visit: a seeded cache + an aborting route → the warning band
+    // (the state where the Retry lives INSIDE .activity-status-band)
+    await page.addInitScript(
+      ([key, value]) => window.localStorage.setItem(key, value),
+      [CACHE_KEY, staleBody()],
+    );
     let requests = 0;
     await page.route(ACTIVITY_URL, route => {
       requests += 1;
       void route.abort('failed').catch(() => undefined);
     });
     await page.goto(HOME_URL);
-    const retry = page.locator('.activity-retry');
+    await expect(page.locator('.activity-status-band--warning')).toBeVisible();
+    const retry = page.locator('.activity-status-band .activity-retry');
     await expect(retry).toBeVisible();
 
     // Tab from the document start until Retry is the focused control

@@ -228,10 +228,18 @@ describe('US-12 arrow navigation (UI-1)', () => {
     grid.appendChild(hostile);
     const before = rovingCells(container);
     expect(before).toHaveLength(1);
-    // Without the handler's indexOf === −1 bail, nextCellIndex throws
-    // RangeError through the dispatch (loudly failing this test) — the
-    // design's "unreachable in-app" claim made executable.
-    expect(fireEvent.keyDown(hostile, { key: 'ArrowRight' })).toBe(false); // swallowed
+    // jsdom routes a THROWING event listener to console.error rather than
+    // re-throwing into dispatchEvent, so the loud pin is the console spy:
+    // without the handler's indexOf === −1 bail, nextCellIndex throws
+    // RangeError through the dispatch and the spy catches it (verified by
+    // deleting the bail — this test then fails).
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(fireEvent.keyDown(hostile, { key: 'ArrowRight' })).toBe(false); // swallowed
+      expect(consoleError).not.toHaveBeenCalled(); // no RangeError through the handler
+    } finally {
+      consoleError.mockRestore();
+    }
     expect(rovingCells(container)).toEqual(before); // the roving pair untouched
     expect(fetchMock).not.toHaveBeenCalled();
   });
