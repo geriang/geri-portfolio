@@ -217,6 +217,24 @@ describe('US-12 arrow navigation (UI-1)', () => {
     expect(fireEvent.keyDown(cell, { key: 'Tab' })).toBe(true); // not preventDefault-ed
     expect(rovingCells(container)).toEqual([cell]); // focus policy untouched
   });
+
+  test('a tampered .activity-cell carrying an UNDRAWN day is swallowed, never crashes (NFR-4)', () => {
+    const { container } = render(<Host />);
+    const grid = container.querySelector<HTMLElement>('.activity-cell-grid');
+    if (grid === null) throw new Error('no cell grid');
+    const hostile = document.createElement('div');
+    hostile.className = 'activity-cell';
+    hostile.setAttribute('data-day', '2030-01-01'); // valid Ymd, NOT in the drawn set
+    grid.appendChild(hostile);
+    const before = rovingCells(container);
+    expect(before).toHaveLength(1);
+    // Without the handler's indexOf === −1 bail, nextCellIndex throws
+    // RangeError through the dispatch (loudly failing this test) — the
+    // design's "unreachable in-app" claim made executable.
+    expect(fireEvent.keyDown(hostile, { key: 'ArrowRight' })).toBe(false); // swallowed
+    expect(rovingCells(container)).toEqual(before); // the roving pair untouched
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('US-12 Enter/Space pin via US-7 (AC-1)', () => {

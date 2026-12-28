@@ -695,7 +695,163 @@ test.describe('UI-9 — R-L reserved heights identical across the six states', (
         expect(samples[state].legend, `R-L height in state ${state}`).toBe(tier.legend);
         // the grid block above never moves (±0 against the loading sample)
         expect(samples[state].grid, `grid block in state ${state}`).toBe(samples.loading.grid);
+        // …and neither does the card layout below (UI-9, ±0): every block
+        // between keeps its reserved height in every state (the shipped
+        // US-11 geometry gate asserts the same pin for the band)
+        expect(samples[state].cardBottom, `card bottom in state ${state}`).toBe(samples.loading.cardBottom);
       }
     });
   }
+});
+
+/* ------------------------------------------------------------------ *
+ * UI-8 — the arrow-movement keep-in-view. The scroll container starts
+ * parked far right (last drawn day); walking left with the §6 key map
+ * must keep each newly focused cell FULLY visible inside the container
+ * (within the 2 px padding) by direct `scrollLeft` assignment, with the
+ * page itself never scrolling and no animation under reduced motion.
+ * This is the arrow-movement path (ActivityGrid keydown), not the US-7
+ * pin effect the shipped activity.spec/day-details.spec park cases cover.
+ * Sampled at 700 px fine — the narrowest FINE tier where the 53-week
+ * grid genuinely overflows its container (at 1440 the card is wide
+ * enough that scrollWidth − clientWidth is 0 and keep-in-view could
+ * pass vacuously; below 700 the shipped coarse tiers take over).
+ * ------------------------------------------------------------------ */
+test.describe('UI-8 keep-in-view @700 fine (grid overflows the container)', () => {
+  test.use({ viewport: { width: 700, height: 900 } });
+
+  test('AC-1/AC-2: every arrow-focused cell lands fully visible in the container; scrollY fixed; reduced-motion identical', async ({ page }) => {
+    test.setTimeout(120_000);
+    const mouseCalls = attachMouseSpy(page);
+    await mockActivity(page);
+    await settle(page);
+
+    const days = enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
+    const startWeekday = weekdayOfYmd(days[0]);
+    const lastColumn = Math.floor((startWeekday + days.length - 1) / 7);
+
+    // park the grid fully in the viewport, then fix the scrollY baseline
+    await page.evaluate(() => {
+      document.querySelector('.activity-grid-block')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+    const roving = page.locator('.activity-cell[tabindex="0"]');
+    await expect(roving).toHaveCount(1);
+    await roving.focus();
+    const baselineY = await page.evaluate(() => window.scrollY);
+
+    // press one §6 key, then read focus + focus-visibility + scroll together
+    const press = async (key: string): Promise<string | null> => {
+      await page.keyboard.press(key);
+      const state = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (el === null) throw new Error('nothing focused after key');
+        const cont = el.closest('.activity-grid-scroll');
+        if (cont === null) throw new Error('focused cell is not in the scroll container');
+        const cr = cont.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        return {
+          day: el.getAttribute('data-day'),
+          scrollY: window.scrollY,
+          // fully visible inside the container within the 2 px padding
+          fits: er.left >= cr.left - 2 && er.right <= cr.right + 2,
+        };
+      });
+      expect(state.scrollY, `scrollY stays put through ${key}`).toBe(baselineY);
+      expect(state.fits, `focused cell ${state.day} fully visible through ${key}`).toBe(true);
+      return state.day;
+    };
+
+    // the container starts parked far right; the initial focused cell fits
+    const parked = await page.evaluate(() => {
+      const c = document.querySelector<HTMLElement>('.activity-grid-scroll');
+      if (c === null) throw new Error('no scroll container');
+      return { left: c.scrollLeft, max: c.scrollWidth - c.clientWidth };
+    });
+    expect(Math.abs(parked.left - parked.max)).toBeLessThanOrEqual(1);
+    expect(parked.max - parked.left).toBeGreaterThanOrEqual(0);
+    // it really scrolls sideways (else keep-in-view is vacuous)
+    expect(parked.max).toBeGreaterThan(0);
+
+    // Home to the column top, walk back to the FIRST column: each focused
+    // cell must arrive fully visible (keep-in-view assignment per press).
+    await press('Home');
+    for (let column = 0; column < lastColumn; column += 1) {
+      expect(await press('ArrowLeft')).not.toBeNull();
+    }
+    // we are on the first column now, its top cell fully visible (fits above)
+    // walk back to the right likewise (ArrowRight), same invariant
+    for (let column = 0; column < lastColumn; column += 1) {
+      expect(await press('ArrowRight')).not.toBeNull();
+    }
+    expect(mouseCalls.filter(c => c === 'click' || c === 'tap' || c === 'down')).toEqual([]);
+  });
+
+  test('AC-1 keep-in-view is animation-free under prefers-reduced-motion', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockActivity(page);
+    await settle(page);
+    // the shipped US-6 motion gate proves the pulse-off here; the keep-in-view
+    // assignment is a direct scrollLeft write (never scroll()/smooth), so the
+    // computed scroll behaviour of the container must be `auto`, never smooth.
+    const behavior = await page
+      .locator('.activity-grid-scroll')
+      .evaluate(el => getComputedStyle(el).scrollBehavior);
+    expect(behavior).toBe('auto');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * UI-2 — the offline band Retry (the "band Retry when present" control
+ * the walkthrough's live-state legs cannot reach) is a keyboard tab stop
+ * with a ring and a non-empty name, and Enter re-fires the section's
+ * own request path. (Shipped US-11 owns Retry's fetch-policy behaviour;
+ * this leg only pins it is keyboard-reachable and operable.)
+ * ------------------------------------------------------------------ */
+test.describe('band Retry keyboard @1440 fine (offline)', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('AC-2: Retry is a named tab stop with a focus ring and activates on Enter', async ({ page }) => {
+    const mouseCalls = attachMouseSpy(page);
+    // abort the first load → the no-copy band with Retry renders (US-11 path)
+    await page.addInitScript(() => window.localStorage.clear());
+    let requests = 0;
+    await page.route(ACTIVITY_URL, route => {
+      requests += 1;
+      void route.abort('failed').catch(() => undefined);
+    });
+    await page.goto(HOME_URL);
+    const retry = page.locator('.activity-retry');
+    await expect(retry).toBeVisible();
+
+    // Tab from the document start until Retry is the focused control
+    await resetTabStart(page);
+    let reachedRetry = false;
+    let ring = 'none';
+    let ringWidth = '0px';
+    let name = '';
+    for (let i = 0; i < 120; i += 1) {
+      await page.keyboard.press('Tab');
+      const stop = await focusInfo(page);
+      if (stop.cls.includes('activity-retry')) {
+        reachedRetry = true;
+        ring = stop.ring;
+        ringWidth = stop.ringWidth;
+        name = stop.name;
+        break;
+      }
+      if (stop.key !== -1 && stop.tag === 'BODY') break;
+    }
+    expect(reachedRetry, 'Retry is reachable by Tab alone').toBe(true);
+    expect(name.length, 'Retry has an accessible name').toBeGreaterThan(0);
+    expect(ring, 'Retry shows a focus ring').not.toBe('none');
+    expect(parseFloat(ringWidth), 'Retry ring width ≥ 2 px').toBeGreaterThanOrEqual(2);
+
+    // Enter activates it (fires the section request path again)
+    const before = requests;
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => requests, { timeout: 5_000 })
+      .toBeGreaterThan(before);
+    expect(mouseCalls.filter(c => c === 'click' || c === 'tap')).toEqual([]);
+  });
 });

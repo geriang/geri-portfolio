@@ -1267,6 +1267,12 @@
   .activity-table tbody tr {
     display: table-row;
   }
+  /* §5 Data table hover row highlight (approved screen: cosmetic, no
+     geometry effect). The sticky Date cell keeps its own surface fill
+     there — its declared background suppresses the row tint. */
+  .activity-table tbody tr:hover {
+    background-color: var(--a-raised);
+  }
   .activity-table th,
   .activity-table td {
     display: table-cell;

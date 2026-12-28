@@ -278,7 +278,16 @@ export function ActivityGrid({
       }
       event.preventDefault();
       const days = cells.map(cell => cell.day);
-      const next = nextCellIndex(days, days.indexOf(day), event.key as GridNavKey);
+      const index = days.indexOf(day);
+      if (index === -1) {
+        // Defensive (design Error-handling: unreachable in-app): a
+        // tampered .activity-cell node carrying a well-formed but UNDRAWN
+        // day is not ours — the key is swallowed (preventDefault above),
+        // never fed to nextCellIndex as -1, so no RangeError reaches the
+        // console (NFR-4).
+        return;
+      }
+      const next = nextCellIndex(days, index, event.key as GridNavKey);
       const target = days[next];
       if (target === day) {
         return; // boundary: the key is swallowed, focus stays put

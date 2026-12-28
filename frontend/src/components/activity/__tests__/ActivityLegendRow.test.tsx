@@ -99,15 +99,14 @@ const rangeLines = (container: HTMLElement): string[] =>
 describe('AC-5 legend text (both measures + zero rows)', () => {
   for (const measure of ['tokens', 'prompts'] as const) {
     test(`the five range lines equal the levelFor buckets with the ${measure} unit in every line`, () => {
-      const cells = measure === 'tokens' ? CELLS : CELLS;
       const { container } = renderRow({
-        cells,
-        quartiles: quartilesFor(cells, measure),
+        cells: CELLS, // the same drawn cells; the measure selects which value ranges on
+        quartiles: quartilesFor(CELLS, measure),
         measure,
       });
       const lines = rangeLines(container);
       expect(lines).toHaveLength(5);
-      expect(lines).toEqual(expectedLines(cells, measure));
+      expect(lines).toEqual(expectedLines(CELLS, measure));
       expect(lines[0]).toBe(LEGEND_NONE);
       for (const line of lines.slice(1)) {
         expect(line).not.toBe(LEGEND_NO_RANGE);
