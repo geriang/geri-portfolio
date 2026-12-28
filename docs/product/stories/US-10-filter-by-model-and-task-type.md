@@ -1,6 +1,6 @@
 # US-10: Filter by model and by task type
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor to the portfolio, I want to filter the activity section by a single model or a single task type (both together at most one of each, combined with AND), so that I can see how much of the owner's recorded usage — heatmap shading, day details, totals, streaks and splits — belongs to one model or one kind of work.

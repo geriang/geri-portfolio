@@ -1,6 +1,6 @@
 # sprint-5
 
-Status: draft
+Status: approved
 
 ## Goal
 
