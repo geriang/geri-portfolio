@@ -2,22 +2,33 @@
  * US-6 presentational day grid (design §Modules + Grid geometry) + US-7
  * interaction seams (design §Modules). One span per served calendar day
  * with stable `data-day`/`data-level` hooks; background comes only from
- * the token facade's `heatColor` (AC-4). The scroll container is the
- * single positioned focusable region (tabIndex 0, role group, approved
- * OQ-U6-4 label) and parks far right at the most recent week with a
- * direct scrollLeft assignment — instant in every motion mode (UI-7);
- * never a smooth scroll call.
+ * the token facade's `heatColor` (AC-4). The scroll container parks far
+ * right at the most recent week with a direct scrollLeft assignment —
+ * instant in every motion mode (UI-7); never a smooth scroll call.
+ * (US-12: it is no longer focusable — the roving grid cell is the tab
+ * stop.)
  *
- * US-7 adds: cells are programmatically focusable (tabIndex -1 — US-12
- * replaces with roving tabindex), the cell grid carries ONE delegated
- * handler set (pointerover/out, focus/blur, click) resolving the cell via
+ * US-7 adds: the cell grid carries ONE delegated handler set
+ * (pointerover/out, focus/blur, click, keydown) resolving the cell via
  * closest('.activity-cell') behind an isValidYmd gate, the preview
  * tooltip mounts after the cell grid (portal lives in DayPreview), and a
  * pinned day's cell is scrolled into view by direct scrollLeft
  * assignment inside its own container only.
+ *
+ * US-12 turns the cell grid into the §6 ARIA grid: role="grid" (named
+ * GRID_NAME) with up to seven row-major role="row" wrappers (display:
+ * contents — cells stay direct grid items, omitted when a weekday has no
+ * drawn cell) and role="gridcell" cells carrying §6 accessible names,
+ * explicit gridRowStart/gridColumnStart (the coordinates auto-flow
+ * resolved) and the ROVING tabindex (the active cell is 0, initially the
+ * last drawn day; the scroll container's US-6 tab stop is absorbed per
+ * OQ-U6-1). The delegated keydown drives gridKeyboard (nav keys move
+ * focus + keep it visible by direct scrollLeft assignment; Enter/Space
+ * pin through US-7's controls.activate — spans never synthesise click
+ * from keys, so no double activation).
  */
-import { useCallback, useEffect, useRef } from 'react';
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { isValidYmd, monthOfYmd, weekdayOfYmd } from './dayGrid';
 import type { DayCell, Ymd } from './dayGrid';
 import { levelFor } from './intensity';
@@ -25,13 +36,32 @@ import type { Quartiles } from './intensity';
 import { DEFAULT_MEASURE } from './measure';
 import type { Measure } from './measure';
 import { heatColor, tokenValue } from './activityTokens';
-import { GRID_LABEL } from './activityCopy';
-import { detailFor } from './dayDetails';
+import { GRID_NAME, cellName, cellNameEmpty } from './activityCopy';
+import { detailFor, formatCount, formatDayLabel } from './dayDetails';
 import type { DayDetail } from './dayDetails';
 import type { DayDetailsControls } from './useDayDetails';
 import { DayPreview } from './DayPreview';
 import { TOOLTIP_ID } from './DayPreview';
 import { scrollForPin } from './overlayPlacement';
+import { GRID_ACTIVATE_KEYS, GRID_NAV_KEYS, nextCellIndex, weekColumnOf } from './gridKeyboard';
+import type { GridNavKey } from './gridKeyboard';
+
+/** The fixed post-Retry focus selector (OQ-U12-2 — no attribute interpolation). */
+const ROVING_CELL_SELECTOR = '[data-day][tabindex="0"]';
+
+/**
+ * Focus the grid's active (roving tabIndex 0) cell inside `container` —
+ * the OQ-U12-2 post-Retry target. Queries the FIXED selector
+ * '[data-day][tabindex="0"]' inside the container (no attribute
+ * interpolation), focuses it when found; no-ops on null container, no
+ * cell or skeleton — focus is never thrown to body.
+ */
+export function focusActiveGridCell(container: HTMLElement | null): void {
+  if (container === null) {
+    return;
+  }
+  container.querySelector<HTMLElement>(ROVING_CELL_SELECTOR)?.focus();
+}
 
 export interface ActivityGridProps {
   cells: DayCell[];
@@ -220,6 +250,72 @@ export function ActivityGrid({
     [controls],
   );
 
+  // US-12 roving tabindex (design §DOM/ARIA contracts): the active cell is
+  // one derived expression — stored value while it is still a drawn day,
+  // else the last drawn day (initial value, stale-cells fallback and
+  // re-render persistence in one place; the measure prop cannot reset it).
+  const [activeDay, setActiveDay] = useState<Ymd | null>(null);
+
+  // One delegated keydown joins the US-7 handler set (design Delegation
+  // table): nav keys resolve the target through gridKeyboard, swap the
+  // roving pair, focus it and keep it visible with the same direct-
+  // scrollLeft contract the pin effect uses; Enter/Space pin exactly once
+  // through controls.activate (spans synthesise no click from keys).
+  const handleKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+      const day = dayFromEvent(event.target);
+      if (day === null) {
+        return;
+      }
+      if ((GRID_ACTIVATE_KEYS as readonly string[]).includes(event.key)) {
+        // Space would scroll the page; the pin stays US-7's alone.
+        event.preventDefault();
+        controls.activate(day);
+        return;
+      }
+      if (!(GRID_NAV_KEYS as readonly string[]).includes(event.key)) {
+        return; // Tab leaves; Escape is answered by the card-level handler.
+      }
+      event.preventDefault();
+      const days = cells.map(cell => cell.day);
+      const next = nextCellIndex(days, days.indexOf(day), event.key as GridNavKey);
+      const target = days[next];
+      if (target === day) {
+        return; // boundary: the key is swallowed, focus stays put
+      }
+      setActiveDay(target);
+      const el = scrollRefCurrent.current;
+      const cellEl = el === null ? null : el.querySelector<HTMLElement>(`[data-day="${target}"]`);
+      if (el === null || cellEl === null) {
+        return;
+      }
+      cellEl.focus();
+      // keep-in-view: identical maths to the pin effect above — direct
+      // scrollLeft assignment, instant in every motion mode, the page
+      // itself never scrolls (UI-8).
+      const view = el.getBoundingClientRect();
+      const cellRect = cellEl.getBoundingClientRect();
+      el.scrollLeft = scrollForPin(
+        el.scrollLeft,
+        el.scrollWidth,
+        el.clientWidth,
+        cellRect.left - view.left + el.scrollLeft,
+        cellRect.width,
+        PIN_MARGIN,
+      );
+    },
+    [cells, controls, scrollRefCurrent],
+  );
+
+  // The one derived active-cell expression (measure switches cannot reset it).
+  const drawnDays = cells.map(cell => cell.day);
+  const activeCell =
+    activeDay !== null && drawnDays.includes(activeDay)
+      ? activeDay
+      : cells.length === 0
+        ? null
+        : cells[cells.length - 1].day;
+
   // Preview anchor lookup — previewDay is isValidYmd-proven before mount,
   // so the unquoted attribute selector is injection-safe.
   const getAnchor = useCallback(
@@ -256,6 +352,32 @@ export function ActivityGrid({
     }
   });
 
+  // Row-major grouping for the role="row" wrappers (Sunday-first): one
+  // entry per weekday that has at least one drawn cell — empty weekdays
+  // are OMITTED, mirroring today's flat DOM where those cells simply do
+  // not exist (an empty trailing row would trip axe's aria-required-
+  // children). Cells keep their original drawn-array index so the
+  // explicit column placement equals what auto-flow resolved.
+  const rowGroups: Array<{ weekday: number; entries: Array<{ cell: DayCell; index: number }> }> = [];
+  {
+    const byWeekday = new Map<number, Array<{ cell: DayCell; index: number }>>();
+    cells.forEach((cell, index) => {
+      const weekday = weekdayOfYmd(cell.day);
+      const bucket = byWeekday.get(weekday);
+      if (bucket === undefined) {
+        byWeekday.set(weekday, [{ cell, index }]);
+      } else {
+        bucket.push({ cell, index });
+      }
+    });
+    for (let weekday = 0; weekday <= 6; weekday += 1) {
+      const entries = byWeekday.get(weekday);
+      if (entries !== undefined) {
+        rowGroups.push({ weekday, entries });
+      }
+    }
+  }
+
   return (
     <div className="activity-grid-flex">
       <div className="activity-weekday-col" aria-hidden={true}>
@@ -265,13 +387,7 @@ export function ActivityGrid({
           </span>
         ))}
       </div>
-      <div
-        className="activity-grid-scroll"
-        tabIndex={0}
-        role="group"
-        aria-label={GRID_LABEL}
-        ref={scrollRefCurrent}
-      >
+      <div className="activity-grid-scroll" ref={scrollRefCurrent}>
         <div className="activity-canvas">
           <div className="activity-month-row" aria-hidden={true}>
             {monthLabels.map(entry => (
@@ -288,32 +404,52 @@ export function ActivityGrid({
           </div>
           <div
             className="activity-cell-grid"
+            role="grid"
+            aria-label={GRID_NAME}
             onPointerOver={handlePointerOver}
             onPointerOut={handlePointerOut}
             onFocus={handleFocus}
             onBlur={handleBlur}
             onClick={handleClick}
+            onKeyDown={handleKeyDown}
           >
-            {cells.map((cell, index) => {
-              const level = levelFor(cell, quartiles, measure);
-              const style: CSSProperties =
-                index === 0
-                  ? { backgroundColor: heatColor(level), gridRowStart: startWeekday + 1 }
-                  : { backgroundColor: heatColor(level) };
-              return (
-                <span
-                  key={cell.day}
-                  data-day={cell.day}
-                  data-level={level}
-                  tabIndex={-1}
-                  aria-describedby={previewDay === cell.day ? TOOLTIP_ID : undefined}
-                  className={
-                    'activity-cell' + (cell.day === pinnedDay ? ' activity-cell--pinned' : '')
-                  }
-                  style={style}
-                />
-              );
-            })}
+            {rowGroups.map(group => (
+              <div key={group.weekday} className="activity-cell-row" role="row">
+                {group.entries.map(({ cell, index }) => {
+                  const level = levelFor(cell, quartiles, measure);
+                  const dayLabel = formatDayLabel(cell.day);
+                  return (
+                    <span
+                      key={cell.day}
+                      data-day={cell.day}
+                      data-level={level}
+                      role="gridcell"
+                      aria-label={
+                        cell.isEmpty
+                          ? cellNameEmpty(dayLabel)
+                          : cellName(dayLabel, formatCount(cell.tokens), formatCount(cell.prompts))
+                      }
+                      // US-12 roving tabindex: exactly the active cell is
+                      // in the tab order (§6 "365 cells should not each be
+                      // an announced tab stop").
+                      tabIndex={cell.day === activeCell ? 0 : -1}
+                      aria-describedby={previewDay === cell.day ? TOOLTIP_ID : undefined}
+                      className={
+                        'activity-cell' + (cell.day === pinnedDay ? ' activity-cell--pinned' : '')
+                      }
+                      // Explicit placement: the same coordinates auto-flow
+                      // resolved (row = weekday+1, column = week+1), so the
+                      // display:contents wrappers change no geometry.
+                      style={{
+                        backgroundColor: heatColor(level),
+                        gridRowStart: weekdayOfYmd(cell.day) + 1,
+                        gridColumnStart: weekColumnOf(index, startWeekday) + 1,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            ))}
           </div>
           {previewDay !== null ? (
             <DayPreview key={previewDay} detail={detailFor(details, previewDay)} getAnchor={getAnchor} />

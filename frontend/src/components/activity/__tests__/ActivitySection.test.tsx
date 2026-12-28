@@ -143,7 +143,9 @@ describe('AC-3: one cell per served day from the fixture', () => {
     const days = cellDays(container);
     const expected = enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
     expect(days).toHaveLength(366);
-    expect(days).toEqual(expected);
+    // US-12: the cell grid renders row-major inside the role="row"
+    // wrappers, so document order is weekday-first — compare the set.
+    expect([...days].sort()).toEqual(expected);
 
     // rendered set == payload day_local set ∪ fills == the full range
     const payloadDays = new Set(fixturePayload().rows.map(r => r.day_local));
@@ -167,10 +169,19 @@ describe('AC-3: one cell per served day from the fixture', () => {
     }
   });
 
-  test('first cell carries the weekday gridRowStart of the range start (no phantom cells)', async () => {
+  test('the range-start cell carries its weekday row and the first week column (no phantom cells)', async () => {
     const container = await renderReady();
-    const first = cellEls(container)[0];
-    expect(first.style.gridRowStart).toBe(String(weekdayOfYmd(FIXTURE_FROM_DAY) + 1));
+    // US-12 row-major DOM: the range start is no longer the first node,
+    // so its placement is asserted explicitly (auto-flow's coordinates).
+    const start = container.querySelector<HTMLElement>(`[data-day="${FIXTURE_FROM_DAY}"]`);
+    expect(start).not.toBeNull();
+    expect((start as HTMLElement).style.gridRowStart).toBe(String(weekdayOfYmd(FIXTURE_FROM_DAY) + 1));
+    expect((start as HTMLElement).style.gridColumnStart).toBe('1');
+    // no cell sits before the first week column (the startWeekday offset
+    // stays empty rather than filled with phantom cells).
+    for (const el of cellEls(container)) {
+      expect(Number(el.style.gridColumnStart)).toBeGreaterThanOrEqual(1);
+    }
   });
 
   test('a row with a malformed (marker) day_local is dropped; all 366 real days still render', async () => {
@@ -314,7 +325,8 @@ describe('AC-5: exactly one parameterless request per page load', () => {
     const { container } = render(<ActivitySection />);
     await waitFor(() => expect(cellEls(container).length).toBeGreaterThan(300));
     const today = todayInTimeZone(new Date());
-    expect(cellDays(container)).toEqual(enumerateDays(addMonths(today, -12), today));
+    // US-12 row-major document order — compare the set (see AC-3 case).
+    expect([...cellDays(container)].sort()).toEqual(enumerateDays(addMonths(today, -12), today));
     for (const el of cellEls(container)) {
       expect(el.getAttribute('data-level')).toBe('0');
       expect(el.style.backgroundColor).toBe(cssColor(heatColor(0)));

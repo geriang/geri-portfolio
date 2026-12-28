@@ -47,6 +47,26 @@ expect.extend(toHaveNoViolations); // jest-axe exports the matcher map (its READ
 
 process.env.NEXT_PUBLIC_API_URL = 'http://api.test';
 
+/* jsdom has no matchMedia; US-12 put the grid cell into the tab order, so
+   a Tab walk now reaches the cell focus delegation (isFinePointer gate).
+   Stub it as the shipped DayDetails suite does. */
+beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query === '(pointer: fine)',
+      media: query,
+      onchange: null,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }),
+  });
+});
+
 describe('US-9 approved copy (design-system §9 / screen microcopy pins)', () => {
   const designSystem = fs.readFileSync(
     path.join(__dirname, '../../../../../docs/ux/design-system.md'),

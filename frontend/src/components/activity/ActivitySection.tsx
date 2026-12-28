@@ -21,7 +21,7 @@ import { computeStreaks, computeTotals } from './summaryStats';
 import { computeSplits } from './splits';
 import { DEFAULT_MEASURE, measureValue } from './measure';
 import type { Measure } from './measure';
-import { ActivityGrid } from './ActivityGrid';
+import { ActivityGrid, focusActiveGridCell } from './ActivityGrid';
 import { ActivitySkeleton } from './ActivitySkeleton';
 import { SummaryTiles } from './SummaryTiles';
 import { MeasureToolbar } from './MeasureToolbar';
@@ -69,18 +69,21 @@ export default function ActivitySection(): React.JSX.Element {
   const state = view.state;
   const dayDetails = useDayDetails();
 
-  // US-11 (design §Post-Retry focus policy): the grid's scroll container
-  // is the focus target after a SUCCESSFUL Retry (existing US-6 tab stop —
-  // its accessible name is read on focus); the wasRetrying edge means the
-  // first ready paint never steals focus. On failure focus never left the
-  // button (aria-disabled), so no refocus code exists for that leg.
+  // US-11 (design §Post-Retry focus policy) as amended by US-12 screen
+  // OQ-U12-2 (owner-approved): the grid's scroll container lost its tab
+  // stop, so the focus target after a SUCCESSFUL Retry is the grid's
+  // ACTIVE CELL inside that container (focusActiveGridCell no-ops when
+  // there is none — focus is never thrown to body). The wasRetrying edge
+  // means the first ready paint never steals focus. On failure focus
+  // never left the button (aria-disabled), so no refocus code exists for
+  // that leg.
   const gridScrollRef = useRef<HTMLDivElement | null>(null);
   const wasRetryingRef = useRef(false);
   useEffect(() => {
     if (!view.retrying && wasRetryingRef.current) {
       wasRetryingRef.current = false;
       if (state.status === 'ready' && state.source === 'live') {
-        gridScrollRef.current?.focus();
+        focusActiveGridCell(gridScrollRef.current);
       }
     } else if (view.retrying) {
       wasRetryingRef.current = true;
