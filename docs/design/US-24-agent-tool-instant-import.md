@@ -92,9 +92,11 @@ flowchart LR
         uc2(["UC-2 Skip an unresolvable instant, keep the run (FR-15)"])
         uc3(["UC-3 Fail closed on a wholly unusable instant column (NFR-12)"])
         uc4(["UC-4 Repeat or overlap the import (FR-17)"])
+        uc5(["UC-5 Import the real database with the probe pass (AC-7, Manual)"])
     end
     owner --- uc1
     owner --- uc2
+    owner --- uc5
     agentNode --- uc1
     agentNode --- uc2
     agentNode --- uc4
@@ -118,7 +120,7 @@ flowchart LR
 export interface InstantParts {
   /** ISO-8601 UTC string, whole milliseconds. */
   iso: string;
-  /** True only when a numeric value carried a sub-millisecond fraction that was truncated toward zero. */
+  /** True only when the stored value differed from the value used; computed as `Number(raw) !== trunc` so an accepted integral bigint reports false. */
   truncated: boolean;
 }
 
@@ -126,7 +128,7 @@ export interface InstantParts {
  * Widen of the merged toInstantIso accept-set. A value is resolvable when it is
  *   - a string matching the existing UTC-designator rule  -> { iso: value, truncated: false }
  *   - a finite number | bigint whose Math.trunc value is an integer
- *       >= MIN_EPOCH_MILLIS and inside the Date range      -> { iso, truncated: raw !== truncated }
+ *       >= MIN_EPOCH_MILLIS and inside the Date range  -> { iso, truncated: Number(raw) !== trunc }
  * Everything else (NaN, ±Infinity, non-designator text, values below MIN after
  * truncation, BLOB/Buffer, boolean, null/undefined, objects) throws
  * AgentToolMapError naming the column and the value TYPE only.

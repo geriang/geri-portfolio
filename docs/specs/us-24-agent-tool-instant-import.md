@@ -76,7 +76,7 @@ Ordered; run everything from `backend/` unless stated. Tests create databases on
 - Integration (`tests/agentToolImport.test.ts`, tasks 5–6): the two named REAL pins row-by-row + `typeof()` REAL proof; success/exit-0 runs with unresolvable rows; fail-closed run fields; marker byte scan (db + sidecars + stdout + stderr + `import_run.error`) with the bait **inside instant values**; re-run/overlap `COUNT(*)` + per-day `SUM` snapshots; CLI success line with the new optional suffixes; `tests/cli.test.ts` unmodified as the opencode regression gate. → AC-1, AC-2, AC-3, AC-4, AC-5, AC-6.
 - Coverage (task 7 → AC-6): Jest path-glob ≥ 80 % lines on `agentToolMap.ts` and `agentToolAdapter.ts` (existing gates), full suite green, US-17 suite edits confined (OQ-1).
 - Manual (task 9 → AC-7): owner's host — probe snapshot before import, import exit 0 with `events_written > 0`, counts/shapes only.
-- Criterion map: AC-1→2/3/4/5/6a; AC-2→2/3/6a; AC-3→2/4/6b/6c; AC-4→2/4/5/6d; AC-5→6e; AC-6→5/7/8; AC-7→9 (Manual); all→8.
+- Criterion map: AC-1→2/3/4/6a; AC-2→2/3/6a; AC-3→2/4/6b/6c; AC-4→2/4/5/6d; AC-5→6e; AC-6→5/7/8; AC-7→9 (Manual); all→8.
 
 ## Assumptions
 
