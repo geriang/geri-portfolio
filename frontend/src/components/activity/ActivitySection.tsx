@@ -22,6 +22,9 @@ import { computeSplits } from './splits';
 import { DEFAULT_MEASURE, measureValue } from './measure';
 import type { Measure } from './measure';
 import { ActivityGrid, focusActiveGridCell } from './ActivityGrid';
+import { ActivityLegendRow } from './ActivityLegendRow';
+import { ActivityDataTable } from './ActivityDataTable';
+import { buildTableRows } from './dayTable';
 import { ActivitySkeleton } from './ActivitySkeleton';
 import { SummaryTiles } from './SummaryTiles';
 import { MeasureToolbar } from './MeasureToolbar';
@@ -136,6 +139,9 @@ export default function ActivitySection(): React.JSX.Element {
         'task_type',
         measure,
       ),
+      // US-12: the table alternative over the SAME parsed payload rows
+      // (ADR-5 — opening the table renders these, it never re-fetches).
+      tableRows: buildTableRows(state.payload.rows),
     };
   }, [state, measure]);
 
@@ -151,6 +157,24 @@ export default function ActivitySection(): React.JSX.Element {
     }
     setMeasure(next);
     setAnnouncement(next === 'tokens' ? SHOWING_TOKENS : SHOWING_PROMPTS);
+  };
+
+  // US-12: the SCR-4 disclosure. The state lives in the section because
+  // the toggle (R-L) and the table (SCR-4) are sibling blocks; the toggle
+  // node is reached through a lent ref (the US-11 gridScrollRef posture,
+  // mirrored direction) so a collapse can ALWAYS restore focus. Memory
+  // only — a reload resets it (screen Interactions: no persisted state).
+  const [tableOpen, setTableOpen] = useState(false);
+  const tableToggleRef = useRef<HTMLButtonElement | null>(null);
+  const toggleTable = (): void => {
+    const collapsing = tableOpen;
+    setTableOpen(!collapsing);
+    // The toggle never unmounts, so focusing it is safe in both
+    // directions; on collapse this is what keeps focus off <body> when
+    // the table node is removed under the active element (flows F-6).
+    if (collapsing) {
+      tableToggleRef.current?.focus();
+    }
   };
 
   return (
@@ -214,6 +238,33 @@ export default function ActivitySection(): React.JSX.Element {
               <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} measure={measure} scrollRef={gridScrollRef} />
             )}
           </div>
+          {/*
+           * R-L: the legend + table-toggle row (US-12 AC-5, screen OQ-U12-4
+           * owner-approved): RESERVED-BUT-EMPTY during loading and the
+           * no-copy unavailable state — hidden-but-reserved like the band
+           * and totals blocks. Ready renders the five range lines plus the
+           * §5 toggle with the section's lent ref.
+           */}
+          {model === null ? (
+            <div className="activity-legend-row" />
+          ) : (
+            <ActivityLegendRow
+              cells={model.cells}
+              quartiles={model.quartiles}
+              measure={measure}
+              tableOpen={tableOpen}
+              onToggleTable={toggleTable}
+              toggleRef={tableToggleRef}
+            />
+          )}
+          {/*
+           * SCR-4: the disclosure-gated table (owner answer — NOT rendered
+           * while collapsed), mounted directly after R-L and before the
+           * day-details block so DOM order equals the approved focus
+           * order (screen Accessibility). User-initiated growth: the
+           * height is deliberately not reserved.
+           */}
+          {model === null || !tableOpen ? null : <ActivityDataTable rows={model.tableRows} />}
           {/*
            * R2: the reserved details block (AC-5). EMPTY during loading —
            * no card, no text — so US-6's loading-state textContent
