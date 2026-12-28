@@ -49,10 +49,11 @@ export function legendRanges(
     if (value < lows[slot]) lows[slot] = value;
     if (value > highs[slot]) highs[slot] = value;
   }
-  return [1, 2, 3, 4].map(level => {
+  const rangeAt = (level: number): LegendRange => {
     const slot = level - 1;
     return lows[slot] === Number.POSITIVE_INFINITY
       ? NO_RANGE
       : { min: lows[slot], max: highs[slot] };
-  }) as readonly [LegendRange, LegendRange, LegendRange, LegendRange];
+  };
+  return [rangeAt(1), rangeAt(2), rangeAt(3), rangeAt(4)];
 }

@@ -88,7 +88,14 @@ test('AC-3: fixture renders 366 ordered data-day cells with level-0 fills', asyn
   await expect(page.locator('[data-day]')).toHaveCount(366);
 
   const cellsInfo = await cells(page);
-  expect(cellsInfo.map(c => c.day)).toEqual(enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY));
+  // US-12: the cell grid renders row-major inside its role="row" wrappers
+  // (display: contents), so document order is weekday-row major while the
+  // resolved visual grid stays date order (explicit grid-row/grid-column).
+  // Compare the day SET and pin uniqueness (same adaptation the RTL
+  // ActivitySection AC-3 case took in US-12 task 6).
+  const days = cellsInfo.map(c => c.day);
+  expect(new Set(days).size).toBe(366);
+  expect([...days].sort()).toEqual([...enumerateDays(FIXTURE_FROM_DAY, FIXTURE_TO_DAY)].sort());
 
   const totals = fixtureDayTotals();
   const level0 = cssColor(heatColor(0));
