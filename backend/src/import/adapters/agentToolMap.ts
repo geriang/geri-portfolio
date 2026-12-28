@@ -16,8 +16,15 @@ import { TaskRulesConfig } from '../taskRules';
  * (title, prompt, response, content, summary, note) are never resolved onto
  * these shapes at all, so prompt text cannot reach a record (BR-1, AC-2).
  *
- * Every error message carries a row label, a column role and a VALUE TYPE
- * (or a string length) — never a source value (NFR-5).
+ * Instant contract (US-24): a value is resolvable when it is a string with a
+ * UTC designator, or a finite number/bigint whose value truncated toward zero
+ * is >= MIN_EPOCH_MILLIS and inside the Date range; the stored instant is that
+ * truncated value (`InstantParts.truncated` reports when they differ). A value
+ * this parser cannot resolve is NOT a run failure: the adapter skips the row
+ * and tallies it in a numeric signal (skip-with-signal), while a wholly
+ * unusable instant column still fails closed in the adapter. Every error
+ * message carries a row label, a column role and a VALUE TYPE (or a string
+ * length) — never a source value (NFR-5).
  */
 
 /** The --tool name and usage_event.tool value (aliased per the backlog header). */
@@ -85,6 +92,19 @@ export interface MappedRow {
   straddlesMidnight: boolean;
   /** prompt_count came from the default, not from a count column. */
   usedPromptCountDefault: boolean;
+  /** US-24: the stored instant was truncated toward zero from a sub-millisecond fraction. */
+  instantTruncated: boolean;
+}
+
+/**
+ * US-24: the parse result of one instant value. `truncated` is true only when
+ * the value stored differs from the value the source carried — computed as
+ * `Number(raw) !== trunc`, so an accepted integral bigint reports false.
+ */
+export interface InstantParts {
+  /** ISO-8601 UTC string, whole milliseconds. */
+  iso: string;
+  truncated: boolean;
 }
 
 /** An ISO-8601 instant with an explicit UTC designator (Z or ±HH:MM) after a time. */
@@ -117,34 +137,40 @@ function nonEmpty(value: unknown): string | undefined {
 }
 
 /**
- * Normalise a source instant to an ISO-8601 UTC string.
- *   number | bigint >= MIN_EPOCH_MILLIS -> new Date(ms).toISOString()
- *   number | bigint below it            -> error: "epoch seconds, not milliseconds"
- *   string with Z / ±HH:MM               -> returned as-is
- *   anything else                        -> AgentToolMapError (fail loud on drift)
+ * Resolve one instant value to ISO-8601 UTC parts (US-24 widened accept-set).
+ *   string with Z / ±HH:MM  -> { iso: value, truncated: false }
+ *   finite number | bigint whose Math.trunc value is an integer
+ *     >= MIN_EPOCH_MILLIS and inside the Date range
+ *                           -> { iso, truncated: Number(raw) !== trunc }
+ *   everything else (NaN, ±Infinity, non-designator text, values below MIN
+ *   after truncation, BLOB/Buffer, boolean, null/undefined, objects)
+ *                           -> AgentToolMapError naming the column and TYPE
+ * Truncation is Math.trunc (toward zero), applied before the magnitude and
+ * Date-range checks: it never invents a later instant than the stored value.
  */
-export function toInstantIso(value: unknown, column: string): string {
+export function toInstantParts(value: unknown, column: string): InstantParts {
   const raw = typeof value === 'bigint' ? Number(value) : value;
   if (typeof raw === 'number') {
-    if (!Number.isInteger(raw)) {
+    if (!Number.isFinite(raw)) {
       throw new AgentToolMapError(
-        `${column}: expected integer epoch millis, got ${describeValue(raw)}`,
+        `${column}: expected finite epoch millis, got ${describeValue(raw)}`,
       );
     }
-    if (raw < MIN_EPOCH_MILLIS) {
+    const trunc = Math.trunc(raw);
+    if (trunc < MIN_EPOCH_MILLIS) {
       throw new AgentToolMapError(
-        `${column}: epoch value looks like seconds, not milliseconds (${String(raw)} ms is before 1973)`,
+        `${column}: epoch value looks like seconds, not milliseconds (got ${describeValue(raw)}, before 1973)`,
       );
     }
     let iso: string;
     try {
-      iso = new Date(raw).toISOString();
+      iso = new Date(trunc).toISOString();
     } catch {
       throw new AgentToolMapError(
         `${column}: epoch millis out of range (${describeValue(raw)})`,
       );
     }
-    return iso;
+    return { iso, truncated: trunc !== raw };
   }
   if (typeof raw === 'string') {
     if (!UTC_DESIGNATOR.test(raw) || Number.isNaN(Date.parse(raw))) {
@@ -152,11 +178,19 @@ export function toInstantIso(value: unknown, column: string): string {
         `${column}: expected an ISO-8601 instant with a UTC designator (Z or ±HH:MM), got ${describeValue(raw)}`,
       );
     }
-    return raw;
+    return { iso: raw, truncated: false };
   }
   throw new AgentToolMapError(
-    `${column}: expected an ISO-8601 string or integer epoch millis, got ${describeValue(raw)}`,
+    `${column}: expected an ISO-8601 string or numeric epoch millis, got ${describeValue(raw)}`,
   );
+}
+
+/**
+ * Facade over toInstantParts (US-17 signature kept for its other assertions and
+ * for straddles()): returns the resolved ISO string.
+ */
+export function toInstantIso(value: unknown, column: string): string {
+  return toInstantParts(value, column).iso;
 }
 
 /**
@@ -178,20 +212,42 @@ export function describeRow(row: UsageRow): string {
 }
 
 /**
- * The instant the row is attributed to: its last activity (`timeUpdated`), else
- * its first activity (`timeCreated`). One aggregate row belongs to one instant,
- * so it lands on exactly one Asia/Singapore day.
+ * The instant the row is attributed to (US-24 parts API): its last activity
+ * (`timeUpdated`), else its first activity (`timeCreated`) — PRESENCE-based,
+ * with no silent fallback to the sibling when the preferred one is present but
+ * unresolvable (that row's drift is the skip signal). One aggregate row belongs
+ * to one instant, so it lands on exactly one Asia/Singapore day.
  */
-export function resolveInstant(row: UsageRow): string {
+export function resolveInstantParts(row: UsageRow): InstantParts {
   if (row.timeUpdated !== undefined && row.timeUpdated !== null) {
-    return toInstantIso(row.timeUpdated, 'time_updated');
+    return toInstantParts(row.timeUpdated, 'time_updated');
   }
   if (row.timeCreated !== undefined && row.timeCreated !== null) {
-    return toInstantIso(row.timeCreated, 'time_created');
+    return toInstantParts(row.timeCreated, 'time_created');
   }
   throw new AgentToolMapError(
     `${describeRow(row)}: no instant — both time_updated and time_created are absent`,
   );
+}
+
+/** Facade over resolveInstantParts, unchanged contract for resolvable rows. */
+export function resolveInstant(row: UsageRow): string {
+  return resolveInstantParts(row).iso;
+}
+
+/**
+ * The VALUE TYPE of the row's preferred instant, for the adapter's fail-closed
+ * whole-column error: names the same preferred column resolveInstantParts
+ * would try, and never a source value (NFR-5).
+ */
+export function describeInstantValue(row: UsageRow): string {
+  if (row.timeUpdated !== undefined && row.timeUpdated !== null) {
+    return describeValue(row.timeUpdated);
+  }
+  if (row.timeCreated !== undefined && row.timeCreated !== null) {
+    return describeValue(row.timeCreated);
+  }
+  return 'absent';
 }
 
 /**
@@ -378,7 +434,8 @@ export function mapRow(
   session: SessionRow,
   config: TaskRulesConfig,
 ): MappedRow | null {
-  const occurredAtUtc = resolveInstant(row);
+  const parts = resolveInstantParts(row);
+  const occurredAtUtc = parts.iso;
   const model = resolveModel(row);
   if (model === null) {
     return null;
@@ -414,5 +471,6 @@ export function mapRow(
     record,
     straddlesMidnight: straddles(row, config.timezone),
     usedPromptCountDefault: prompt.defaulted,
+    instantTruncated: parts.truncated,
   };
 }

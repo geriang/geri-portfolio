@@ -11,11 +11,14 @@ import {
   mapRow,
   readNonNegativeInt,
   resolveInstant,
+  resolveInstantParts,
   resolveModel,
   resolvePromptCount,
   resolveTaskType,
   resolveTokens,
+  describeInstantValue,
   toInstantIso,
+  toInstantParts,
   toMetadata,
   UsageRow,
 } from '../src/import/adapters/agentToolMap';
@@ -56,6 +59,16 @@ function row(overrides: Partial<UsageRow> = {}): UsageRow {
     timeUpdated: '2026-11-26T02:00:00Z',
     ...overrides,
   };
+}
+
+/** Capture the thrown message, so facade-vs-parts throws can be compared. */
+function captureThrow(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (err) {
+    return (err as Error).message;
+  }
+  throw new Error('expected the call to throw');
 }
 
 afterAll(() => {
@@ -182,7 +195,7 @@ describe('US-24 fixture pins and variants (task 2 smoke)', () => {
 });
 
 /* ------------------------------------------------------------------ */
-describe('toInstantIso (NFR-11 day boundaries start here)', () => {
+describe('toInstantIso / toInstantParts (NFR-11 day boundaries start here)', () => {
   test('TEXT instant with a UTC designator is returned as-is', () => {
     expect(toInstantIso('2026-11-26T15:59:59Z', 'time_updated')).toBe('2026-11-26T15:59:59Z');
     expect(toInstantIso('2026-11-26T23:59:59+08:00', 'time_updated')).toBe(
@@ -213,8 +226,11 @@ describe('toInstantIso (NFR-11 day boundaries start here)', () => {
     expect(() => toInstantIso('2026-11-26', 'time_updated')).toThrow(/time_updated/);
   });
 
-  test('non-integer, non-numeric and out-of-range instants fail loudly', () => {
-    expect(() => toInstantIso(1.5, 'time_updated')).toThrow(/expected integer epoch millis/);
+  test('non-numeric and out-of-range instants fail loudly', () => {
+    // US-24 widened the accept-set: 1.5 no longer fails as "integer epoch
+    // millis"; it truncates toward zero to 1, below MIN, so it now reads as
+    // seconds-not-milliseconds. Non-numeric and out-of-range values are drift.
+    expect(() => toInstantIso(1.5, 'time_updated')).toThrow(/seconds, not milliseconds/);
     expect(() => toInstantIso(true, 'time_updated')).toThrow(/got boolean/);
     expect(() => toInstantIso(null, 'time_updated')).toThrow(/got null/);
     expect(() => toInstantIso(9_000_000_000_000_000, 'time_updated')).toThrow(/out of range/);
@@ -230,6 +246,159 @@ describe('toInstantIso (NFR-11 day boundaries start here)', () => {
     }
     expect(message).toContain('string(len');
     expect(message).not.toContain(secret);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-24: the widened parts parser (AC-1/AC-2 mapping half, AC-3 parser layer).
+ * ------------------------------------------------------------------ */
+describe('toInstantParts (US-24 widened accept-set)', () => {
+  test('TEXT instant with a UTC designator is returned as-is, never truncated', () => {
+    expect(toInstantParts('2026-11-26T15:59:59Z', 'time_updated')).toEqual({
+      iso: '2026-11-26T15:59:59Z',
+      truncated: false,
+    });
+    expect(toInstantParts('2026-11-26T23:59:59+08:00', 'time_updated')).toEqual({
+      iso: '2026-11-26T23:59:59+08:00',
+      truncated: false,
+    });
+  });
+
+  test('an integral REAL (or bigint) stores its exact value with no truncation signal', () => {
+    expect(toInstantParts(1_770_000_000_000, 'time_updated')).toEqual({
+      iso: '2026-02-02T02:40:00.000Z',
+      truncated: false,
+    });
+    expect(toInstantParts(BigInt(1_770_000_000_000), 'time_updated')).toEqual({
+      iso: '2026-02-02T02:40:00.000Z',
+      truncated: false,
+    });
+  });
+
+  test('a fractional REAL truncates toward zero and reports the truncation', () => {
+    // The exact u_real_fractional shape: +400.75 stores .400, not .401.
+    const base = Date.UTC(2026, 10, 26, 15, 59, 59);
+    expect(toInstantParts(base + 400.75, 'time_updated')).toEqual({
+      iso: '2026-11-26T15:59:59.400Z',
+      truncated: true,
+    });
+    expect(toInstantParts(base + 999.999, 'time_updated')).toEqual({
+      iso: '2026-11-26T15:59:59.999Z',
+      truncated: true,
+    });
+  });
+
+  test('truncation is Math.trunc, not ceil: MIN + 0.4 lands exactly on MIN', () => {
+    expect(toInstantParts(MIN_EPOCH_MILLIS + 0.4, 'time_updated')).toEqual({
+      iso: new Date(MIN_EPOCH_MILLIS).toISOString(),
+      truncated: true,
+    });
+  });
+
+  test('a value below MIN only after truncation is unresolvable (not ceil-imported)', () => {
+    expect(() => toInstantParts(MIN_EPOCH_MILLIS - 0.4, 'time_updated')).toThrow(
+      /seconds, not milliseconds/,
+    );
+  });
+
+  test('the negative side truncates toward zero, naming the type never the value', () => {
+    let message = '';
+    try {
+      toInstantParts(-1_770_000_000.5, 'time_updated');
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toMatch(/time_updated: epoch value looks like seconds, not milliseconds/);
+    expect(message).toContain('got number');
+    expect(message).not.toContain('1770000000.5');
+  });
+
+  test('NaN and ±Infinity are unresolvable, naming the value type', () => {
+    expect(() => toInstantParts(Number.NaN, 'time_updated')).toThrow(
+      /time_updated: expected finite epoch millis, got number/,
+    );
+    expect(() => toInstantParts(Number.POSITIVE_INFINITY, 'time_updated')).toThrow(/got number/);
+    expect(() => toInstantParts(Number.NEGATIVE_INFINITY, 'time_updated')).toThrow(/got number/);
+  });
+
+  test('BLOB-shaped, boolean, null and object values fail naming the type only', () => {
+    expect(() => toInstantParts(Buffer.from('not-an-instant'), 'time_updated')).toThrow(
+      /time_updated: expected an ISO-8601 string or numeric epoch millis, got object/,
+    );
+    expect(() => toInstantParts(true, 'c')).toThrow(/got boolean/);
+    expect(() => toInstantParts(null, 'c')).toThrow(/got null/);
+    expect(() => toInstantParts({}, 'c')).toThrow(/got object/);
+  });
+
+  test('the toInstantIso facade delegates: same iso, same throw', () => {
+    for (const value of [
+      '2026-11-26T15:59:59Z',
+      1_770_000_000_000,
+      Date.UTC(2026, 10, 26, 15, 59, 59) + 400.75,
+      BigInt(1_770_000_000_000),
+    ]) {
+      expect(toInstantIso(value, 'time_updated')).toBe(toInstantParts(value, 'time_updated').iso);
+    }
+    for (const value of [Number.NaN, 'nope', -5, true]) {
+      const direct = captureThrow(() => toInstantIso(value, 'time_updated'));
+      const parts = captureThrow(() => toInstantParts(value, 'time_updated'));
+      expect(direct).toBe(parts);
+    }
+  });
+});
+
+describe('resolveInstantParts (presence-preference, no silent sibling fallback)', () => {
+  test('prefers timeUpdated and reports its truncation', () => {
+    const parts = resolveInstantParts({
+      timeUpdated: Date.UTC(2026, 10, 26, 15, 59, 59) + 400.75,
+      timeCreated: '2026-11-26T15:00:00Z',
+    });
+    expect(parts).toEqual({ iso: '2026-11-26T15:59:59.400Z', truncated: true });
+  });
+
+  test('falls back to timeCreated only when timeUpdated is ABSENT', () => {
+    expect(resolveInstantParts({ timeUpdated: null, timeCreated: '2026-11-26T04:00:00Z' })).toEqual({
+      iso: '2026-11-26T04:00:00Z',
+      truncated: false,
+    });
+    expect(resolveInstantParts({ timeCreated: '2026-11-26T04:00:00Z' }).iso).toBe(
+      '2026-11-26T04:00:00Z',
+    );
+  });
+
+  test('a present-but-unresolvable timeUpdated skips the row, never the sibling value', () => {
+    // The preferred column is the row's stated last activity: silently
+    // importing timeCreated here would move the row to a day it never was on.
+    const row = { timeUpdated: '2026-11-26 11:00:00', timeCreated: '2026-11-26T11:00:00Z' };
+    expect(() => resolveInstantParts(row)).toThrow(
+      /time_updated: expected an ISO-8601 instant with a UTC designator/,
+    );
+    expect(() => resolveInstant(row)).toThrow(/time_updated/);
+  });
+
+  test('no instant at all fails, naming the row', () => {
+    expect(() => resolveInstantParts({ id: 'r1' })).toThrow(/r1: no instant/);
+    expect(() => resolveInstantParts({ id: 'r1', timeUpdated: null, timeCreated: null })).toThrow(
+      /no instant/,
+    );
+  });
+
+  test('the resolveInstant facade delegates to the parts API', () => {
+    const row: UsageRow = { timeUpdated: 1_770_000_000_000, timeCreated: null };
+    expect(resolveInstant(row)).toBe(resolveInstantParts(row).iso);
+  });
+});
+
+describe('describeInstantValue (types only, for the fail-closed error)', () => {
+  test('names the preferred instant value TYPE, never the value', () => {
+    expect(describeInstantValue({ timeUpdated: '2026-11-26 11:00:00 do-not-echo' })).toBe(
+      'string(len 31)',
+    );
+    expect(describeInstantValue({ timeUpdated: 1_770_000_000.5 })).toBe('number');
+    expect(describeInstantValue({ timeUpdated: Buffer.from('x') })).toBe('object');
+    // Preference is presence-based: falls to timeCreated exactly like the parser.
+    expect(describeInstantValue({ timeUpdated: null, timeCreated: 5 })).toBe('number');
+    expect(describeInstantValue({})).toBe('absent');
   });
 });
 
@@ -499,6 +668,21 @@ describe('mapRow', () => {
       taskType: 'Planning/design',
     });
     expect(mapped?.usedPromptCountDefault).toBe(false);
+    expect(mapped?.instantTruncated).toBe(false);
+  });
+
+  test('instantTruncated flags only a stored sub-millisecond fraction (US-24)', () => {
+    const fractional = mapRow(
+      row({ timeUpdated: Date.UTC(2026, 10, 26, 15, 59, 59) + 400.75 }),
+      {},
+      config,
+    );
+    expect(fractional?.record.occurredAtUtc).toBe('2026-11-26T15:59:59.400Z');
+    expect(fractional?.instantTruncated).toBe(true);
+    const integral = mapRow(row({ timeUpdated: Date.UTC(2026, 10, 26, 16, 0, 0) }), {}, config);
+    expect(integral?.record.occurredAtUtc).toBe('2026-11-26T16:00:00.000Z');
+    expect(integral?.instantTruncated).toBe(false);
+    expect(mapRow(row(), {}, config)?.instantTruncated).toBe(false);
   });
 
   test('an id-less row gains the derived id while a natural id is kept verbatim', () => {
