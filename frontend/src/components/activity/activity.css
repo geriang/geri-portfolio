@@ -828,3 +828,199 @@
     transition: none;
   }
 }
+
+/* ------------------------------------------------------------------ *
+ * US-11 SCR-2 "R-N": the reserved status band between the measure and
+ * totals blocks, its offline (warning) fill, the plain band rows, the
+ * in-grid unavailable notice and the §5 Retry pair. Geometry only —
+ * colours arrive as custom properties (--a-status-warning /
+ * --a-status-info) set from the facade in ActivitySection.tsx; the
+ * tokenPurity scan registers the three reserved heights (74/95/139).
+ *
+ * Heights (US-11 screen Geometry table, per WIDTH band, identical in
+ * every state so a notice never shifts the card bottom — UI-9):
+ *   ≥ 768 px  rows 1+1 lines → 24 + 42 + 8 = 74
+ *   640–767   zero-data worst case 24 + 63 + 8 = 95
+ *   < 640     offline: 3 text lines 24 + 63 + 8 + 44 Retry row = 139
+ * ------------------------------------------------------------------ */
+.activity-status-band {
+  box-sizing: border-box;
+  width: 100%;
+  height: 139px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+}
+@media (min-width: 640px) {
+  .activity-status-band {
+    height: 95px;
+  }
+}
+@media (min-width: 768px) {
+  .activity-status-band {
+    height: 74px;
+    margin-bottom: 24px;
+  }
+}
+
+/*
+ * Variant 1 (offline): the warning fill lives ON THE BAND ELEMENT ITSELF —
+ * no nested box (US-11 screen Geometry: the band's own spacing.3 padding
+ * and radius.md are the notice's surface). Text rows top-align beside the
+ * control; < 640 px the Retry stacks below, left-aligned, in a row that
+ * reserves the 44 px coarse minimum in BOTH pointer modes so the 139 px
+ * budget is pointer-independent.
+ */
+.activity-status-band--warning {
+  background-color: var(--a-status-warning);
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.activity-band-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  /* optical centring against the sm text line: 21 px line vs 16 px icon */
+  margin-top: 3px;
+}
+.activity-band-notice {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-text);
+}
+.activity-status-band--warning .activity-retry {
+  margin-left: auto;
+}
+@media (max-width: 639px) {
+  .activity-status-band--warning .activity-retry {
+    margin-left: 0;
+    height: 44px;
+  }
+}
+
+/* Variants 3–5: plain stacked rows, vertically centred, no fill/no button. */
+.activity-band-plain {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.activity-band-row {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+}
+
+/*
+ * Variant 2's message, centred inside the grid block's reserved band
+ * (122/184 px unchanged, US-6). .activity-grid-block gains position:
+ * relative as the containing block — the stylesheet's only other
+ * position: declarations are the visually-hidden utility's absolute and
+ * the tooltip's fixed, so an absolutely positioned child would otherwise
+ * resolve against the wrong container; the addition is inert for existing
+ * layout because the block's only positioned descendant today is the
+ * skeleton's 0×0 visually-hidden role="status" span, which paints nothing.
+ */
+.activity-grid-block {
+  position: relative;
+}
+.activity-notice {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: max-content;
+  max-width: 100%;
+  background-color: var(--a-status-info);
+  padding: 12px;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.activity-notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-text);
+}
+.activity-notice-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+}
+
+/* §5 Button (secondary): 40 px, coarse 44 px (size.controlHeight[Coarse]). */
+.activity-retry {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 6px;
+  color: var(--a-text);
+  background-color: transparent;
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .activity-retry {
+    height: 44px;
+  }
+}
+.activity-retry:hover {
+  border-color: var(--a-primary-hover);
+  color: var(--a-primary-hover);
+}
+.activity-retry:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+/* §5 Loading (OQ-D2: aria-disabled, never the disabled attribute). */
+.activity-retry[aria-disabled='true'] {
+  color: var(--a-muted);
+  border-color: var(--a-border);
+  cursor: default;
+}
+
+/* §5 Spinner: 16 px ring, static under prefers-reduced-motion (§7/NFR-9). */
+.activity-spinner {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: activity-spin 800ms linear infinite;
+}
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .activity-spinner {
+    animation: none;
+  }
+}

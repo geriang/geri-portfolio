@@ -579,3 +579,63 @@ const SPLITS_BUILT = buildSplitsFixture();
 export function splitsFixture(): ActivityPayload {
   return JSON.parse(JSON.stringify(SPLITS_BUILT)) as ActivityPayload;
 }
+
+/* ------------------------------------------------------------------ *
+ * US-11 seams (design §Data model / spec task 13): the stale cached copy
+ * for the AC-6 offline-date case and the young-installation payload for
+ * the UI-8 early-data threshold pair. Same rules as everything above —
+ * deterministic, synthetic approved vocabulary only, fully parseable.
+ * ------------------------------------------------------------------ */
+
+/**
+ * The 12-month fixture with `asOfDate` and `lastUpdated` moved to the
+ * fixture range's end minus one DAY (owner's AC-6 case: a cached payload
+ * "from a previous day"). The notice must quote THAT date, never today.
+ * The served from/to stay the fixture's (a copy fetched yesterday covers
+ * yesterday's rolling window).
+ */
+export function stalePayloadFixture(): ActivityPayload {
+  const payload = fixturePayload();
+  const staleDay = dayForIndex(1); // FIXTURE_TO_DAY − 1 day
+  return {
+    ...payload,
+    metadata: {
+      ...payload.metadata,
+      asOfDate: staleDay,
+      lastUpdated: `${staleDay}T15:30:00.000Z`,
+    },
+  };
+}
+
+/**
+ * A payload whose FIRST active day sits exactly `daysSinceFirstActive`
+ * days before the as-of date (UI-8: 40 → the §9 early-data note shows,
+ * 200 → only the last-updated line). Rows: one on the first active day
+ * and one on the as-of day, so the grid has a real first day to find;
+ * the ladder values seed nothing — the helper is pure arithmetic.
+ */
+export function earlyDataFixture(daysSinceFirstActive: number): ActivityPayload {
+  const firstDay = dayForIndex(daysSinceFirstActive);
+  const rows: ActivityGroupRow[] = [firstDay, FIXTURE_TO_DAY].map((day, i) => ({
+    day_local: day,
+    tool: FIXTURE_TOOLS[i % 2],
+    model: FIXTURE_MODELS[i % 3],
+    task_type: FIXTURE_TASK_TYPES[i % 3],
+    input_tokens: 120 + i * 30,
+    output_tokens: 80 + i * 20,
+    prompt_count: 2 + i,
+  }));
+  return {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: FIXTURE_TO_DAY,
+      lastUpdated: FIXTURE_LAST_UPDATED,
+      from: FIXTURE_FROM_DAY,
+      to: FIXTURE_TO_DAY,
+      taskTypes: sortedDistinct(rows.map(r => r.task_type)),
+      models: sortedDistinct(rows.map(r => r.model)),
+      tools: sortedDistinct(rows.map(r => r.tool)),
+    },
+    rows,
+  };
+}

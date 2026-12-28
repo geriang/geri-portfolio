@@ -41,6 +41,13 @@ export type SurfaceColorName =
 export type FontFamilyName = 'body' | 'heading' | 'nav' | 'mono';
 
 /**
+ * US-11: the §2 status surface names (Notice component fills). Same facade
+ * posture as everything else — the stylesheet only ever sees the value
+ * through a CSS custom property set in ActivitySection.tsx.
+ */
+export type StatusSurfaceName = 'warning' | 'info' | 'error';
+
+/**
  * The five heat ramp colours, verbatim from tokens.json. Cells receive only
  * this returned string (never a component-side literal).
  */
@@ -62,6 +69,15 @@ export function heatColor(level: HeatLevel): string {
 /** Flat surface/border/text colour by approved name (skeleton, card chrome). */
 export function surfaceColor(name: SurfaceColorName): string {
   return tokens.color[name];
+}
+
+/**
+ * US-11: §2 status surface colour by approved name (offline warning fill,
+ * in-grid info notice). Verbatim from tokens.json — components never
+ * restate the hex (the tokenPurity hex scan keeps allowing this file only).
+ */
+export function statusColor(name: StatusSurfaceName): string {
+  return tokens.color.statusSurface[name];
 }
 
 /** Font family stack by approved name. */

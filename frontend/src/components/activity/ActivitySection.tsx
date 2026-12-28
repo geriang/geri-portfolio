@@ -12,7 +12,7 @@
  * whose values come from the activityTokens facade — the stylesheet itself
  * carries no hex (AC-4) and components carry no copy beyond activityCopy.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useActivity } from './useActivity';
 import { buildDayCells, resolveRange } from './dayGrid';
@@ -26,8 +26,11 @@ import { ActivitySkeleton } from './ActivitySkeleton';
 import { SummaryTiles } from './SummaryTiles';
 import { MeasureToolbar } from './MeasureToolbar';
 import { SplitsBlock } from './SplitsBlock';
+import { StatusBand } from './StatusBand';
+import { resolveBandModel } from './bandModel';
+import { UnavailableNotice } from './UnavailableNotice';
 import { ACTIVITY_HEADING, ACTIVITY_INTRO, SHOWING_PROMPTS, SHOWING_TOKENS } from './activityCopy';
-import { fontFamily, surfaceColor, tokenValue } from './activityTokens';
+import { fontFamily, statusColor, surfaceColor, tokenValue } from './activityTokens';
 import { buildDayDetails, detailFor } from './dayDetails';
 import { useDayDetails } from './useDayDetails';
 import { DayDetailsPanel } from './DayDetailsPanel';
@@ -55,11 +58,34 @@ const SECTION_VARS = {
   '--a-border-strong': surfaceColor('borderStrong'),
   '--a-meter-track': String(tokenValue('color.meter.track')),
   '--a-meter-fill': String(tokenValue('color.meter.fill')),
+  // US-11: the §2 status surfaces the band/notice paint (tokenPurity
+  // allows only this file + the facade to name colours).
+  '--a-status-warning': statusColor('warning'),
+  '--a-status-info': statusColor('info'),
 } as CSSProperties;
 
 export default function ActivitySection(): React.JSX.Element {
-  const state = useActivity();
+  const view = useActivity();
+  const state = view.state;
   const dayDetails = useDayDetails();
+
+  // US-11 (design §Post-Retry focus policy): the grid's scroll container
+  // is the focus target after a SUCCESSFUL Retry (existing US-6 tab stop —
+  // its accessible name is read on focus); the wasRetrying edge means the
+  // first ready paint never steals focus. On failure focus never left the
+  // button (aria-disabled), so no refocus code exists for that leg.
+  const gridScrollRef = useRef<HTMLDivElement | null>(null);
+  const wasRetryingRef = useRef(false);
+  useEffect(() => {
+    if (!view.retrying && wasRetryingRef.current) {
+      wasRetryingRef.current = false;
+      if (state.status === 'ready' && state.source === 'live') {
+        gridScrollRef.current?.focus();
+      }
+    } else if (view.retrying) {
+      wasRetryingRef.current = true;
+    }
+  }, [view.retrying, state]);
 
   // US-9: the selected measure and the last measure announcement live in
   // component memory only (owner-accepted OQ-U9-5: reload resets to Tokens,
@@ -110,6 +136,10 @@ export default function ActivitySection(): React.JSX.Element {
     };
   }, [state, measure]);
 
+  // US-11: the one band variant for the current state (pure priority table
+  // in bandModel.ts — the section interprets nothing itself).
+  const bandModel = resolveBandModel(state);
+
   // Clicking the selected radio is a no-op: no state set, no re-render,
   // nothing announced (screen Interactions table).
   const selectMeasure = (next: Measure): void => {
@@ -149,6 +179,14 @@ export default function ActivitySection(): React.JSX.Element {
             <MeasureToolbar measure={measure} onSelect={selectMeasure} />
           )}
           {/*
+           * R-N: the reserved status band (US-11 AC-1..AC-4, UI-1/UI-9).
+           * ONE always-reserved element between the measure and totals
+           * blocks carrying exactly one BandModel; during loading and the
+           * no-copy failure it is reserved-empty (variant 2's message
+           * lives inside the grid block below).
+           */}
+          <StatusBand model={bandModel} retrying={view.retrying} onRetry={view.retry} />
+          {/*
            * R0: the reserved totals block (US-8 AC-1/AC-4, UI-6/UI-7).
            * EMPTY during loading — no text — so US-6's loading-state
            * textContent assertions stay byte-exact; the fixed height comes
@@ -161,7 +199,17 @@ export default function ActivitySection(): React.JSX.Element {
             )}
           </div>
           <div className="activity-grid-block">
-            {model === null ? <ActivitySkeleton /> : <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} measure={measure} />}
+            {model === null ? (
+              state.status === 'unavailable' ? (
+                // §7 "in place of the grid": the info notice + Retry takes
+                // the centred band; the skeleton belongs to loading only.
+                <UnavailableNotice retrying={view.retrying} onRetry={view.retry} />
+              ) : (
+                <ActivitySkeleton />
+              )
+            ) : (
+              <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} measure={measure} scrollRef={gridScrollRef} />
+            )}
           </div>
           {/*
            * R2: the reserved details block (AC-5). EMPTY during loading —

@@ -17,6 +17,7 @@
  * depends on (grid-column starts, spans); pixel positions are asserted
  * in the Playwright label-position spec.
  */
+import { createRef } from 'react';
 import { render } from '@testing-library/react';
 import { ActivityGrid, MONTH_LABEL_MIN_COLUMN_GAP } from '../ActivityGrid';
 import { buildDayCells, weekdayOfYmd } from '../dayGrid';
@@ -163,5 +164,39 @@ describe('ActivityGrid month-label shift rule (tasks 17/18)', () => {
     expect(decIndex).toBeGreaterThan(-1); // present, never dropped
     expect(starts[decIndex] - starts[decIndex - 1]).toBeGreaterThanOrEqual(MONTH_LABEL_MIN_COLUMN_GAP);
     expect(starts[decIndex + 1] - starts[decIndex]).toBeGreaterThanOrEqual(MONTH_LABEL_MIN_COLUMN_GAP);
+  });
+});
+
+/*
+ * US-11 task 15: the optional scrollRef prop. The section lends its own
+ * ref so the post-Retry focus effect targets the grid's scroll container
+ * (UI-7); when a ref is supplied it must BE the element the container
+ * attaches — and therefore the element that receives focus — not the
+ * grid's private fallback.
+ */
+describe('ActivityGrid lent scrollRef (US-11 task 15)', () => {
+  test('an externally supplied ref is the scroll container that receives focus', () => {
+    const model = cellsOver(FIXTURE_FROM_DAY, FIXTURE_TO_DAY);
+    const external = createRef<HTMLDivElement>();
+    const { container } = render(
+      <ActivityGrid
+        cells={model.cells}
+        quartiles={model.quartiles}
+        previewDay={null}
+        pinnedDay={null}
+        details={new Map()}
+        controls={NOOP_CONTROLS}
+        scrollRef={external}
+      />,
+    );
+
+    const scrollEl = container.querySelector<HTMLElement>('.activity-grid-scroll');
+    expect(scrollEl).not.toBeNull();
+    // The lent ref is wired to the one scroll container…
+    expect(external.current).toBe(scrollEl);
+    // …so focusing it is what moves focus — the section's post-Retry
+    // effect targets exactly this element (UI-7).
+    external.current?.focus();
+    expect(document.activeElement).toBe(external.current);
   });
 });

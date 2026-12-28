@@ -95,6 +95,21 @@ function toUtcMs(value: Ymd): number {
 }
 
 /**
+ * Whole days between two validated dates: toUtcMs − fromUtcMs in whole
+ * days; 0 for the same day. Throws RangeError on an invalid endpoint or an
+ * inverted range (toParts/enumerateDays precedent — US-11 band maths is
+ * only ever fed validated day_locals, so a throw there is a real bug).
+ */
+export function daysBetween(from: Ymd, to: Ymd): number {
+  const start = toUtcMs(from);
+  const end = toUtcMs(to);
+  if (end < start) {
+    throw new RangeError(`range is inverted: ${to} < ${from}`);
+  }
+  return Math.round((end - start) / DAY_MS);
+}
+
+/**
  * Inclusive [from, to] day list, ascending (from === to yields one day).
  * Throws RangeError on invalid endpoints, from > to, or a range longer than
  * MAX_RANGE_DAYS days (hostile/mis-set API protection).

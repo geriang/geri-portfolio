@@ -10,7 +10,10 @@ import * as path from 'path';
 import {
   computeStreaks,
   computeTotals,
+  formatCachedDate,
   formatCountShort,
+  formatDateInText,
+  formatLastUpdated,
   formatPeriodLabel,
 } from '../summaryStats';
 import { formatCount } from '../dayDetails';
@@ -339,16 +342,77 @@ describe('US-8 fixtures (task 3 support)', () => {
   });
 });
 
+/* ------------------------------------------------------------------ *
+ * US-11 spec task 5: the last-updated labels. Table-driven; the pinning
+ * case is the instant whose SGT calendar date differs from its UTC date.
+ * ------------------------------------------------------------------ */
+describe('US-11 date/time labels (AC-1, AC-4, AC-6)', () => {
+  test('formatDateInText keeps the §9 "in text" form and rejects unvalidated days', () => {
+    expect(formatDateInText('2024-03-12')).toBe('12 Mar 2024');
+    expect(formatDateInText('2026-11-28')).toBe('28 Nov 2026');
+    expect(() => formatDateInText('not-a-date')).toThrow(RangeError);
+  });
+
+  test('formatLastUpdated reads the instant in Asia/Singapore: UTC date ≠ SGT date', () => {
+    // 2026-11-27T16:15Z is 2026-11-28 00:15 SGT.
+    expect(formatLastUpdated('2026-11-27T16:15:00.000Z')).toBe('28 Nov 2026, 00:15');
+    // minutes zero-padded; midnight and 23:59 boundaries.
+    expect(formatLastUpdated('2026-11-27T16:05:00.000Z')).toBe('28 Nov 2026, 00:05');
+    expect(formatLastUpdated('2026-11-27T15:59:00.000Z')).toBe('27 Nov 2026, 23:59');
+    expect(formatLastUpdated('2026-11-26T16:00:00.000Z')).toBe('27 Nov 2026, 00:00');
+  });
+
+  test('formatCachedDate answers with the Singapore CALENDAR DAY, not the UTC date part', () => {
+    // the naive slice(0, 10) would wrongly say '2026-11-27' here.
+    expect(formatCachedDate('2026-11-27T16:15:00.000Z')).toBe('2026-11-28');
+    expect(formatCachedDate('2026-11-27T15:59:59.000Z')).toBe('2026-11-27');
+  });
+
+  test('null/garbage instants answer null — never NaN, never Invalid Date', () => {
+    for (const garbage of [null, 'not-a-date', '', 'nonsense', '2026-13-45T99:99:99Z']) {
+      expect(formatLastUpdated(garbage)).toBeNull();
+      expect(formatCachedDate(garbage)).toBeNull();
+    }
+    for (const output of [
+      formatLastUpdated('2026-11-27T16:15:00.000Z'),
+      formatCachedDate('2026-11-27T16:15:00.000Z'),
+    ]) {
+      expect(String(output)).not.toMatch(/NaN|Invalid Date/);
+    }
+  });
+});
+
 describe('BR-4 source scan (AC-3, NFR-11)', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'summaryStats.ts'), 'utf8');
+  // US-11 spec task 5 added the last-updated labels below an explicit
+  // boundary. The day-figure half keeps the original zero-tolerance scan;
+  // the label half may read the PAYLOAD's instant through Intl in the client
+  // zone only (the dayGrid.todayInTimeZone precedent) — never the clock.
+  const BOUNDARY = '/* BR-4 scan boundary */';
 
   test('the module carries no locale formatting and no clock construction at all', () => {
-    expect(source).not.toMatch(/toLocaleString/);
-    expect(source).not.toMatch(/Intl\./);
+    const [dayFigureHalf] = source.split(BOUNDARY);
+    expect(dayFigureHalf).toBeDefined();
+    expect(dayFigureHalf).not.toBe(source); // the boundary really exists
+    expect(dayFigureHalf).not.toMatch(/toLocaleString/);
+    expect(dayFigureHalf).not.toMatch(/Intl\./);
     // stricter than required (dayGrid's UTC-from-components pattern is
-    // allowed but unnecessary here): this module never touches Date.
-    expect(source).not.toMatch(/new Date\(/);
-    expect(source).not.toMatch(/Date\.parse\(/);
+    // allowed but unnecessary here): this half never touches Date.
+    expect(dayFigureHalf).not.toMatch(/new Date\(/);
+    expect(dayFigureHalf).not.toMatch(/Date\.parse\(/);
+  });
+
+  test('the US-11 label half never touches the clock and formats through Intl only', () => {
+    const [, labelHalf] = source.split(BOUNDARY);
+    expect(labelHalf).toBeDefined();
+    expect(labelHalf).not.toMatch(/toLocaleString/);
+    expect(labelHalf).not.toMatch(/Date\.now/);
+    expect(labelHalf).not.toMatch(/new Date\(\s*\)/); // no clock construction
+    // every instant read is the guarded payload string, via Intl in the
+    // client zone (formatToParts), never a locale-named output.
+    expect(labelHalf).toMatch(/Intl\.DateTimeFormat/);
+    expect(labelHalf).toMatch(/timeZone: CLIENT_TIME_ZONE/);
+    expect(labelHalf).toMatch(/formatToParts/);
   });
 
   test('the only date authorities it uses are dayGrid and dayDetails', () => {

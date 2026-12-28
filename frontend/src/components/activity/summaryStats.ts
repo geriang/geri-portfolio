@@ -16,7 +16,7 @@
  * stays local; US-10 re-confirmation — the aggregation input is a
  * parameterised row set so US-10 can pass filtered rows unchanged).
  */
-import { enumerateDays, isValidYmd, monthOfYmd } from './dayGrid';
+import { enumerateDays, isValidYmd, monthOfYmd, todayInTimeZone, CLIENT_TIME_ZONE } from './dayGrid';
 import type { Ymd } from './dayGrid';
 import { formatCount } from './dayDetails';
 import type { ActivityGroupRow } from './activityTypes';
@@ -180,7 +180,7 @@ export function formatCountShort(value: number): string {
 const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
 /** `day_local`-style date → 'D Mon YYYY' (no weekday, §9 "in text" form). */
-function dateInText(day: Ymd): string {
+export function formatDateInText(day: Ymd): string {
   if (!isValidYmd(day)) {
     throw new RangeError(`not a validated YYYY-MM-DD date: ${String(day)}`);
   }
@@ -196,7 +196,86 @@ function dateInText(day: Ymd): string {
  */
 export function formatPeriodLabel(from: Ymd, to: Ymd): string {
   if (from === to) {
-    return `on ${dateInText(to)}`;
+    return `on ${formatDateInText(to)}`;
   }
-  return `from ${dateInText(from)} to ${dateInText(to)}`;
+  return `from ${formatDateInText(from)} to ${formatDateInText(to)}`;
+}
+
+/* BR-4 scan boundary */
+
+/* ------------------------------------------------------------------ *
+ * US-11 (spec task 5): the last-updated labels. Same BR-4 posture as
+ * above — the instant is only ever READ through Intl in the client time
+ * zone (the dayGrid.todayInTimeZone precedent), never re-derived from a
+ * clock. Both formatters PRE-GUARD the instant: parseActivityPayload
+ * accepts any string for lastUpdated, and todayInTimeZone does not throw
+ * on an Invalid Date (it yields '0NaN-0NaN-0NaN'), so an unparseable
+ * value answers null BEFORE any delegation — never 'NaN', never today.
+ * The BR-4 source scan in summaryStats.test.ts enforces exactly this
+ * half: no clock construction, no locale strings, instants only ever
+ * read through Intl in CLIENT_TIME_ZONE.
+ * ------------------------------------------------------------------ */
+
+/** True iff `value` parses to a real instant (Date's own parser, no clock). */
+function parsableInstant(value: string): boolean {
+  return !Number.isNaN(new Date(value).getTime());
+}
+
+/**
+ * '2026-11-27T16:15:00.000Z' → '28 Nov 2026, 00:15' — the §9 last-updated
+ * line's date/time body, read in CLIENT_TIME_ZONE through the
+ * Intl.DateTimeFormat({ timeZone: CLIENT_TIME_ZONE }) precedent; minutes
+ * zero-padded; the month name goes through the module's private MONTH_SHORT
+ * table (no second table, no locale-named output). null or an unparseable
+ * instant → null.
+ */
+export function formatLastUpdated(lastUpdated: string | null): string | null {
+  if (lastUpdated === null || !parsableInstant(lastUpdated)) {
+    return null;
+  }
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: CLIENT_TIME_ZONE,
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(lastUpdated));
+  const part = (type: Intl.DateTimeFormatPartTypes): string => {
+    const found = parts.find(p => p.type === type);
+    return found === undefined ? '' : found.value;
+  };
+  const monthIndex = MONTH_SHORT.indexOf(part('month') as (typeof MONTH_SHORT)[number]);
+  const day = Number(part('day'));
+  const year = part('year');
+  const hour = part('hour');
+  const minute = part('minute');
+  if (
+    monthIndex === -1 ||
+    !Number.isInteger(day) ||
+    day < 1 ||
+    day > 31 ||
+    !/^\d{4}$/.test(year) ||
+    !/^\d{2}$/.test(hour) ||
+    !/^\d{2}$/.test(minute)
+  ) {
+    return null;
+  }
+  return `${day} ${MONTH_SHORT[monthIndex]} ${year}, ${hour}:${minute}`;
+}
+
+/**
+ * The Singapore CALENDAR DAY (Ymd) of a lastUpdated instant — the date the
+ * offline notice quotes (AC-6: the cached copy's own day, never today, and
+ * never the UTC date part when it differs from the SGT one). Delegates to
+ * the existing dayGrid.todayInTimeZone; null/unparseable → null (the
+ * pre-guard is REQUIRED: todayInTimeZone answers '0NaN-0NaN-0NaN' for an
+ * Invalid Date rather than throwing).
+ */
+export function formatCachedDate(lastUpdated: string | null): string | null {
+  if (lastUpdated === null || !parsableInstant(lastUpdated)) {
+    return null;
+  }
+  return todayInTimeZone(new Date(lastUpdated));
 }

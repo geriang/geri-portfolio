@@ -12,7 +12,7 @@ import HomePage from '@/app/page';
 import ActivitySection from '../ActivitySection';
 import { enumerateDays, addMonths, todayInTimeZone, weekdayOfYmd } from '../dayGrid';
 import { heatColor } from '../activityTokens';
-import { ACTIVITY_HEADING, ACTIVITY_INTRO, LOADING_TEXT } from '../activityCopy';
+import { ACTIVITY_HEADING, ACTIVITY_INTRO, LOADING_TEXT, RETRY, UNAVAILABLE_NOTICE } from '../activityCopy';
 import {
   FIXTURE_BUCKET_DAYS,
   FIXTURE_FROM_DAY,
@@ -243,7 +243,10 @@ describe('AC-5: exactly one parameterless request per page load', () => {
     const container = await renderReady();
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0]).toEqual([ACTIVITY_URL]);
+    // US-11: the URL is argument 0 (still exactly the parameterless URL);
+    // argument 1 is the design's AbortController signal wiring only.
+    expect(fetchMock.mock.calls[0][0]).toBe(ACTIVITY_URL);
+    expect((fetchMock.mock.calls[0][1] as { signal?: unknown }).signal).toBeInstanceOf(AbortSignal);
     const url = new URL(fetchMock.mock.calls[0][0] as string);
     expect(url.search).toBe(''); // no client-sent from/to ever
 
@@ -259,22 +262,29 @@ describe('AC-5: exactly one parameterless request per page load', () => {
     expect(cellEls(container)).toHaveLength(366);
   });
 
-  test('failed fetch (429) keeps the placeholder silently, still one request', async () => {
+  test('failed fetch (429) settles into the in-grid notice, still one request', async () => {
+    // US-11 task 17 (owner decision OQ-D4): this case asserted the interim
+    // silent placeholder US-11 closes. Retargeted to the new settled state
+    // with its INTENT preserved — one request per mount, nothing logged,
+    // no grid painted.
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    localStorage.clear(); // no cached copy: this is the AC-3 no-copy state
     fetchMock.mockImplementation(async () => ({ ok: false, status: 429, json: async () => ({}) }));
     const { container } = render(<ActivitySection />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(UNAVAILABLE_NOTICE),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-day]')).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent(LOADING_TEXT);
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 
-  test('non-JSON body keeps the placeholder silently', async () => {
+  test('non-JSON body settles into the in-grid notice (no uncaught error)', async () => {
+    // US-11 task 17 (OQ-D4): same retargeting — the unparseable body is now
+    // the AC-3 class-'parse' failure instead of the silent placeholder.
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    localStorage.clear();
     fetchMock.mockImplementation(async () => ({
       ok: true,
       status: 200,
@@ -283,10 +293,10 @@ describe('AC-5: exactly one parameterless request per page load', () => {
       },
     }));
     const { container } = render(<ActivitySection />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(UNAVAILABLE_NOTICE),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-day]')).toBeNull();
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
@@ -314,18 +324,26 @@ describe('AC-5: exactly one parameterless request per page load', () => {
 
 describe('AC-6: marker payload never leaks', () => {
   test('markerFixture (unknown keys + bait) is rejected; DOM shows only approved copy', async () => {
+    // US-11 task 17 (OQ-D4): the rejection no longer keeps the silent
+    // placeholder — it settles into the AC-3 no-copy state. Intent kept
+    // byte-for-byte: one request per mount, no marker text in the DOM,
+    // console.error never called; the section text stays §9-approved only.
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    localStorage.clear(); // no cached copy → the in-grid notice state
     servePayload(markerFixture());
     const { container } = render(<ActivitySection />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await act(async () => {
-      await Promise.resolve();
-    });
+    await waitFor(() =>
+      expect(container.querySelector('.activity-notice')).not.toBeNull(),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // allow-list rejects → placeholder stays; nothing from the payload renders
+    // allow-list rejects → failure path; nothing from the payload renders
     expect(container.querySelector('[data-day]')).toBeNull();
     expect(container.innerHTML).not.toMatch(/MK-/);
     const section = container.querySelector('section') as HTMLElement;
-    expect(section.textContent).toBe(`${ACTIVITY_HEADING}${ACTIVITY_INTRO}${LOADING_TEXT}`);
+    expect(section.textContent).toBe(`${ACTIVITY_HEADING}${ACTIVITY_INTRO}${UNAVAILABLE_NOTICE}${RETRY}`);
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
   test('parsed free-text marker bait never reaches the rendered DOM', async () => {
@@ -344,5 +362,47 @@ describe('AC-6: marker payload never leaks', () => {
       expect(el.textContent).toBe('');
       expect(el.childNodes).toHaveLength(0);
     }
+  });
+});
+
+/*
+ * US-11 task 16: section composition + focus policy. The status band sits
+ * between the measure and totals blocks (design §Interfaces), and the
+ * first successful mount must NOT move focus into the grid's scroll
+ * container — only a successful RETRY does that (covered by the
+ * OfflineFallback suite's focus assertion).
+ */
+describe('US-11 task 16: composed block order and mount focus policy', () => {
+  test('band sits between measure and totals blocks in document order', async () => {
+    servePayload(fixturePayload());
+    const container = await renderReady();
+
+    const blocks = [
+      '.activity-measure-block',
+      '.activity-status-band',
+      '.activity-totals-block',
+      '.activity-grid-block',
+      '.activity-details-block',
+      '.activity-splits-block',
+    ].map(selector => container.querySelector(selector) as Element | null);
+    for (const el of blocks) {
+      expect(el).not.toBeNull();
+    }
+    for (let i = 1; i < blocks.length; i += 1) {
+      expect(
+        blocks[i - 1]!.compareDocumentPosition(blocks[i] as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  test('a successful mount never focuses the grid scroll container', async () => {
+    servePayload(fixturePayload());
+    const container = await renderReady();
+
+    const scroll = container.querySelector<HTMLElement>('.activity-grid-scroll');
+    expect(scroll).not.toBeNull();
+    // Focus policy (design §Post-Retry focus): the ready transition from a
+    // first mount carries retrying=false, so the focus effect stays idle.
+    expect(document.activeElement).not.toBe(scroll);
   });
 });

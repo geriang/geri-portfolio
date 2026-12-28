@@ -160,3 +160,41 @@ export function meterFigureAt(fullValue: string, unitWord: string, sharePercent:
 export function barWidth(sharePercent: number): string {
   return `${sharePercent}%`;
 }
+
+/*
+ * US-11 approved strings (design-system §9 "Proposed copy": Offline notice,
+ * Unavailable, No data yet, Early data note, Last updated + the §5 Button
+ * Retry/Retrying… pair). The constants are FRAGMENTS of the §9 sentences so
+ * bandModel.ts can compose the offline notice byte-exactly — no
+ * punctuation or spacing literal ever appears in JSX. The copy-purity suite
+ * (__tests__/activityCopy.test.ts) asserts each constant exists verbatim in
+ * the §9 approved set and introduces no sentence §9 does not carry.
+ */
+
+/** Offline notice, lead sentences (the date sentence is composed at runtime). */
+export const OFFLINE_NOTICE_LEAD =
+  'Showing the last saved data. The latest figures could not be loaded right now.';
+
+/** Unavailable notice (info style, in place of the grid). */
+export const UNAVAILABLE_NOTICE = 'Activity data is not available right now. Please try again later.';
+
+/** Zero-data message (success with rows: [] — distinct from the offline notice). */
+export const NO_DATA_YET = 'No activity recorded yet. Tracking started recently, so this graph fills in day by day.';
+
+/** Early-data note (§9 condition: first active day under 60 days before as-of). */
+export const EARLY_DATA_NOTE = 'Tracking started recently, so earlier months are empty.';
+
+/** Last-updated line prefix. */
+export const LAST_UPDATED_PREFIX = 'Last updated ';
+
+/** Last-updated line zone suffix (§9: the zone is stated in the line). */
+export const SINGAPORE_TIME_SUFFIX = ' (Singapore time)';
+
+/** Closes §9's offline notice; composition lives in bandModel.ts. */
+export const NOTICE_SENTENCE_END = '.';
+
+/** §5 Button (secondary) label. */
+export const RETRY = 'Retry';
+
+/** §5 Button loading form (aria-busy, ignores clicks). */
+export const RETRYING = 'Retrying…';

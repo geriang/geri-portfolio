@@ -15,7 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import tokens from '../../../../../docs/ux/tokens.json';
-import { heatColor, surfaceColor, tokenPx, tokenValue } from '../activityTokens';
+import { heatColor, statusColor, surfaceColor, tokenPx, tokenValue } from '../activityTokens';
 
 const ACTIVITY_DIR = path.join(__dirname, '..');
 const CSS_FILE = path.join(ACTIVITY_DIR, 'activity.css');
@@ -145,6 +145,17 @@ describe('activity.css px ↔ tokens.json parity', () => {
   allow(255, 'split sub-block = 21.6 heading + 8 + 197 + 4 + 24 (US-9 screen Geometry fixed)');
   allow(526, 'splits region reserves the stacked pair 2 × 255 + 16 gap while loading (no-shift, UI-5)');
 
+  // US-11 (US-11 screen Geometry table): the R-N status band reserves one
+  // height per WIDTH band, identical across every state (UI-9). The
+  // arithmetic below mirrors the approved screen's derivation lines.
+  {
+    const smLine = 21; // sm 14 × lineHeight normal 1.5 (US-9 meter-line precedent)
+    allow(74, 'R-N band height ≥768 px = padding 12×2 + rows (1 + 1 lines = 42) + gap 8 → 24 + 42 + 8 (US-11 screen Geometry fixed)');
+    allow(95, 'R-N band height 640–767 px = zero-data worst case 24 + 3×21 + 8 → 24 + 63 + 8 (US-11 screen Geometry fixed)');
+    allow(139, 'R-N band height <640 px = offline 24 + 3×21 + 8 + 44 Retry row → ' + (24 + 3 * smLine + 8 + 44) + ' (US-11 screen Geometry fixed)');
+    allow(px('breakpoints.sm') - 1, 'sub-md stacked-Retry rule boundary = breakpoints.sm − 1 (the max-width side of the 640 px tier, US-11 screen Responsive table)');
+  }
+
   const allowedSet = (): Map<number, string> => {
     const map = new Map<number, string>();
     for (const value of tokenPxValues(tokens)) {
@@ -178,6 +189,11 @@ describe('activity.css px ↔ tokens.json parity', () => {
     expect(css).toMatch(/pointer:\s*coarse/);
     expect(css).toMatch(/prefers-reduced-motion:\s*reduce/);
     expect(css).toMatch(/animation:\s*heat-pulse\s+200ms\s+ease-out\s+infinite/);
+    // US-11: the three reserved R-N band heights are really written into the
+    // stylesheet at their width tiers (US-11 screen Geometry table).
+    expect(css).toMatch(/height:\s*74px/);
+    expect(css).toMatch(/height:\s*95px/);
+    expect(css).toMatch(/height:\s*139px/);
   });
 
   test('the facade returns tokens.json values byte-for-byte', () => {
@@ -190,6 +206,10 @@ describe('activity.css px ↔ tokens.json parity', () => {
     expect(surfaceColor('surface')).toBe(tokens.color.surface);
     expect(surfaceColor('border')).toBe(tokens.color.border);
     expect(surfaceColor('focusRing')).toBe(tokens.color.focusRing);
+    // US-11 task 7: the §2 status surfaces the notices paint (offline
+    // warning on the band, in-grid info) come from the facade byte-for-byte.
+    expect(statusColor('warning')).toBe(tokens.color.statusSurface.warning);
+    expect(statusColor('info')).toBe(tokens.color.statusSurface.info);
     expect(tokenPx('heatCellFine')).toBe(12);
     expect(tokenPx('heatGapFine')).toBe(3);
     expect(tokenPx('heatCellCoarse')).toBe(20);
