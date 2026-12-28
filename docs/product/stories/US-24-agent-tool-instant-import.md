@@ -47,7 +47,7 @@ agent/us-24-agent-tool-instant-import
 - Defect 2 semantics (owner decision, this planning): an unresolvable instant skips the row and increments a numeric signal (the design already skips rows without a usable model; US-23 already falls back rather than failing on an unusable descriptor). Fail-closed behaviour for everything else is unchanged: a wrong `--db` path, an unresolvable required role or a schema with no usable instant column at all must still produce `status='failed'`, 0 rows and non-zero exit (US-17/AC-5's tests must stay green).
 - Signals are numbers only (drift-signal counters, the one-line stdout summary), consistent with ADR-3; the CLI summary suffix format is the tech lead's call but must stay numeric and marker-free.
 - Sanitisation: every new error/skip message names value TYPES only (as the 2026-12-28 stderr line already did: `row(session string(len 70) model string(len 25))`). No source content — no raw column values, no session identifiers — may enter an error, a log line or `import_run.error`.
-- `events_seen` semantics: rows skipped for an unresolvable instant should not inflate `events_seen` (it counts yielded records, `src/import/runImport.ts:149-161`); the skip counter is the visible tally. The design fixes the exact counters.
+- `events_seen` semantics: rows skipped for an unresolvable instant should not inflate `events_seen` (it counts yielded records, `backend/src/import/runImport.ts:149-161`); the skip counter is the visible tally. The design fixes the exact counters.
 - Tool names stay aliased in every tracked file (Agent-tool / Chat-tool — backlog header). Tests use generated fixtures only; never real logs. The re-run figures in AC-7 are reported as counts and shapes only — never values, never paths.
 
 ## Type
