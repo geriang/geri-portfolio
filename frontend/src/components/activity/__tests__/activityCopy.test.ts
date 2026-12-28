@@ -17,6 +17,19 @@ import {
   RETRYING,
   SINGAPORE_TIME_SUFFIX,
   UNAVAILABLE_NOTICE,
+  cellName,
+  cellNameEmpty,
+  COL_DATE,
+  GRID_NAME,
+  HIDE_TABLE,
+  LEGEND_LESS,
+  LEGEND_MORE,
+  LEGEND_NO_RANGE,
+  LEGEND_NONE,
+  legendRangeLine,
+  ROW_TOOLS,
+  SHOW_TABLE,
+  TABLE_CAPTION,
 } from '../activityCopy';
 
 const DOC = fs.readFileSync(path.join(__dirname, '../../../../../docs/ux/design-system.md'), 'utf8');
@@ -89,5 +102,95 @@ describe('US-11 copy purity (§9 approved set only)', () => {
     expect(row).toBeDefined();
     const approved = (row as string).split('|')[2].trim();
     expect(UNAVAILABLE_NOTICE + ' [' + RETRY + ']').toBe(approved);
+  });
+});
+
+/*
+ * US-12 task 5: copy purity for the legend/toggle/cell-name strings. The
+ * shipped-set constants are checked verbatim against the approved
+ * design-system §9 rows and §6 heatmap specification; the three
+ * screen-sourced strings (GRID_NAME, TABLE_CAPTION, COL_DATE — owner
+ * approved 2026-12-26) are checked byte-for-byte against the approved
+ * US-12 screen file, which is their only source.
+ */
+const SCREEN = fs.readFileSync(
+  path.join(__dirname, '../../../../../docs/ux/screens/US-12-keyboard-table-alternative.md'),
+  'utf8',
+);
+
+/** The §6 "Heatmap grid specification" region. */
+function sectionSix(): string {
+  const start = DOC.indexOf('## 6. Heatmap grid specification');
+  const end = DOC.indexOf('## 7.', start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(end).toBeGreaterThan(start);
+  return DOC.slice(start, end);
+}
+
+const SIX = sectionSix();
+const nineRow = (prefix: string): string => {
+  const row = NINE.split('\n').find(line => line.startsWith(prefix));
+  expect(row).toBeDefined();
+  return (row as string).split('|')[2].trim();
+};
+
+describe('US-12 copy purity (§9/§6 shipped set + approved screen file)', () => {
+  test('the toggle pair matches §9\'s Table toggle row verbatim (asymmetric pair kept)', () => {
+    expect(nineRow('| Table toggle |')).toBe(`${SHOW_TABLE} / ${HIDE_TABLE}`);
+  });
+
+  test('Less/More match §9\'s Legend row verbatim', () => {
+    expect(nineRow('| Legend |')).toBe(`${LEGEND_LESS} … ${LEGEND_MORE}`);
+  });
+
+  test('§6 names the legend parts and the range pattern the composers emit', () => {
+    expect(SIX).toContain(`"${LEGEND_LESS}"`);
+    expect(SIX).toContain(`"${LEGEND_MORE}"`);
+    expect(SIX).toContain(`level 0 reads "${LEGEND_NONE}"`);
+    // §6's own example goes through the composer unchanged (en dash + unit).
+    expect(legendRangeLine('1', '4k', 'tokens')).toBe('1\u20134k tokens');
+    expect(SIX).toContain('"1\u20134k"');
+  });
+
+  test('the cell name composers reproduce §6\'s accessible-name examples byte-for-byte', () => {
+    expect(cellName('Tue 12 Mar 2024', '18,240', '12')).toBe('Tue 12 Mar 2024: 18,240 tokens, 12 prompts');
+    expect(cellNameEmpty('Tue 12 Mar 2024')).toBe('Tue 12 Mar 2024: no activity');
+    expect(SIX).toContain(`"${cellName('Tue 12 Mar 2024', '18,240', '12')}"`);
+    expect(SIX).toContain(`"${cellNameEmpty('Tue 12 Mar 2024')}"`);
+  });
+
+  test('legendRangeLine keeps the single-value form for equal endpoints (screen Legend)', () => {
+    expect(legendRangeLine('58', '58', 'tokens')).toBe('58 tokens');
+    expect(legendRangeLine('12', '48', 'prompts')).toBe('12\u201348 prompts');
+  });
+
+  test('the not-computable glyph is §5\'s Summary-tile "–" (no new copy)', () => {
+    expect(LEGEND_NO_RANGE).toBe('\u2013');
+    const tileRow = DOC.split('\n').find(line => line.startsWith('| Summary tile |'));
+    expect(tileRow).toBeDefined();
+    expect(tileRow as string).toContain(`Value shows "${LEGEND_NO_RANGE}" when unavailable`);
+  });
+
+  test('the six §9 panel-row siblings already shipped; ROW_TOOLS is the seventh', () => {
+    expect(nineRow('| Panel rows |')).toBe('Input tokens, Output tokens, Prompts, Models, Task types, Tools');
+    expect(ROW_TOOLS).toBe('Tools');
+  });
+
+  for (const [name, value] of [
+    ['GRID_NAME', GRID_NAME],
+    ['TABLE_CAPTION', TABLE_CAPTION],
+    ['COL_DATE', COL_DATE],
+  ] as const) {
+    test(`${name} appears verbatim in the approved US-12 screen file (its only source)`, () => {
+      expect(SCREEN).toContain(`\`${value}\``);
+    });
+  }
+
+  test('the screen\'s seven §8.9 column headers are the six siblings plus Date and Tools', () => {
+    const headerRow = SCREEN.split('\n').find(line => line.startsWith('| Column headers |'));
+    expect(headerRow).toBeDefined();
+    for (const header of [COL_DATE, 'Input tokens', 'Output tokens', 'Prompts', 'Models', 'Task types', ROW_TOOLS]) {
+      expect(headerRow as string).toContain(`\`${header}\``);
+    }
   });
 });
