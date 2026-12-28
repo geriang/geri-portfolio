@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>US-10 wireframe — Filter by model and by task type</title>
+<!--
+  Review artifact only. Not application code. No scripts, no external resources.
+  Every colour, size and spacing literal below is copied from docs/ux/tokens.json (approved);
+  the token path is named in the CSS comment beside it. Declared non-token exceptions, each with
+  a source in the approved screens: the 2 px ring-room block padding (US-9 toolbar, US-12 R-L row),
+  the 1 px borders design-system §5 prescribes, the measure pill's inner buttons at 38/42 px
+  ("pill minus its 1 px border", US-9 geometry table), and the intro's 65ch readability measure
+  (US-6, declared there as outside the spacing scale). Fixed block heights are sums of token values,
+  recorded as such in the screen docs they belong to: US-6 grid block 122/184 px, US-7 panel 176/200 px,
+  US-8 tiles 92/240 px, US-9 splits 255 px and toolbar 44/48 px, US-12 legend row 44/48 and 123/127 px,
+  and this story's R-F 69/73 and 150/158 px and R-C 44/48 and 76/100 px. The 21 px lines are a
+  font.size.sm line at line-height 1.5. The 360 / 700 / 100 px widths are this file's own review
+  scaffolding, not UI.
+  Content is the generated display fixture from docs/ux/screens/US-10-filter-by-model-and-task-type.md
+  (§ Display fixture): example/Model-A, example/Model-B, example/Model-C and three task types.
+  Grid shading is illustrative — bucket boundaries are the tech lead's module (US-9/US-12 precedent).
+-->
+<style>
+  /* ---- page (tokens: color.page, font.family.body) ---- */
+  body { margin: 0; background: #000000; color: #fafafa; font-family: "Roboto", system-ui, Arial, sans-serif; } /* color.page, color.text, font.family.body */
+  main { max-width: 1140px; margin: 0 auto; padding: 24px 16px 64px; } /* size.containerMax, spacing.4, spacing.16 */
+  h1 { font: 700 28px "Raleway", sans-serif; line-height: 1.2; margin: 0 0 8px; } /* font.family.heading, font.size.2xl, font.lineHeight.tight, spacing.2 */
+  .lede { font: 400 14px "Roboto", sans-serif; color: #a3a3a3; margin: 0 0 32px; } /* color.textMuted, font.size.sm, spacing.8 */
+
+  /* ---- frame chrome (review scaffolding, not the design) ---- */
+  .frame { border: 1px dashed #3d3d3d; border-radius: 8px; padding: 16px; margin: 0 0 32px; } /* color.border, radius.lg, spacing.4, spacing.8 */
+  .frame > h2 { font: 700 18px "Raleway", sans-serif; line-height: 1.2; margin: 0 0 4px; } /* font.size.lg */
+  .frame > .meta { font: 400 12px "Roboto", sans-serif; color: #a3a3a3; margin: 0 0 16px; } /* font.size.xs */
+  .note { font: 400 12px "Roboto", sans-serif; color: #a3a3a3; margin: 12px 0 0; }
+  .annot { font: 400 12px "Roboto", sans-serif; color: #6b6b6b; } /* color.textDisabled — annotation only, never a UI control */
+  .phone { max-width: 360px; } .tablet { max-width: 700px; }
+
+  /* ---- the section card (US-6, unchanged): color.surface, color.border, radius.lg ---- */
+  .section { background: #1a1a1a; border: 1px solid #3d3d3d; border-radius: 8px; padding: 24px; } /* color.surface, color.border, radius.lg, spacing.6 */
+  .activity-h { font: 700 28px "Raleway", sans-serif; line-height: 1.2; margin: 0 0 8px; } /* font.size.2xl (36px at md+), spacing.2 */
+  .activity-intro { font: 400 16px "Roboto", sans-serif; line-height: 1.5; margin: 0 0 24px; max-width: 65ch; } /* font.size.base, spacing.6 */
+
+  /* ---- R-T measure toolbar (US-9, unchanged) — block 44px fine / 48px coarse ---- */
+  .measure-block { height: 44px; padding: 2px; display: flex; align-items: center; gap: 8px; margin-bottom: 16px; } /* size.controlHeightCoarse 44 + 2x2 padding; spacing.2 */
+  .measure-label { font: 400 14px "Roboto", sans-serif; color: #a3a3a3; } /* color.textMuted, spacing.1 gap */
+  .pill { display: inline-flex; border: 1px solid #8a8a8a; border-radius: 9999px; height: 40px; } /* color.borderStrong, radius.pill, size.controlHeight */
+  .pill span { display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; font: 400 14px "Roboto", sans-serif; color: #fafafa; } /* spacing.1 glyph gap, spacing.3 */
+  .pill .on { background: #ff5c5c; color: #0a0a0a; border-radius: 9999px; } /* color.primary, color.onPrimary */
+
+  /* ---- R-F filter toolbar (NEW) — 69px fine / 73px coarse ≥640; 150/158 below 640 ---- */
+  .filter-block { padding: 2px; display: flex; gap: 16px; margin-bottom: 16px; } /* 2px ring-room; spacing.4 column gap and margin */
+  .filter-block.row-69 { height: 69px; } .filter-block.row-73 { height: 73px; }
+  .filter-block.stack-150 { flex-direction: column; gap: 16px; height: 150px; }
+  .filter-block.stack-158 { flex-direction: column; gap: 16px; height: 158px; }
+  .filter-field { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; } /* spacing.1 label-to-control gap */
+  .filter-label { font: 400 14px "Roboto", sans-serif; line-height: 1.5; color: #a3a3a3; height: 21px; } /* font.size.sm × 1.5 = 21px, color.textMuted */
+  .select { height: 40px; background: #1a1a1a; border: 1px solid #8a8a8a; border-radius: 6px; color: #fafafa; font: 400 14px "Roboto", sans-serif; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; } /* size.controlHeight, color.surface, color.borderStrong, radius.md, color.text, spacing.3 */
+  .select.coarse { height: 44px; } /* size.controlHeightCoarse */
+  .select .chev { color: #a3a3a3; }
+  .select .val { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .select.hover, .chip-x.hover { border-color: #ff7a7a; color: #ff7a7a; } /* color.primaryHover — §5 "Border primary hover" */
+  .select.focus, .chip-x.focus, .clear.focus { outline: 2px solid #fafafa; outline-offset: 2px; } /* color.focusRing, size.focusRingWidth/Offset */
+  .select.disabled { color: #6b6b6b; border-color: #6b6b6b; } /* color.textDisabled — §5 disabled: muted text and border */
+  .opt-list { background: #262626; border: 1px solid #3d3d3d; border-radius: 6px; padding: 4px 0; margin-top: 4px; max-width: 280px; } /* color.surfaceRaised (select menus, §2), font popup is native + color-scheme: dark */
+  .opt-list div { font: 400 14px "Roboto", sans-serif; color: #fafafa; padding: 4px 12px; }
+  .opt-list div.sel { background: #ff5c5c; color: #0a0a0a; }
+
+  /* ---- R-C chip band (NEW) — 44/48 ≥768; 76/100 below 768 ---- */
+  .chip-band { padding: 2px; display: flex; align-items: center; gap: 8px; margin-bottom: 16px; } /* spacing.2 chip gap, color.borderStrong-adjacent */
+  .chip-band.row-44 { height: 44px; } .chip-band.row-48 { height: 48px; }
+  .chip-band.stack-76 { flex-direction: column; align-items: flex-start; gap: 8px; height: 76px; }
+  .chip-band.stack-100 { flex-direction: column; align-items: flex-start; gap: 8px; height: 100px; }
+  .chip-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .chip { display: inline-flex; align-items: center; height: 24px; background: #262626; border-radius: 9999px; padding: 0 0 0 12px; min-width: 0; } /* size.minTarget 24px height, color.surfaceRaised, radius.pill, spacing.3 */
+  .chip.coarse { height: 44px; padding-left: 12px; }
+  .chip .txt { font: 400 14px "Roboto", sans-serif; color: #fafafa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip-x { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 0; color: #fafafa; font: 400 16px "Roboto", sans-serif; flex: none; } /* size.minTarget, icon box spacing.4 16px */
+  .chip-x.coarse { width: 44px; height: 44px; font-size: 20px; } /* size.controlHeightCoarse, icon box spacing.5 20px */
+  .chip-x.hover { color: #ff7a7a; border-color: transparent; } /* §5 chip hover: "x highlights" (text/icon only, no border on a chip) */
+  .clear { height: 40px; background: transparent; border: 1px solid #8a8a8a; border-radius: 6px; color: #fafafa; font: 400 14px "Roboto", sans-serif; padding: 0 12px; display: inline-flex; align-items: center; } /* §5 Button secondary: size.controlHeight, color.borderStrong, radius.md, spacing.3 */
+  .clear.coarse { height: 44px; } .clear.hover { border-color: #ff7a7a; color: #ff7a7a; }
+  .spacer { flex: 1 1 auto; }
+
+  /* ---- R0 totals (US-8, unchanged) 92px ≥640 ---- */
+  .totals { height: 92px; margin-bottom: 16px; } /* US-8 block */
+  .totals .h { font: 400 16px "Roboto", sans-serif; line-height: 1.5; margin: 0 0 16px; }
+  .tiles { display: flex; gap: 16px; }
+  .tile .l { font: 400 14px "Roboto", sans-serif; color: #a3a3a3; }
+  .tile .v { font: 700 22px "Raleway", sans-serif; line-height: 1.2; margin-top: 4px; } /* font.size.xl */
+
+  /* ---- grid block (US-6, unchanged) 122px fine / 184px coarse ---- */
+  .grid-block { height: 122px; }
+  .cells { display: flex; gap: 3px; } /* size.heatGapFine */
+  .cell { width: 12px; height: 12px; border-radius: 2px; background: #2e2e2e; flex: none; } /* size.heatCellFine, radius.cell, color.heat.level0 */
+  .c1 { background: #b83b43; } .c2 { background: #d44a52; } .c3 { background: #ee5a60; } .c4 { background: #ffb3b3; } /* color.heat.level1..4 */
+  .cell.pinned { outline: 2px solid #fafafa; } /* color.heat.pinnedOutline */
+  .cells.coarse .cell { width: 20px; height: 20px; } .cells.coarse { gap: 4px; } /* size.heatCellCoarse, size.heatGapCoarse */
+
+  /* ---- R-M no-match notice (NEW) — info style, +80/+84 ≥640, +109/+113 below 640 ---- */
+  .notice { margin-top: 16px; background: #121f33; border: 1px solid #3d3d3d; border-radius: 8px; padding: 12px; display: flex; align-items: center; gap: 8px; } /* color.statusSurface.info, color.border, radius.lg, spacing.3, spacing.4 */
+  .notice.col { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .notice .ico { width: 16px; height: 16px; border-radius: 9999px; background: #60a5fa; color: #121f33; font: 700 12px "Roboto", sans-serif; /* font.size.xs */ display: inline-flex; align-items: center; justify-content: center; flex: none; } /* color.status.info, spacing.4; drawn as a glyph stand-in — shipped icon is InformationCircleIcon, aria-hidden */
+  .notice p { font: 400 14px "Roboto", sans-serif; color: #fafafa; margin: 0; }
+  .empty-band { border-top: 1px dotted #3d3d3d; }
+
+  /* ---- R-L legend row (US-12, unchanged) 44/48 ≥768 ---- */
+  .legend-row { height: 44px; display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+  .lg { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+  .lg i { width: 12px; height: 12px; border-radius: 2px; display: block; }
+  .lg b { font: 400 12px "Roboto", sans-serif; color: #a3a3a3; font-weight: 400; }
+
+  /* ---- R2 day panel (US-7, unchanged) 176px fine / 200px coarse ---- */
+  .panel { height: 176px; background: #262626; border: 1px solid #3d3d3d; border-radius: 8px; padding: 16px; margin-top: 24px; } /* color.surfaceRaised, color.border, radius.lg, spacing.4, spacing.6 */
+  .panel .d { font: 600 18px "Raleway", sans-serif; line-height: 1.2; margin: 0 0 8px; }
+  .panel .none { font: 400 14px "Roboto", sans-serif; color: #a3a3a3; margin: 0 0 8px; }
+  .panel .stats { display: flex; gap: 16px; }
+  .panel .sl { font: 400 14px "Roboto", sans-serif; color: #a3a3a3; }
+  .panel .sv { font: 700 22px "Raleway", sans-serif; line-height: 1.2; }
+  .panel .listrows { margin: 8px 0 0; font: 400 14px "Roboto", sans-serif; } /* spacing.2; US-7 P3 list rows */
+  .panel .lv { color: #fafafa; } /* color.text */
+  .panel .prompt { height: 100%; display: flex; align-items: center; justify-content: center; color: #a3a3a3; font: 400 14px "Roboto", sans-serif; }
+
+  /* ---- R-S splits (US-9, unchanged) 255px per sub-block ---- */
+  .splits { display: flex; gap: 24px; margin-top: 24px; }
+  .split { flex: 1 1 0; }
+  .split h3 { font: 700 18px "Raleway", sans-serif; line-height: 1.2; margin: 0 0 8px; }
+  .row-l { font: 400 14px "Roboto", sans-serif; color: #fafafa; display: flex; justify-content: space-between; }
+  .row-l s { color: #a3a3a3; text-decoration: none; }
+  .bar { height: 8px; margin-top: 4px; background: #2e2e2e; border-radius: 4px; } /* spacing.2, color.meter.track, radius.sm */
+  .bar i { display: block; height: 8px; background: #ff5c5c; border-radius: 4px; } /* color.meter.fill */
+  .srow { margin-bottom: 8px; }
+  .hidden-txt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>US-10 — Filter by model and by task type</h1>
+  <p class="lede">Wireframe for <code>docs/ux/screens/US-10-filter-by-model-and-task-type.md</code> (Status: approved, owner 2026-12-28). New regions: <b>R-F</b> filter toolbar, <b>R-C</b> chip band, <b>R-M</b> no-match notice. Grey annotation text is review scaffolding, not UI copy. Shading is illustrative.</p>
+
+  <section class="frame">
+    <h2>1 · Desktop ≥ 768 px — ready, unfiltered (baseline)</h2>
+    <p class="meta">Fine pointer. R-F 69 px, R-C 44 px (empty, reserved). Nothing here is new except the two selects and the empty band; every other block is US-6/7/8/9/11/12 as merged.</p>
+    <div class="section">
+      <h2 class="activity-h">AI usage activity</h2>
+      <p class="activity-intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+
+      <div class="measure-block"><span class="measure-label">Measure</span><span class="pill"><span class="on">✓ Tokens</span><span>Prompts</span></span> <span class="annot">← R-T, US-9, 44 px — not touched by US-10</span></div>
+
+      <div class="filter-block row-69">
+        <div class="filter-field"><span class="filter-label">Model</span><span class="select"><span class="val">All</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label">Task type</span><span class="select"><span class="val">All</span><span class="chev">▾</span></span></div>
+      </div>
+      <p class="annot">↑ R-F · 69 px · native selects, label above (§5), “All” first option, applies at once (§7: no Apply button) · 73 px with a coarse pointer</p>
+
+      <div class="chip-band row-44"><span class="annot">R-C · 44 px · reserved-but-empty while no filter is active (no text, no button in the shipped DOM)</span></div>
+
+      <div class="totals">
+        <p class="h">158 prompts from 28 Dec 2025 to 27 Dec 2026</p>
+        <div class="tiles">
+          <div class="tile"><div class="l">Input tokens</div><div class="v">10.2k</div></div>
+          <div class="tile"><div class="l">Output tokens</div><div class="v">11.2k</div></div>
+          <div class="tile"><div class="l">Prompts</div><div class="v">158</div></div>
+          <div class="tile"><div class="l">Current streak</div><div class="v">1 day</div></div>
+          <div class="tile"><div class="l">Longest streak</div><div class="v">4 days</div></div>
+        </div>
+      </div>
+
+      <div class="grid-block">
+        <div class="cells">
+          <span class="cell"></span><span class="cell"></span><span class="cell c2"></span><span class="cell c4"></span><span class="cell c1"></span><span class="cell"></span><span class="cell c3"></span><span class="cell"></span><span class="cell c1"></span><span class="cell"></span>
+        </div>
+      </div>
+
+      <div class="legend-row">
+        <span class="lg"><b>Less</b></span>
+        <span class="lg"><i style="background:#2e2e2e"></i><b>None</b></span>
+        <span class="lg"><i style="background:#b83b43"></i><b>400–1,200 tokens</b></span>
+        <span class="lg"><i style="background:#d44a52"></i><b>2,400 tokens</b></span>
+        <span class="lg"><i style="background:#ee5a60"></i><b>6,000 tokens</b></span>
+        <span class="lg"><i style="background:#ffb3b3"></i><b>11.4k tokens</b></span>
+        <span class="lg"><b>More</b></span>
+        <span class="spacer"></span><span class="clear">Show data as table</span>
+      </div>
+      <p class="annot">Legend ranges follow the <b>filtered</b> quartiles automatically (US-12 renders what the bucketing module returns) — owner decision 2, rescale basis.</p>
+
+      <div class="panel"><div class="prompt">Select a day to see its details.</div></div>
+      <div class="splits">
+        <div class="split"><h3>Models</h3>
+          <div class="srow"><div class="row-l"><span>example/Model-A</span><s>21.4k · 86%</s></div><div class="bar"><i style="width:86%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>example/Model-B</span><s>1,800 · 8%</s></div><div class="bar"><i style="width:8%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>example/Model-C</span><s>1,200 · 6%</s></div><div class="bar"><i style="width:6%"></i></div></div>
+        </div>
+        <div class="split"><h3>Task types</h3>
+          <div class="srow"><div class="row-l"><span>Coding/implementation</span><s>18.6k · 87%</s></div><div class="bar"><i style="width:87%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>Debugging/fixing</span><s>1,400 · 7%</s></div><div class="bar"><i style="width:7%"></i></div></div>
+          <div class="srow"><div class="row-l"><span>Uncategorised</span><s>1,400 · 6%</s></div><div class="bar"><i style="width:6%"></i></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>2 · Desktop ≥ 768 px — both filters active</h2>
+    <p class="meta">Model = example/Model-A and Task type = Coding/implementation (AND-combined). Chip band gains two chips and Clear filters; geometry unchanged from frame 1.</p>
+    <div class="section">
+      <h2 class="activity-h">AI usage activity</h2>
+      <p class="activity-intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+      <div class="measure-block"><span class="measure-label">Measure</span><span class="pill"><span class="on">✓ Tokens</span><span>Prompts</span></span></div>
+
+      <div class="filter-block row-69">
+        <div class="filter-field"><span class="filter-label">Model</span><span class="select"><span class="val">example/Model-A</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label">Task type</span><span class="select"><span class="val">Coding/implementation</span><span class="chev">▾</span></span></div>
+      </div>
+
+      <div class="chip-band row-44">
+        <div class="chip-row">
+          <span class="chip"><span class="txt">Model: example/Model-A</span><span class="chip-x">✕</span></span>
+          <span class="chip"><span class="txt">Task type: Coding/implementation</span><span class="chip-x">✕</span></span>
+        </div>
+        <span class="spacer"></span><span class="clear">Clear filters</span>
+      </div>
+      <p class="annot">R-C · 44 px · chips 24 px tall (<code>size.minTarget</code>), raised surface pill, one line, ellipsis; the remove button’s accessible name is <code>Remove filter Model: example/Model-A</code> and the full untruncated string reaches AT in a visually-hidden sibling · Clear filters at the row end is the §5 stock secondary button, 40 px</p>
+
+      <div class="totals">
+        <p class="h">115 prompts from 28 Dec 2025 to 27 Dec 2026</p>
+        <div class="tiles">
+          <div class="tile"><div class="l">Input tokens</div><div class="v">7,500</div></div>
+          <div class="tile"><div class="l">Output tokens</div><div class="v">9,900</div></div>
+          <div class="tile"><div class="l">Prompts</div><div class="v">115</div></div>
+          <div class="tile"><div class="l">Current streak</div><div class="v">1 day</div></div>
+          <div class="tile"><div class="l">Longest streak</div><div class="v">2 days</div></div>
+        </div>
+      </div>
+      <p class="annot">All five tiles are the AND-filtered sums (7,500 / 9,900 / 115) and the filtered streaks — never the unfiltered 10.2k / 11.2k / 158 (AC-3, AC-4)</p>
+
+      <div class="grid-block">
+        <div class="cells">
+          <span class="cell"></span><span class="cell"></span><span class="cell c3"></span><span class="cell c4"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell c1"></span><span class="cell"></span>
+        </div>
+      </div>
+      <p class="annot">Levels are quartiles of the <b>filtered</b> days (3 active days here → rank assignment), so a small model still shows its own spread — owner decision 2</p>
+
+      <div class="legend-row">
+        <span class="lg"><b>Less</b></span>
+        <span class="lg"><i style="background:#2e2e2e"></i><b>None</b></span>
+        <span class="lg"><i style="background:#b83b43"></i><b>2,400 tokens</b></span>
+        <span class="lg"><i style="background:#d44a52"></i><b>5,000 tokens</b></span>
+        <span class="lg"><i style="background:#ee5a60"></i><b>–</b></span>
+        <span class="lg"><i style="background:#ffb3b3"></i><b>10k tokens</b></span>
+        <span class="lg"><b>More</b></span>
+        <span class="spacer"></span><span class="clear">Show data as table</span>
+      </div>
+      <p class="annot">The legend prints the filtered ranges, which is what makes the rescale basis self-disclosing (no extra “filtered” label needed)</p>
+
+      <div class="panel">
+        <p class="d">Tue 22 Dec 2026</p>
+        <div class="stats">
+          <div><div class="sl">Input tokens</div><div class="sv">2,000</div></div>
+          <div><div class="sl">Output tokens</div><div class="sv">3,000</div></div>
+          <div><div class="sl">Prompts</div><div class="sv">40</div></div>
+        </div>
+        <p class="listrows"><span class="sl">Models</span> <span class="lv">example/Model-A</span> · <span class="sl">Task types</span> <span class="lv">Coding/implementation</span></p>
+      </div>
+      <p class="annot">Pinned panel shows the <b>filtered</b> day values; the Models and Task types rows list only the filtered values (US-7 layout, unchanged)</p>
+
+      <div class="splits">
+        <div class="split"><h3>Models</h3>
+          <div class="srow"><div class="row-l"><span>example/Model-A</span><s>17.4k · 100%</s></div><div class="bar"><i style="width:100%"></i></div></div>
+        </div>
+        <div class="split"><h3>Task types</h3>
+          <div class="srow"><div class="row-l"><span>Coding/implementation</span><s>17.4k · 100%</s></div><div class="bar"><i style="width:100%"></i></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>3 · Desktop ≥ 768 px — no match</h2>
+    <p class="meta">Model = example/Model-B and Task type = Coding/implementation: the payload has rows, the combination matches none. Grid stays visible at level 0 (§7); R-M mounts (+80 px); the chip band’s own Clear filters is suppressed so only one Clear control is on screen (owner decision, OQ-U10-3).</p>
+    <div class="section">
+      <h2 class="activity-h">AI usage activity</h2>
+      <p class="activity-intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+      <div class="measure-block"><span class="measure-label">Measure</span><span class="pill"><span class="on">✓ Tokens</span><span>Prompts</span></span></div>
+      <div class="filter-block row-69">
+        <div class="filter-field"><span class="filter-label">Model</span><span class="select"><span class="val">example/Model-B</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label">Task type</span><span class="select"><span class="val">Coding/implementation</span><span class="chev">▾</span></span></div>
+      </div>
+      <div class="chip-band row-44">
+        <div class="chip-row">
+          <span class="chip"><span class="txt">Model: example/Model-B</span><span class="chip-x">✕</span></span>
+          <span class="chip"><span class="txt">Task type: Coding/implementation</span><span class="chip-x">✕</span></span>
+        </div>
+        <span class="spacer"></span><span class="annot">Clear filters suppressed here</span>
+      </div>
+      <div class="totals">
+        <p class="h">0 prompts from 28 Dec 2025 to 27 Dec 2026</p>
+        <div class="tiles">
+          <div class="tile"><div class="l">Input tokens</div><div class="v">0</div></div>
+          <div class="tile"><div class="l">Output tokens</div><div class="v">0</div></div>
+          <div class="tile"><div class="l">Prompts</div><div class="v">0</div></div>
+          <div class="tile"><div class="l">Current streak</div><div class="v">0 days</div></div>
+          <div class="tile"><div class="l">Longest streak</div><div class="v">0 days</div></div>
+        </div>
+      </div>
+      <p class="annot">US-8’s literal zero state — never blank, “–” or hidden (period stays the served from/to)</p>
+      <div class="grid-block">
+        <div class="cells">
+          <span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span>
+        </div>
+      </div>
+      <div class="notice">
+        <span class="ico">i</span>
+        <p>No activity matches these filters.</p>
+        <span class="spacer"></span><span class="clear">Clear filters</span>
+      </div>
+      <p class="annot">R-M · +80 px on a user action (the US-12 table-open precedent) · fill <code>color.statusSurface.info</code>, icon <code>color.status.info</code> decorative, text <code>color.text</code> ≥ 15:1 · <code>role="status"</code> so it announces itself · info style, not warning or error (§2 warns against red-as-error)</p>
+      <div class="legend-row">
+        <span class="lg"><b>Less</b></span>
+        <span class="lg"><i style="background:#2e2e2e"></i><b>None</b></span>
+        <span class="lg"><i style="background:#b83b43"></i><b>–</b></span>
+        <span class="lg"><i style="background:#d44a52"></i><b>–</b></span>
+        <span class="lg"><i style="background:#ee5a60"></i><b>–</b></span>
+        <span class="lg"><i style="background:#ffb3b3"></i><b>–</b></span>
+        <span class="lg"><b>More</b></span>
+        <span class="spacer"></span><span class="clear">Show data as table</span>
+      </div>
+      <p class="annot">Four <code>–</code> lines reuse US-12’s “range not computable” glyph — no new copy; five swatches stay for form consistency (§8.15)</p>
+      <div class="panel"><div class="prompt">Select a day to see its details.</div></div>
+      <div class="splits">
+        <div class="split"><h3>Models</h3><p class="annot" style="margin:0">no rows (heading stays, viewport empty, disclosure hidden — US-9’s zero rule)</p></div>
+        <div class="split"><h3>Task types</h3><p class="annot" style="margin:0">no rows</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>4 · Desktop — pinned day, filter matches nothing on it</h2>
+    <p class="meta">Tue 22 Dec 2026 was pinned; Model = example/Model-C is then applied and matches zero rows on that day. Owner decision 3: the pin <b>persists</b> and US-7’s zero state renders — no stale unfiltered numbers (AC-3).</p>
+    <div class="section" style="padding-bottom:8px">
+      <div class="grid-block" style="height:auto">
+        <div class="cells"><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell pinned"></span><span class="cell"></span><span class="cell"></span></div>
+      </div>
+      <div class="notice"><span class="ico">i</span><p>No activity matches these filters.</p><span class="spacer"></span><span class="clear">Clear filters</span></div>
+      <div class="panel">
+        <p class="d">Tue 22 Dec 2026</p>
+        <p class="none">No recorded activity on this day.</p>
+        <div class="stats">
+          <div><div class="sl">Input tokens</div><div class="sv">0</div></div>
+          <div><div class="sl">Output tokens</div><div class="sv">0</div></div>
+          <div><div class="sl">Prompts</div><div class="sv">0</div></div>
+        </div>
+      </div>
+      <p class="annot">US-7’s approved empty-day state verbatim: date, the zero-usage sentence, three zeros; the Models and Task types rows are <b>omitted</b> (US-7/AC-4). Pinned cell keeps its 2 px <code>color.heat.pinnedOutline</code>. The panel stays 176 px; the filter’s single announcement is the only one (OQ-U10-5)</p>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>5 · Desktop — first load (reserved-empty rule)</h2>
+    <p class="meta">Fetch pending. R-F and R-C occupy their heights with <b>no text at all</b> — required by US-6’s byte-exact <code>textContent</code> pin (UI-1). Compare frame 1 for the same geometry filled in.</p>
+    <div class="section">
+      <h2 class="activity-h">AI usage activity</h2>
+      <p class="activity-intro">A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+      <div class="measure-block"></div>
+      <div class="filter-block row-69"></div>
+      <div class="chip-band row-44 empty-band"></div>
+      <p class="annot">↑ both blocks are empty height-reserving divs here: no “Model”, no “Task type”, no “All”, no chip, no “Clear filters”</p>
+      <div class="totals"></div>
+      <div class="grid-block"><div class="cells"><span class="cell" style="background:#262626"></span><span class="cell" style="background:#262626"></span><span class="cell" style="background:#262626"></span><span class="cell" style="background:#262626"></span><span class="cell" style="background:#262626"></span><span class="cell" style="background:#262626"></span><span class="cell" style="background:#262626"></span></div></div>
+      <p class="annot">Skeleton is US-6’s (grid-shaped, <code>color.surfaceRaised</code>); this story adds no skeleton and no spinner — a filter never loads anything</p>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>6 · Desktop — zero payload (response OK, <code>rows: []</code>)</h2>
+    <p class="meta">Both metadata lists are empty, so both selects are <b>disabled</b> with only their “All” option (§5’s “disabled … when a list has no options”, OQ-U10-9). No R-M: an empty payload is US-11’s “No data yet”, not a filter no-match.</p>
+    <div class="section" style="padding-bottom:8px">
+      <div class="filter-block row-69">
+        <div class="filter-field"><span class="filter-label" style="color:#6b6b6b">Model</span><span class="select disabled"><span class="val">All</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label" style="color:#6b6b6b">Task type</span><span class="select disabled"><span class="val">All</span><span class="chev">▾</span></span></div>
+      </div>
+      <div class="chip-band row-44"></div>
+      <div class="grid-block"><div class="cells"><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span></div></div>
+      <p class="annot">Muted label and border (<code>color.textDisabled</code>, 3.3:1 — disabled controls are contrast-exempt). Contrast of the disabled <em>value</em> text is informational only; the enabled states carry every function</p>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>7 · Control states and the open option list</h2>
+    <p class="meta">§5 states for the three new controls. Focus ring is 2 px <code>color.focusRing</code> with a 2 px offset, never clipped (the 2 px block padding carries it).</p>
+    <div class="section" style="padding-bottom:8px">
+      <div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+        <div class="filter-field" style="width:200px"><span class="filter-label">Model · default</span><span class="select"><span class="val">All</span><span class="chev">▾</span></span></div>
+        <div class="filter-field" style="width:200px"><span class="filter-label">Model · hover</span><span class="select hover"><span class="val">All</span><span class="chev">▾</span></span></div>
+        <div class="filter-field" style="width:200px"><span class="filter-label">Model · focus</span><span class="select focus"><span class="val">example/Model-A</span><span class="chev">▾</span></span></div>
+        <div class="filter-field" style="width:200px"><span class="filter-label">Model · disabled</span><span class="select disabled"><span class="val">All</span><span class="chev">▾</span></span></div>
+      </div>
+      <div class="opt-list">
+        <div>All</div><div class="sel">example/Model-A</div><div>example/Model-B</div><div>example/Model-C</div>
+      </div>
+      <p class="annot">Illustrative only — the shipped control is a <b>native</b> <code>&lt;select&gt;</code> whose popup the browser draws (<code>color-scheme: dark</code> keeps it dark). “All” is always first with <code>value=""</code>; every other label is the metadata string byte-equal, metadata order, never sorted or re-mapped; “Uncategorised” is an ordinary option</p>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:24px;flex-wrap:wrap">
+        <span class="chip"><span class="txt">Model: example/Model-A</span><span class="chip-x">✕</span></span>
+        <span class="chip"><span class="txt">Model: example/Model-A</span><span class="chip-x hover">✕</span></span>
+        <span class="chip"><span class="txt">Model: example/Model-A</span><span class="chip-x focus">✕</span></span>
+        <span class="annot">chip default · x hover (<code>color.primaryHover</code>) · x focus (ring on the x button, §5)</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:16px;flex-wrap:wrap">
+        <span class="clear">Clear filters</span>
+        <span class="clear hover">Clear filters</span>
+        <span class="clear focus">Clear filters</span>
+        <span class="annot">§5 Button (secondary): default · hover (border + text <code>primaryHover</code>) · focus · never disabled, no loading state (0 requests)</span>
+      </div>
+      <p class="annot" style="margin-top:16px">Tab order with filters active: measure radio → <b>Model select</b> → <b>Task type select</b> → <b>chip x (Model)</b> → <b>chip x (Task type)</b> → <b>Clear filters</b> → band Retry (US-11, when present) → grid active cell → table toggle → … — five new tab stops, to be added to US-12’s pinned array (UI-11)</p>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>8 · Phone 360 px — both filters active (coarse pointer)</h2>
+    <p class="meta">R-F stacks (158 px), R-C stacks chips over Clear filters (100 px). No page-level horizontal scroll; long values ellipsise, full text reaches AT.</p>
+    <div class="section phone" style="padding-bottom:8px">
+      <h2 class="activity-h" style="font-size:28px">AI usage activity</h2>
+      <div class="measure-block" style="height:48px"><span class="measure-label">Measure</span><span class="pill" style="height:44px"><span class="on" style="height:42px">✓ Tokens</span><span style="height:42px">Prompts</span></span></div>
+      <div class="filter-block stack-158">
+        <div class="filter-field"><span class="filter-label">Model</span><span class="select coarse"><span class="val">example/Model-A</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label">Task type</span><span class="select coarse"><span class="val">Coding/implementation</span><span class="chev">▾</span></span></div>
+      </div>
+      <div class="chip-band stack-100">
+        <div class="chip-row">
+          <span class="chip coarse" style="max-width:calc(50% - 4px)"><span class="txt">Model: example/Model-A</span><span class="chip-x coarse">✕</span></span>
+          <span class="chip coarse" style="max-width:calc(50% - 4px)"><span class="txt">Task type: Coding/imp…</span><span class="chip-x coarse">✕</span></span>
+        </div>
+        <span class="clear coarse">Clear filters</span>
+      </div>
+      <p class="annot">Chips 44 px with a coarse pointer (<code>size.controlHeightCoarse</code>), each capped at half the band width; the ellipsised tail never reaches AT (visually-hidden sibling + the remove button’s name carry it)</p>
+      <div class="grid-block" style="height:184px"><div class="cells coarse"><span class="cell c1"></span><span class="cell"></span><span class="cell c4"></span><span class="cell"></span><span class="cell c2"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span></div></div>
+      <p class="annot">Model A + Coding/implementation matches three days, so no notice here and the band keeps its Clear filters — frame 10 shows the phone no-match</p>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>9 · Tablet 700 px (640–767 px band) — one selects row, stacked chip band</h2>
+    <p class="meta">Card inner ≈ 636 px at this width (the stacking test is against the 576 px inner at the 640 px floor): two selects fit one row (69 px), two full chips plus Clear filters do not, so the band stacks (76 px fine).</p>
+    <div class="section tablet" style="padding-bottom:8px">
+      <div class="filter-block row-69">
+        <div class="filter-field"><span class="filter-label">Model</span><span class="select"><span class="val">example/Model-A</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label">Task type</span><span class="select"><span class="val">Uncategorised</span><span class="chev">▾</span></span></div>
+      </div>
+      <div class="chip-band stack-76">
+        <div class="chip-row">
+          <span class="chip" style="max-width:calc(50% - 4px)"><span class="txt">Model: example/Model-A</span><span class="chip-x">✕</span></span>
+          <span class="chip" style="max-width:calc(50% - 4px)"><span class="txt">Task type: Uncategoris…</span><span class="chip-x">✕</span></span>
+        </div>
+        <span class="clear">Clear filters</span>
+      </div>
+      <p class="annot">Announcement for that last change: <code>Task type filter on: 2 active days, 1,400 tokens</code> — full numbers, never “1.4k” (§8.13); <code>1 active day</code> singular</p>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>10 · Phone 360 px — no match (coarse pointer)</h2>
+    <p class="meta">Model = example/Model-B and Task type = Coding/implementation matches zero rows: grid at level 0, notice shown, and the chip band’s Clear filters suppressed so exactly one Clear control is on screen.</p>
+    <div class="section phone" style="padding-bottom:8px">
+      <h2 class="activity-h" style="font-size:28px">AI usage activity</h2>
+      <div class="measure-block" style="height:48px"><span class="measure-label">Measure</span><span class="pill" style="height:44px"><span class="on" style="height:42px">✓ Tokens</span><span style="height:42px">Prompts</span></span></div>
+      <div class="filter-block stack-158">
+        <div class="filter-field"><span class="filter-label">Model</span><span class="select coarse"><span class="val">example/Model-B</span><span class="chev">▾</span></span></div>
+        <div class="filter-field"><span class="filter-label">Task type</span><span class="select coarse"><span class="val">Coding/implementation</span><span class="chev">▾</span></span></div>
+      </div>
+      <div class="chip-band stack-100">
+        <div class="chip-row">
+          <span class="chip coarse" style="max-width:calc(50% - 4px)"><span class="txt">Model: example/Model-B</span><span class="chip-x coarse">✕</span></span>
+          <span class="chip coarse" style="max-width:calc(50% - 4px)"><span class="txt">Task type: Coding/imp…</span><span class="chip-x coarse">✕</span></span>
+        </div>
+        <span class="annot">Clear filters suppressed here</span>
+      </div>
+      <div class="grid-block" style="height:184px"><div class="cells coarse"><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span><span class="cell"></span></div></div>
+      <div class="notice col" style="padding:12px"><span class="ico" style="width:20px;height:20px">i</span><p>No activity matches these filters.</p><span class="clear coarse">Clear filters</span></div>
+      <p class="annot">Below 640 px the notice stacks its text over its button: +113 px of growth for a coarse pointer (+109 px fine); the totals above would show US-8’s zero state and the legend four <code>–</code> lines, as in frame 3</p>
+    </div>
+  </section>
+
+  <p class="note">Review checklist: (1) selects + chips rather than clickable split rows; (2) shading rescales to the filtered rows and the legend discloses the basis; (3) a pinned day survives a filter that matches nothing on it and shows US-7’s zeros; (4) exactly one Clear filters button at a time; (5) no new <code>tokens.json</code> entry — every value above is an existing token path (§ Tokens in the screen doc).</p>
+</main>
+</body>
+</html>
