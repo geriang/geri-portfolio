@@ -32,6 +32,33 @@ All of the following, verified by review of the merged diff and by the owner's r
 - US-10/AC-8's manual pass is recorded in the same owner session as the US-24 host pass above (agreement and wireframe match only, never values). **Escape hatch (owner decision 2026-12-28):** if US-10's start gate has not converged after two doc-review rounds on its screens or design, the owner may withdraw US-10 — its backlog row returns to `backlog` marked carried, this sprint exits on the remaining bullets, and US-10's two bullets above and its manual pass are voided. The Must import fix is never hostage to a Should story's screens. US-24's bullets carry no equivalent exemption.
 - A review of the merged diffs finds no real personal data, hostnames, real model names from live logs, real tool names (aliasing rule) or prompt/response marker text in code, tests, fixtures or commits.
 
+## Manual gate records
+
+- **US-24/AC-7 — executed on the owner's host 2026-12-29, NOT PASSED — blocked by a
+  contract gap; the probe snapshot caught it before the import ran.** Copy-before-read
+  honoured: online `.backup` of the Agent-tool's live database from its bind-mounted data
+  directory (the same file the 2026-12-28 US-17/AC-8 run copied: 29 usage rows), integrity
+  `ok`. Probe snapshot (the 2026-12-28 lesson): `PRAGMA table_info` shows the usage table's
+  instant columns are `first_seen`/`last_seen`, both declared REAL (the adapter resolves
+  these onto its `time_created`/`time_updated` roles); token columns declared INTEGER and
+  all stored `integer`. Storage classes: instant columns `real` for 29/29 rows; 0 rows with
+  both instants NULL. Magnitude probe: **all 29 `last_seen` values fall in the
+  epoch-seconds range (≈10 digits, below the 10¹¹ millisecond floor) and all carry
+  fractions** — the exact shape the approved US-24 contract refuses ("seconds, not
+  milliseconds"). The import was NOT recorded as the AC-7 attempt; diagnostic run only:
+  `import:failed … events_seen=0 events_written=0 days=`, exit 1, scratch `import_run`
+  `status='failed'`, error `usage table "session_model_usage": no row carried a resolvable
+  instant (29 of 29 rows had an unusable value; types: number)` — table, counts and value
+  TYPE only; no raw values on stdout or stderr (NFR-5 held on live data). US-17/AC-8 stays
+  FAILED. AC-7 requires a follow-up story widening the instant contract to epoch-seconds
+  values. Observation for that story: a second Agent-tool deployment (same software,
+  bind-mounted data directory) presents an identical schema with 31 rows and the same
+  epoch-seconds grouping; both deployments alias to Agent-tool and must import into one
+  merged tool series.
+- **US-11/AC-8 and US-12/AC-6 — not run in this session (owner, 2026-12-29).** The host
+  pass ended on the epoch-seconds finding; both deferred gates move to the next owner host
+  pass, which will also re-attempt US-24/AC-7 after the epoch-seconds follow-up lands.
+
 ## Out of scope
 
 - Multi-select or OR filters (FR-10/FR-11 are one model and one task type at most, AND-combined per flows A-7); server-side filtering or new query parameters (`GET /activity` stays as US-4 serves it); persisting filter state to URL or storage.
