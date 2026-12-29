@@ -337,7 +337,9 @@ classDiagram
     class AgentToolMap {
         <<existing module edited>>
         +deriveSourceId(sessionId model extra?) string
-        +deriveGrainSegment(value) string
+        %% deriveGrainSegment returns the normalized segment string, or null
+        %% when the value cannot participate (stringOrNone below).
+        +deriveGrainSegment(value) stringOrNone
         +foldMapped(target incoming) MappedRow
         +mapRow(row session config) MappedRow
     }
