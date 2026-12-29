@@ -639,3 +639,179 @@ export function earlyDataFixture(daysSinceFirstActive: number): ActivityPayload 
     rows,
   };
 }
+
+/* ------------------------------------------------------------------ *
+ * US-10 seams (design §Modules): the three filter payloads. Same rules
+ * as everything above — deterministic literals/LCG-free generation,
+ * synthetic approved vocabulary only, marker bait kept in the never-
+ * displayed tool fields, fully parseable by parseActivityPayload.
+ * ------------------------------------------------------------------ */
+
+/** The screen's three wireframe models (US-9 example/Model-* convention). */
+export const FILTER_MODELS = ['example/Model-A', 'example/Model-B', 'example/Model-C'] as const;
+
+/** The screen's three task types (approved vocabulary, verbatim). */
+export const FILTER_TASK_TYPES = [
+  'Coding/implementation',
+  'Debugging/fixing',
+  'Uncategorised',
+] as const;
+
+/** The wireframe payload's served period + as-of day (screen fixture). */
+export const FILTER_FROM_DAY = '2025-12-27';
+export const FILTER_TO_DAY = '2026-12-27';
+export const FILTER_AS_OF_DAY = '2026-12-27';
+
+function filterRow(
+  day_local: string,
+  model: string,
+  task_type: string,
+  toolIndex: number,
+  input_tokens: number,
+  output_tokens: number,
+  prompt_count: number,
+): ActivityGroupRow {
+  return {
+    day_local,
+    // Marker bait rides the tool field — the one column no FILTERED
+    // presentation shows while the US-12 table stays closed (opening
+    // the table is US-12's own disclosure of served tools). The
+    // AC-7/UI-12 DOM scans of the filtered render run table-closed.
+    tool: `${FIXTURE_TOOLS[toolIndex % 2]}-${FIXTURE_MARKER}-f${input_tokens}`,
+    model,
+    task_type,
+    input_tokens,
+    output_tokens,
+    prompt_count,
+  };
+}
+
+/**
+ * The screen's Display-fixture payload: seven rows over 21–27 Dec 2026,
+ * asOfDate 27 Dec 2026, the 12-month period echoed verbatim in
+ * from/to. metadata.models / metadata.taskTypes are the screen's lists
+ * verbatim (BR-5/BR-6: every filtered figure in the RTL suite is
+ * recomputed from these rows in-test).
+ */
+export function filterFixture(): ActivityPayload {
+  const rows: ActivityGroupRow[] = [
+    filterRow('2026-12-21', 'example/Model-A', 'Coding/implementation', 0, 4000, 6000, 60),
+    filterRow('2026-12-21', 'example/Model-B', 'Debugging/fixing', 1, 1000, 400, 20),
+    filterRow('2026-12-22', 'example/Model-A', 'Coding/implementation', 0, 2000, 3000, 40),
+    filterRow('2026-12-22', 'example/Model-A', 'Uncategorised', 1, 500, 500, 10),
+    filterRow('2026-12-23', 'example/Model-C', 'Coding/implementation', 0, 900, 300, 8),
+    filterRow('2026-12-24', 'example/Model-B', 'Uncategorised', 1, 300, 100, 5),
+    filterRow('2026-12-27', 'example/Model-A', 'Coding/implementation', 0, 1500, 900, 15),
+  ];
+  return {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: FILTER_AS_OF_DAY,
+      lastUpdated: '2026-12-27T15:30:00.000Z',
+      from: FILTER_FROM_DAY,
+      to: FILTER_TO_DAY,
+      taskTypes: [...FILTER_TASK_TYPES],
+      models: [...FILTER_MODELS],
+      tools: sortedDistinct(rows.map(r => r.tool)),
+    },
+    rows,
+  };
+}
+
+/** The hostile fixture's models and task types (Model X is the AND leg). */
+export const HOSTILE_MODELS = ['example/Model-X', 'example/Model-Y', 'example/Model-Z'] as const;
+export const HOSTILE_TASK_TYPES = ['Coding/implementation', 'Debugging/fixing'] as const;
+export const HOSTILE_FROM_DAY = '2026-12-01';
+export const HOSTILE_TO_DAY = '2026-12-14';
+export const HOSTILE_AS_OF_DAY = '2026-12-14';
+/** The pinned-day candidate: rows under BOTH the hostile filter values. */
+export const HOSTILE_DETAIL_DAY = '2026-12-12';
+
+/**
+ * AC-3/UI-4 payload: with `example/Model-X` AND `Coding/implementation`
+ * active EVERY listed surface (cell levels, each total, each streak,
+ * each split figure, the day-preview fields, the pinned-panel fields,
+ * the table rows AND the legend range lines) differs between the
+ * filtered and the unfiltered render — the RTL suite asserts the diff
+ * pair for every surface, so a component that forgot to filter cannot
+ * pass. Same hand-designed values every load (no LCG here).
+ */
+export function hostileFilterFixture(): ActivityPayload {
+  const rows: ActivityGroupRow[] = [
+    filterRow('2026-12-01', 'example/Model-X', 'Coding/implementation', 0, 100, 50, 3),
+    filterRow('2026-12-02', 'example/Model-X', 'Coding/implementation', 1, 200, 100, 4),
+    filterRow('2026-12-03', 'example/Model-Y', 'Debugging/fixing', 0, 300, 150, 5),
+    filterRow('2026-12-05', 'example/Model-Y', 'Debugging/fixing', 1, 700, 300, 6),
+    filterRow('2026-12-07', 'example/Model-X', 'Debugging/fixing', 0, 50, 10, 7),
+    filterRow('2026-12-09', 'example/Model-Z', 'Coding/implementation', 1, 900, 900, 8),
+    filterRow('2026-12-12', 'example/Model-X', 'Coding/implementation', 0, 40, 20, 9),
+    filterRow('2026-12-12', 'example/Model-Y', 'Debugging/fixing', 1, 4000, 2000, 11),
+    filterRow('2026-12-13', 'example/Model-Y', 'Debugging/fixing', 0, 600, 300, 4),
+    filterRow('2026-12-14', 'example/Model-Y', 'Debugging/fixing', 1, 1000, 500, 6),
+  ];
+  return {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: HOSTILE_AS_OF_DAY,
+      lastUpdated: '2026-12-14T15:30:00.000Z',
+      from: HOSTILE_FROM_DAY,
+      to: HOSTILE_TO_DAY,
+      taskTypes: [...HOSTILE_TASK_TYPES],
+      models: [...HOSTILE_MODELS],
+      tools: sortedDistinct(rows.map(r => r.tool)),
+    },
+    rows,
+  };
+}
+
+/** The adjacency fixture's models and task types + served period. */
+export const ADJACENCY_MODELS = ['example/Model-P', 'example/Model-Q'] as const;
+export const ADJACENCY_TASK_TYPES = ['Coding/implementation', 'Debugging/fixing'] as const;
+export const ADJACENCY_FROM_DAY = '2026-12-01';
+export const ADJACENCY_TO_DAY = '2026-12-23';
+export const ADJACENCY_AS_OF_DAY = '2026-12-23';
+
+/**
+ * AC-4/UI-5 payload: a `day_local` adjacency whose OVERALL current/
+ * longest streaks (3/6) differ from both the model-filtered (Model P:
+ * 1/5 — the singular `1 day` case) and the task-type-filtered
+ * (Coding/implementation: 4/4) values. The as-of day 23 carries no rows
+ * (the current streak anchors at the last used day 22 BELOW asOf), and
+ * `lastUpdated` sits at 18:30 UTC the day before asOf — 02:30 SGT on
+ * asOf itself, so any code re-deriving days from that instant (a
+ * timestamp misread) misdates the anchor (the US-8 grouping-authority
+ * posture: rows carry day_local strings only, ADR-5).
+ */
+export function adjacencyStreakFixture(): ActivityPayload {
+  const rows: ActivityGroupRow[] = [
+    filterRow('2026-12-01', 'example/Model-P', 'Coding/implementation', 0, 70, 40, 3),
+    filterRow('2026-12-02', 'example/Model-P', 'Debugging/fixing', 1, 80, 50, 4),
+    filterRow('2026-12-03', 'example/Model-P', 'Debugging/fixing', 0, 120, 70, 5),
+    filterRow('2026-12-04', 'example/Model-P', 'Debugging/fixing', 1, 160, 90, 6),
+    filterRow('2026-12-05', 'example/Model-P', 'Debugging/fixing', 0, 200, 110, 7),
+    // Q keeps 06 used overall, so the Model-P longest stays 5.
+    filterRow('2026-12-06', 'example/Model-Q', 'Debugging/fixing', 1, 240, 130, 8),
+    filterRow('2026-12-09', 'example/Model-Q', 'Coding/implementation', 0, 280, 150, 3),
+    filterRow('2026-12-10', 'example/Model-Q', 'Coding/implementation', 1, 320, 170, 4),
+    filterRow('2026-12-11', 'example/Model-Q', 'Coding/implementation', 0, 360, 190, 5),
+    filterRow('2026-12-12', 'example/Model-Q', 'Coding/implementation', 1, 400, 210, 6),
+    // The Model-P anchor: 21 and 22 (their Q rows) stay P-free, so the
+    // Model-P current is the isolated day 20 — the singular 1 day case.
+    filterRow('2026-12-20', 'example/Model-P', 'Debugging/fixing', 0, 40, 30, 2),
+    filterRow('2026-12-21', 'example/Model-Q', 'Debugging/fixing', 1, 440, 230, 7),
+    filterRow('2026-12-22', 'example/Model-Q', 'Debugging/fixing', 0, 480, 260, 9),
+  ];
+  return {
+    metadata: {
+      timeZone: FIXTURE_TIME_ZONE,
+      asOfDate: ADJACENCY_AS_OF_DAY,
+      lastUpdated: '2026-12-22T18:30:00.000Z',
+      from: ADJACENCY_FROM_DAY,
+      to: ADJACENCY_TO_DAY,
+      taskTypes: [...ADJACENCY_TASK_TYPES],
+      models: [...ADJACENCY_MODELS],
+      tools: sortedDistinct(rows.map(r => r.tool)),
+    },
+    rows,
+  };
+}

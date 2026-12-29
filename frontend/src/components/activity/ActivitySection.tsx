@@ -21,6 +21,20 @@ import { computeStreaks, computeTotals } from './summaryStats';
 import { computeSplits } from './splits';
 import { DEFAULT_MEASURE, measureValue } from './measure';
 import type { Measure } from './measure';
+import {
+  UNFILTERED,
+  applyFilter,
+  filterChangeIsNoop,
+  filterStats,
+  isFilterActive,
+  isNoMatch,
+  pruneFilter,
+  removedFilterValues,
+} from './activityFilter';
+import type { FilterState } from './activityFilter';
+import { FilterToolbar } from './FilterToolbar';
+import { ActiveFilterChips } from './ActiveFilterChips';
+import { NoMatchNotice } from './NoMatchNotice';
 import { ActivityGrid, focusActiveGridCell } from './ActivityGrid';
 import { ActivityLegendRow } from './ActivityLegendRow';
 import { ActivityDataTable } from './ActivityDataTable';
@@ -32,9 +46,22 @@ import { SplitsBlock } from './SplitsBlock';
 import { StatusBand } from './StatusBand';
 import { resolveBandModel } from './bandModel';
 import { UnavailableNotice } from './UnavailableNotice';
-import { ACTIVITY_HEADING, ACTIVITY_INTRO, SHOWING_PROMPTS, SHOWING_TOKENS } from './activityCopy';
+import {
+  ACTIVITY_HEADING,
+  ACTIVITY_INTRO,
+  MODEL_FIELD_LABEL,
+  PROMPT_UNIT_PLURAL,
+  SHOWING_PROMPTS,
+  SHOWING_TOKENS,
+  TASK_FIELD_LABEL,
+  TOKEN_UNIT,
+  filterClearedAnnouncement,
+  filterOnAnnouncement,
+  filtersClearedAnnouncement,
+  filtersResetAnnouncement,
+} from './activityCopy';
 import { fontFamily, statusColor, surfaceColor, tokenValue } from './activityTokens';
-import { buildDayDetails, detailFor } from './dayDetails';
+import { buildDayDetails, detailFor, formatCount } from './dayDetails';
 import { useDayDetails } from './useDayDetails';
 import { DayDetailsPanel } from './DayDetailsPanel';
 import './activity.css';
@@ -65,6 +92,10 @@ const SECTION_VARS = {
   // allows only this file + the facade to name colours).
   '--a-status-warning': statusColor('warning'),
   '--a-status-info': statusColor('info'),
+  // US-10: the R-M notice icon colour and the disabled select ink —
+  // same facade-only posture, none restated in the stylesheet.
+  '--a-status-info-icon': String(tokenValue('color.status.info')),
+  '--a-text-disabled': surfaceColor('textDisabled'),
 } as CSSProperties;
 
 export default function ActivitySection(): React.JSX.Element {
@@ -99,18 +130,55 @@ export default function ActivitySection(): React.JSX.Element {
   const [measure, setMeasure] = useState<Measure>(DEFAULT_MEASURE);
   const [announcement, setAnnouncement] = useState<string | null>(null);
 
-  // The single derivation point (US-6/7/8 convention): keyed [state, measure],
-  // so grid, splits and announcement can never disagree — and switching the
-  // measure is pure recomputation over the already-parsed payload (ADR-5:
-  // exactly one GET per mount, zero re-fetch).
+  // US-10 (design §Interfaces): the visitor's at-most-one-value-per-
+  // dimension choice and the one-shot suppression flag that keeps the
+  // US-7 panel region quiet during a filter-driven re-render (OQ-U10-5).
+  // Memory only — never storage, never the URL (screen § Filter state).
+  const [filter, setFilter] = useState<FilterState>(UNFILTERED);
+  const [muted, setMuted] = useState(false);
+
+  // Render-time keep-and-clear (OQ-U10-8): a value the (re-)loaded
+  // metadata no longer lists never renders one commit as an active
+  // filter — the prune rides the memo, the sync effect below only
+  // announces. Prune of a pruned filter is identity (converges).
+  const effectiveFilter = useMemo(
+    () => (state.status === 'ready' ? pruneFilter(filter, state.payload.metadata) : filter),
+    [state, filter],
+  );
+
+  // Option lists read the UNFILTERED payload (AC-1/AC-2 literal reading:
+  // metadata verbatim, never the row intersection — OQ-U10-6). The only
+  // readers of the UNFILTERED state.payload are this list (metadata) and
+  // the US-11 cache path (rows as served); every displayed figure comes
+  // from the filtered array in the model memo.
+  const filterOptions =
+    state.status === 'ready'
+      ? {
+          models: state.payload.metadata.models,
+          taskTypes: state.payload.metadata.taskTypes,
+        }
+      : { models: [] as readonly string[], taskTypes: [] as readonly string[] };
+
+  // The single derivation point (US-6/7/8/9 convention): keyed
+  // [state, measure, effectiveFilter], with applyFilter as its FIRST line,
+  // so grid cells/quartiles, legend, tiles, splits, preview details, the
+  // pinned panel and the table can never disagree — AC-3's "no component
+  // shows a stale unfiltered figure" is structural (one filtered array
+  // shared by every consumer), not per-component discipline. Measure
+  // switches and filter changes share the one recomputation path over the
+  // already-parsed payload (ADR-5: one GET per mount, zero re-fetch).
   const model = useMemo(() => {
     if (state.status !== 'ready') {
       return null;
     }
+    const servedRows = state.payload.rows;
+    const rows = applyFilter(servedRows, effectiveFilter);
     const range = resolveRange(state.payload.metadata, new Date());
-    const cells = buildDayCells(range, state.payload.rows);
+    const cells = buildDayCells(range, rows);
     // Per-measure quartile input: the tokens path reproduces the shipped
-    // US-6/7 filter exactly (!isEmpty && tokens > 0).
+    // US-6/7 filter exactly (!isEmpty && tokens > 0). Owner start-gate
+    // decision 2: the levels RESCALE over the filtered active-day totals
+    // — the legend's §6 range lines make the basis self-disclosing.
     const quartiles = computeQuartiles(
       cells
         .filter(cell => !cell.isEmpty && measureValue(cell, measure) > 0)
@@ -119,31 +187,33 @@ export default function ActivitySection(): React.JSX.Element {
     return {
       cells,
       quartiles,
-      details: buildDayDetails(state.payload.rows),
-      // US-8: totals/streaks over the SAME parsed payload and the same
-      // resolveRange result the grid renders (one fetch, zero new requests);
-      // the current streak anchors at metadata.asOfDate ?? applied to.
+      details: buildDayDetails(rows),
+      // US-8: totals/streaks over the SAME (filtered) parsed payload and
+      // the same resolveRange result the grid renders; the current streak
+      // anchors at metadata.asOfDate ?? applied to. Streak BOUNDS are
+      // filter-invariant (screen Filter-state contract): only the row set
+      // narrows, day_local stays the sole grouping authority (AC-4/BR-4).
       range,
-      totals: computeTotals(state.payload.rows),
-      streaks: computeStreaks(state.payload.rows, {
+      totals: computeTotals(rows),
+      streaks: computeStreaks(rows, {
         from: range.from,
         to: range.to,
         asOf: state.payload.metadata.asOfDate ?? range.to,
       }),
-      // US-9: splits over the SERVED RANGE (story Notes) of the whole
-      // payload, enumerated metadata ∩ rows (design OQ-D2).
-      splitsModels: computeSplits(state.payload.rows, state.payload.metadata.models, 'model', measure),
-      splitsTaskTypes: computeSplits(
-        state.payload.rows,
-        state.payload.metadata.taskTypes,
-        'task_type',
-        measure,
-      ),
-      // US-12: the table alternative over the SAME parsed payload rows
+      // US-9: splits over the SERVED RANGE (story Notes) of the FILTERED
+      // row set, enumerated metadata ∩ filtered rows (design OQ-D2) — the
+      // "US-10 will pass a filtered row set" parameterisation.
+      splitsModels: computeSplits(rows, state.payload.metadata.models, 'model', measure),
+      splitsTaskTypes: computeSplits(rows, state.payload.metadata.taskTypes, 'task_type', measure),
+      // US-12: the table alternative over the SAME filtered rows
       // (ADR-5 — opening the table renders these, it never re-fetches).
-      tableRows: buildTableRows(state.payload.rows),
+      tableRows: buildTableRows(rows),
+      // R-M trigger (screen boundary): active filter + non-empty payload
+      // + empty filtered set. A rows: [] payload stays in US-11's "No
+      // data yet" territory and never raises the notice.
+      noMatch: isNoMatch(servedRows, rows, effectiveFilter),
     };
-  }, [state, measure]);
+  }, [state, measure, effectiveFilter]);
 
   // US-11: the one band variant for the current state (pure priority table
   // in bandModel.ts — the section interprets nothing itself).
@@ -158,6 +228,143 @@ export default function ActivitySection(): React.JSX.Element {
     setMeasure(next);
     setAnnouncement(next === 'tokens' ? SHOWING_TOKENS : SHOWING_PROMPTS);
   };
+
+  // --- US-10 filter handlers (design §Interfaces semantics) -----------
+  // Every action sets filter + announcement + muted in ONE batch (the
+  // panel goes aria-live="off" in exactly the mutating commit); the
+  // announcement always describes the RESULTING row set — what the
+  // visitor now sees — in the CURRENT measure, full with separators
+  // (§8.13). Re-selecting the shown value (or All over All) is the
+  // US-9-posture no-op: nothing recomputes, nothing announces.
+  const unitWord = measure === 'tokens' ? TOKEN_UNIT : PROMPT_UNIT_PLURAL;
+  const modelSelectRef = useRef<HTMLSelectElement | null>(null);
+  const taskSelectRef = useRef<HTMLSelectElement | null>(null);
+
+  /**
+   * One filter/clear action, committed as a single batch: the stats of
+   * the RESULTING row set (what the visitor now sees) feed the composer,
+   * then filter + announcement + the one-shot muted flag are set together
+   * (the panel renders aria-live="off" in exactly this commit and the
+   * effect below restores it after the paint). The optional focus target
+   * is focused SYNCHRONOUSLY before the re-render removes the control the
+   * active element sits on — focus is never destroyed, never body (US-12
+   * unmount rule).
+   */
+  const commitFilterAction = (
+    next: FilterState,
+    announce: (activeDays: number, figureText: string) => string,
+    focusTarget: React.MutableRefObject<HTMLSelectElement | null> | null,
+  ): void => {
+    if (state.status !== 'ready') {
+      return;
+    }
+    const stats = filterStats(applyFilter(state.payload.rows, next), measure);
+    setFilter(next);
+    setAnnouncement(announce(stats.activeDays, formatCount(stats.figure)));
+    setMuted(true);
+    focusTarget?.current?.focus();
+  };
+
+  const selectModelFilter = (value: string | null): void => {
+    if (filterChangeIsNoop(effectiveFilter, 'model', value)) {
+      return;
+    }
+    commitFilterAction(
+      { ...effectiveFilter, model: value },
+      (activeDays, figureText) =>
+        value === null
+          ? filterClearedAnnouncement(MODEL_FIELD_LABEL, activeDays, figureText, unitWord)
+          : filterOnAnnouncement(MODEL_FIELD_LABEL, activeDays, figureText, unitWord),
+      null,
+    );
+  };
+
+  const selectTaskTypeFilter = (value: string | null): void => {
+    if (filterChangeIsNoop(effectiveFilter, 'taskType', value)) {
+      return;
+    }
+    commitFilterAction(
+      { ...effectiveFilter, taskType: value },
+      (activeDays, figureText) =>
+        value === null
+          ? filterClearedAnnouncement(TASK_FIELD_LABEL, activeDays, figureText, unitWord)
+          : filterOnAnnouncement(TASK_FIELD_LABEL, activeDays, figureText, unitWord),
+      null,
+    );
+  };
+
+  // Chip x (or All in the select): clears ONLY that dimension, announces
+  // the same cleared string and focuses that dimension's select (the chip
+  // unmounts under the click — the select never does).
+  const clearModelFilter = (): void => {
+    if (filterChangeIsNoop(effectiveFilter, 'model', null)) {
+      return;
+    }
+    commitFilterAction(
+      { ...effectiveFilter, model: null },
+      (activeDays, figureText) =>
+        filterClearedAnnouncement(MODEL_FIELD_LABEL, activeDays, figureText, unitWord),
+      modelSelectRef,
+    );
+  };
+
+  const clearTaskTypeFilter = (): void => {
+    if (filterChangeIsNoop(effectiveFilter, 'taskType', null)) {
+      return;
+    }
+    commitFilterAction(
+      { ...effectiveFilter, taskType: null },
+      (activeDays, figureText) =>
+        filterClearedAnnouncement(TASK_FIELD_LABEL, activeDays, figureText, unitWord),
+      taskSelectRef,
+    );
+  };
+
+  // Clear filters (band or notice): both dimensions clear at once, the
+  // chips and a showing R-M unmount, and focus lands on the MODEL select
+  // — the Clear button unmounts with the last filter, so its own focus
+  // must be moved deliberately (screen Interactions, US-12's rule).
+  const clearAllFilters = (): void => {
+    if (!isFilterActive(effectiveFilter)) {
+      return;
+    }
+    commitFilterAction(
+      UNFILTERED,
+      (activeDays, figureText) => filtersClearedAnnouncement(activeDays, figureText, unitWord),
+      modelSelectRef,
+    );
+  };
+
+  // One-shot unmute: the panel's aria-live returns to polite AFTER the
+  // filter commit paints, so pin/unpin and Retry keep announcing (the
+  // DayDetails US-7 pin stays byte-green — live is true for every
+  // non-filter action). setMuted(false) is idempotent (StrictMode-safe).
+  useEffect(() => {
+    if (muted) {
+      setMuted(false);
+    }
+  }, [muted]);
+
+  // Retry keep-and-clear (OQ-U10-8, design OQ-D1): after a SUCCESSFUL
+  // US-11 Retry, filters survive where the new payload still lists the
+  // value; a vanished value is already pruned by effectiveFilter (no
+  // stale-filter flash) and this effect only syncs the state and names
+  // the first removal in chip order (Model first) — the single approved
+  // reset line, which fires ONLY on this path, never on a filter action.
+  // Focus is moved by the existing Retry focus effect (grid active cell,
+  // US-12 OQ-U12-2) — nothing new here.
+  useEffect(() => {
+    if (state.status === 'ready' && state.source === 'live' && isFilterActive(filter)) {
+      const pruned = pruneFilter(filter, state.payload.metadata);
+      if (pruned !== filter) {
+        const removed = removedFilterValues(filter, state.payload.metadata);
+        setFilter(pruned);
+        if (removed.length > 0) {
+          setAnnouncement(filtersResetAnnouncement(removed[0] as string));
+        }
+      }
+    }
+  }, [state, filter]);
 
   // US-12: the SCR-4 disclosure. The state lives in the section because
   // the toggle (R-L) and the table (SCR-4) are sibling blocks; the toggle
@@ -206,6 +413,48 @@ export default function ActivitySection(): React.JSX.Element {
             <MeasureToolbar measure={measure} onSelect={selectMeasure} />
           )}
           {/*
+           * R-F: the reserved filter toolbar (US-10 AC-1/AC-2, UI-1/UI-2).
+           * EMPTY during loading/unavailable (same fixed-height div, no
+           * labels, no All) so US-6's loading textContent pin stays byte-
+           * exact; ready renders the two labelled native selects directly
+           * after the measure block, before the status band — reading and
+           * tab order run Measure → Model → Task type (screen position).
+           * Option lists are the UNFILTERED metadata verbatim (AC-1/AC-2).
+           */}
+          {model === null ? (
+            <div className="activity-filter-block" />
+          ) : (
+            <FilterToolbar
+              models={filterOptions.models}
+              taskTypes={filterOptions.taskTypes}
+              filter={effectiveFilter}
+              onSelectModel={selectModelFilter}
+              onSelectTaskType={selectTaskTypeFilter}
+              modelSelectRef={modelSelectRef}
+              taskSelectRef={taskSelectRef}
+            />
+          )}
+          {/*
+           * R-C: the reserved active-filter chip band (US-10 AC-7, UI-8).
+           * Reserved-BUT-EMPTY (no text, no button, no tab stop) while no
+           * filter is active or the section is not ready — setting the
+           * first filter then shifts nothing (OQ-U10-2). Ready with a
+           * filter renders ≤ 2 chips (Model first) + Clear filters, which
+           * the no-match notice owns while it shows (owner decision,
+           * OQ-U10-3: one Clear at a time).
+           */}
+          {model === null || !isFilterActive(effectiveFilter) ? (
+            <div className="activity-chip-band" />
+          ) : (
+            <ActiveFilterChips
+              filter={effectiveFilter}
+              showClear={!model.noMatch}
+              onClearModel={clearModelFilter}
+              onClearTaskType={clearTaskTypeFilter}
+              onClearAll={clearAllFilters}
+            />
+          )}
+          {/*
            * R-N: the reserved status band (US-11 AC-1..AC-4, UI-1/UI-9).
            * ONE always-reserved element between the measure and totals
            * blocks carrying exactly one BandModel; during loading and the
@@ -238,6 +487,20 @@ export default function ActivitySection(): React.JSX.Element {
               <ActivityGrid cells={model.cells} quartiles={model.quartiles} previewDay={dayDetails.previewDay} pinnedDay={dayDetails.pinnedDay} details={model.details} controls={dayDetails} measure={measure} scrollRef={gridScrollRef} />
             )}
           </div>
+          {/*
+           * R-M: the no-match notice (US-10 AC-6, flows F-4) — the sibling
+           * directly beneath the day grid, before the legend row: it
+           * explains the (still visible, all-level-0) grid, §7's literal
+           * reading. NOT height-reserved: it mounts only when a deliberate
+           * control change leaves zero matching rows (the US-12 table-open
+           * growth precedent). Its role="status" posture was pinned at
+           * MOUNT from the muted flag — silent under a filter action (the
+           * single region below carries the news), live after a Retry
+           * settle (owner start-gate decision 4).
+           */}
+          {model === null || !model.noMatch ? null : (
+            <NoMatchNotice live={!muted} onClear={clearAllFilters} />
+          )}
           {/*
            * R-L: the legend + table-toggle row (US-12 AC-5, screen OQ-U12-4
            * owner-approved): RESERVED-BUT-EMPTY during loading and the
@@ -276,6 +539,7 @@ export default function ActivitySection(): React.JSX.Element {
               <DayDetailsPanel
                 detail={dayDetails.pinnedDay === null ? null : detailFor(model.details, dayDetails.pinnedDay)}
                 onUnpin={dayDetails.unpin}
+                live={!muted}
               />
             )}
           </div>
@@ -292,8 +556,11 @@ export default function ActivitySection(): React.JSX.Element {
           )}
           {/*
            * Dedicated polite region (screen Accessibility): mounted only
-           * AFTER the first measure switch, so US-6's loading pin is
-           * untouched and every switch re-announces (§8.7).
+           * AFTER the first announcement, so US-6's loading pin is
+           * untouched and every switch/filter action re-announces (§8.7).
+           * US-10: the filter announcements write this SAME region (owner
+           * start-gate decision 4 — one polite region for measure and
+           * filter news, design-system §8.7).
            */}
           {announcement === null ? null : (
             <p role="status" className="activity-sr-only">
