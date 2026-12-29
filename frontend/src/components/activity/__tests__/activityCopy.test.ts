@@ -30,6 +30,23 @@ import {
   ROW_TOOLS,
   SHOW_TABLE,
   TABLE_CAPTION,
+  // US-10: the filter toolbar/chips/notice set (screen-file-sourced).
+  ACTIVE_DAY_PLURAL,
+  ACTIVE_DAY_SINGULAR,
+  ACTIVE_FILTERS_LIST,
+  chipRemoveName,
+  chipText,
+  CLEAR_FILTERS,
+  FILTER_ALL,
+  filterClearedAnnouncement,
+  filterOnAnnouncement,
+  filtersClearedAnnouncement,
+  filtersResetAnnouncement,
+  MODEL_FIELD_LABEL,
+  NO_MATCH_MESSAGE,
+  PROMPT_UNIT_PLURAL,
+  TASK_FIELD_LABEL,
+  TOKEN_UNIT,
 } from '../activityCopy';
 
 const DOC = fs.readFileSync(path.join(__dirname, '../../../../../docs/ux/design-system.md'), 'utf8');
@@ -192,5 +209,101 @@ describe('US-12 copy purity (§9/§6 shipped set + approved screen file)', () =>
     for (const header of [COL_DATE, 'Input tokens', 'Output tokens', 'Prompts', 'Models', 'Task types', ROW_TOOLS]) {
       expect(headerRow as string).toContain(`\`${header}\``);
     }
+  });
+});
+
+/*
+ * US-10 task 2: copy purity for the filter toolbar/chips/notice strings.
+ * The US-10 screen file is their byte-exact source (OQ-U10-4, owner
+ * approved 2026-12-28), scanned here the way the US-12 GRID_NAME /
+ * TABLE_CAPTION / COL_DATE trio is scanned in the US-12 screen file.
+ */
+const SCREEN_U10 = fs.readFileSync(
+  path.join(__dirname, '../../../../../docs/ux/screens/US-10-filter-by-model-and-task-type.md'),
+  'utf8',
+);
+
+describe('US-10 copy purity (approved US-10 screen file as byte-exact source)', () => {
+  const constants: ReadonlyArray<readonly [string, string]> = [
+    ['MODEL_FIELD_LABEL', MODEL_FIELD_LABEL],
+    ['TASK_FIELD_LABEL', TASK_FIELD_LABEL],
+    ['FILTER_ALL', FILTER_ALL],
+    ['CLEAR_FILTERS', CLEAR_FILTERS],
+    ['NO_MATCH_MESSAGE', NO_MATCH_MESSAGE],
+    ['ACTIVE_FILTERS_LIST', ACTIVE_FILTERS_LIST],
+  ];
+
+  test('the six whole-string constants are the whole US-10 verbatim addition (count pin)', () => {
+    expect(constants).toHaveLength(6);
+  });
+
+  for (const [name, value] of constants) {
+    test(`${name} appears back-tick-delimited in the approved US-10 screen file (its only source)`, () => {
+      expect(SCREEN_U10).toContain(`\`${value}\``);
+    });
+  }
+
+  test('the day-unit fragments match the screen\'s {n} active days / singular 1 active day rules', () => {
+    expect(SCREEN_U10).toContain(`\`1 ${ACTIVE_DAY_SINGULAR}\``);
+    expect(SCREEN_U10).toContain(`{n} ${ACTIVE_DAY_PLURAL}`);
+  });
+
+  test('the chip composers reproduce the screen\'s chip/remove examples byte-for-byte', () => {
+    expect(chipText(MODEL_FIELD_LABEL, 'example/Model-A')).toBe('Model: example/Model-A');
+    expect(chipText(TASK_FIELD_LABEL, 'Coding/implementation')).toBe('Task type: Coding/implementation');
+    expect(chipRemoveName(MODEL_FIELD_LABEL, 'example/Model-A')).toBe('Remove filter Model: example/Model-A');
+    expect(chipRemoveName(TASK_FIELD_LABEL, 'Coding/implementation')).toBe(
+      'Remove filter Task type: Coding/implementation',
+    );
+    for (const value of [
+      'Model: example/Model-A',
+      'Task type: Coding/implementation',
+      'Remove filter Model: example/Model-A',
+      'Remove filter Task type: Coding/implementation',
+    ]) {
+      expect(SCREEN_U10).toContain(`\`${value}\``);
+    }
+  });
+
+  test('the announcement composers reproduce the screen\'s verbatim examples byte-for-byte', () => {
+    expect(filterOnAnnouncement(MODEL_FIELD_LABEL, 3, '18,400', TOKEN_UNIT)).toBe(
+      'Model filter on: 3 active days, 18,400 tokens',
+    );
+    expect(filterOnAnnouncement(TASK_FIELD_LABEL, 2, '1,400', TOKEN_UNIT)).toBe(
+      'Task type filter on: 2 active days, 1,400 tokens',
+    );
+    expect(filtersClearedAnnouncement(5, '21,400', TOKEN_UNIT)).toBe(
+      'Filters cleared: 5 active days, 21,400 tokens',
+    );
+    expect(filtersResetAnnouncement('example/Model-A')).toBe(
+      'Filters reset: example/Model-A is not in the latest data.',
+    );
+    for (const value of [
+      'Model filter on: 3 active days, 18,400 tokens',
+      'Task type filter on: 2 active days, 1,400 tokens',
+      'Filters cleared: 5 active days, 21,400 tokens',
+      'Filters reset: example/Model-A is not in the latest data.',
+    ]) {
+      expect(SCREEN_U10).toContain(`\`${value}\``);
+    }
+  });
+
+  test('the cleared pair keeps the on-line shape (screen microcopy row), the singular rule holds', () => {
+    expect(filterClearedAnnouncement(MODEL_FIELD_LABEL, 3, '18,400', TOKEN_UNIT)).toBe(
+      'Model filter cleared: 3 active days, 18,400 tokens',
+    );
+    expect(filterClearedAnnouncement(TASK_FIELD_LABEL, 2, '1,400', TOKEN_UNIT)).toBe(
+      'Task type filter cleared: 2 active days, 1,400 tokens',
+    );
+    // the screen names both cleared shapes in its microcopy row
+    expect(SCREEN_U10).toContain('`Model filter cleared: …`');
+    expect(SCREEN_U10).toContain('`Task type filter cleared: …`');
+    // singular `1 active day` where the count is 1 (both composers)
+    expect(filterOnAnnouncement(MODEL_FIELD_LABEL, 1, '1,200', PROMPT_UNIT_PLURAL)).toBe(
+      'Model filter on: 1 active day, 1,200 prompts',
+    );
+    expect(filtersClearedAnnouncement(1, '1,200', PROMPT_UNIT_PLURAL)).toBe(
+      'Filters cleared: 1 active day, 1,200 prompts',
+    );
   });
 });

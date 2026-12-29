@@ -260,3 +260,95 @@ export function cellNameEmpty(dayLabel: string): string {
 export function legendRangeLine(minText: string, maxText: string, unit: string): string {
   return minText === maxText ? `${minText} ${unit}` : `${minText}\u2013${maxText} ${unit}`;
 }
+
+/*
+ * US-10 approved strings (the US-10 screen's Content/microcopy tables —
+ * their byte-exact source, scanned by __tests__/activityCopy.test.ts the
+ * way the US-12 GRID_NAME / TABLE_CAPTION pair is scanned in the US-12
+ * screen file). `Clear filters` and `No activity matches these filters.`
+ * are NOT new (design-system §5/§7/§9 carry them verbatim); the field
+ * labels, chip compositions, announcement compositions and the chip list
+ * name are new here. Same rule as above: components import these and
+ * never inline copy; the six composers below own all punctuation.
+ */
+
+/** Field label above the Model select (§8.6 visible label; new). */
+export const MODEL_FIELD_LABEL = 'Model';
+
+/** Field label above the Task type select (§8.6 visible label; new). */
+export const TASK_FIELD_LABEL = 'Task type';
+
+/** The "All" first option in both selects (§5/§7; value="" maps to null). */
+export const FILTER_ALL = 'All';
+
+/** §5/§7/§9 Button (secondary) label — the one string for both placements. */
+export const CLEAR_FILTERS = 'Clear filters';
+
+/** §9 "No match" row, verbatim including the full stop (R-M message). */
+export const NO_MATCH_MESSAGE = 'No activity matches these filters.';
+
+/** aria-label of the active-filter chips ul (names the band, no new heading). */
+export const ACTIVE_FILTERS_LIST = 'Active filters';
+
+/** Announcement day unit for exactly one active day (§8.7 examples). */
+export const ACTIVE_DAY_SINGULAR = 'active day';
+
+/** Announcement day unit for any other count. */
+export const ACTIVE_DAY_PLURAL = 'active days';
+
+/** Chip text: `Model: example/Model-A` — dimension word + ': ' + value. */
+export function chipText(dimensionWord: string, value: string): string {
+  return `${dimensionWord}: ${value}`;
+}
+
+/** §8.6 rule verbatim: `Remove filter Model: example/Model-A`. */
+export function chipRemoveName(dimensionWord: string, value: string): string {
+  return `Remove filter ${chipText(dimensionWord, value)}`;
+}
+
+/** `{n} active days` — the singular `1 active day` rule lives here. */
+function activeDayPhrase(activeDays: number): string {
+  return `${activeDays} ${activeDays === 1 ? ACTIVE_DAY_SINGULAR : ACTIVE_DAY_PLURAL}`;
+}
+
+/**
+ * Filter announcement (§8.7 composition): `Model filter on: 3 active days,
+ * 18,400 tokens`. figureText arrives pre-formatted via formatCount (full
+ * with separators, §8.13); unitWord is TOKEN_UNIT/PROMPT_UNIT_PLURAL.
+ */
+export function filterOnAnnouncement(
+  dimensionWord: string,
+  activeDays: number,
+  figureText: string,
+  unitWord: string,
+): string {
+  return `${dimensionWord} filter on: ${activeDayPhrase(activeDays)}, ${figureText} ${unitWord}`;
+}
+
+/** `Model filter cleared: …` / `Task type filter cleared: …` — same shape. */
+export function filterClearedAnnouncement(
+  dimensionWord: string,
+  activeDays: number,
+  figureText: string,
+  unitWord: string,
+): string {
+  return `${dimensionWord} filter cleared: ${activeDayPhrase(activeDays)}, ${figureText} ${unitWord}`;
+}
+
+/** One announcement for a both-dimensions clear: `Filters cleared: …`. */
+export function filtersClearedAnnouncement(
+  activeDays: number,
+  figureText: string,
+  unitWord: string,
+): string {
+  return `Filters cleared: ${activeDayPhrase(activeDays)}, ${figureText} ${unitWord}`;
+}
+
+/**
+ * The US-11 Retry keep-and-clear line (OQ-U10-8, composed on §9's period-
+ * reset line): `Filters reset: example/Model-A is not in the latest data.`
+ * Fires only on the Retry path, never on a filter action.
+ */
+export function filtersResetAnnouncement(value: string): string {
+  return `Filters reset: ${value} is not in the latest data.`;
+}
