@@ -129,7 +129,51 @@ None blocking implementation. OQ-1…OQ-5 are tracked in `docs/design/US-24-agen
 | AC-4 — marker bait inside instant values reaches no artifact; messages name table, column and value TYPE only | Met | `tests/agentToolImport.test.ts` "marker bait carried inside an instant value reaches no artifact (AC-4)" — "the marker inside the bad instant values is in no database byte (AC-4)" (db + `-wal`/`-shm`), "stdout and stderr carry only numeric suffixes, never the marker (AC-4)", "the fail-closed import_run.error is content-free too (AC-4)". Type-only message shapes pinned in `tests/agentToolMap.test.ts` ("error text carries a value type or length, never the source value (NFR-5)", "names the preferred instant value TYPE, never the value") and in the adapter skip/fail-closed assertions. |
 | AC-5 — re-run and overlapping window change `COUNT(*)` and per-day `GROUP BY day_local` `SUM`s by 0 | Met | `tests/agentToolImport.test.ts` "re-running the REAL-instant import changes nothing (AC-5)" — "the same window twice leaves COUNT(*) and every per-day SUM unchanged" and "an overlapping shifted window changes COUNT(*) and every SUM by 0", run over the fixture carrying the truncated REAL pins. |
 | AC-6 — both modules ≥ 80 % lines under `npm test -- --coverage`; entire pre-existing suite passes unchanged; only instant-drift assertions touched in US-17 files | Met | `npm test -- --runInBand --coverage` exit 0 — 35 suites, 521 tests, 0 failed; printed lines: `agentToolAdapter.ts` 98.03 % and `agentToolMap.ts` 99.24 % (`jest.config.js` untouched). `git diff origin/main...HEAD -- backend/tests` reviewed per task 7: every US-17-suite edit is an instant-drift assertion or its direct consequence; `tests/cli.test.ts` diff vs `origin/main` empty and its 13 tests pass unmodified. |
-| AC-7 — import from a copy of the owner's real database with probe snapshot | Manual (user) | Task 9, on the owner's host after merge, copy-before-read, counts and shapes only. The container cannot reach host resources. |
+| AC-7 — import from a copy of the owner's real database with probe snapshot | Manual (user) | Task 9, on the owner's host after merge, copy-before-read, counts and shapes only. The container cannot reach host resources. Attempted 2026-12-29 during the owner's host pass: **not passed** — probe snapshot found the live instants are epoch-seconds (29/29 rows), the shape this story's contract refuses by design; see the 2026-12-29 Progress-log entry; AC-7 stays open pending an epoch-seconds follow-up story. |
 
 Deviations: none from the approved design. Execution notes (not design deviations): the branch was created from fetched `origin/main` because `main` is checked out in another worktree; the full-suite gates ran with `--runInBand` due to container memory pressure (same suites, serial); the fixture's tmpdir prefix stays `us17-` as inherited from its suite (reviewer NIT R3, accepted).
 
+### US-24/AC-7 host pass 2026-12-29 — not passed (epoch-seconds contract gap)
+
+Executed on the owner's host during the sprint-5 feature-review session; figures are owner-reported from the owner's own probe and import commands. AC-7 is **not passed**: the pre-import probe snapshot (the 2026-12-28 lesson — role presence plus declared types plus storage classes) caught a **second** defect before any import ran, and the diagnostic run confirmed the contract's fail-closed behaviour on live data. No pass was recorded because the data shape is one the approved contract deliberately refuses.
+
+- **Copy.** Copy-before-read honoured: online `.backup` of the Agent-tool's live database from its bind-mounted data directory (the same file the 2026-12-28 US-17/AC-8 run copied: 29 usage rows, integrity `ok`). Only that one db file was copied; no other file from the tool's data directory was read or copied.
+- **Schema.** `PRAGMA table_info(session_model_usage)`: the instant columns are `first_seen`/`last_seen`, both declared REAL (the adapter resolves these onto its `time_created`/`time_updated` roles); the token columns are declared INTEGER and all stored `integer`. Storage classes: instant columns `real` for 29/29 rows; 0 rows with both instants NULL.
+- **Magnitude.** All 29 `last_seen` values fall in the **epoch-seconds** range (≈10 digits, below the 10¹¹ millisecond floor) and all carry fractions. This is the exact shape US-24's approved contract refuses — "seconds, not milliseconds" — the guard that keeps a seconds-value from masquerading as milliseconds-before-1973.
+- **Import (diagnostic, not the AC-7 attempt).** `import:failed … events_seen=0 events_written=0 days=`, exit 1, scratch `import_run` `status='failed'`, error `usage table "session_model_usage": no row carried a resolvable instant (29 of 29 rows had an unusable value; types: number)`. The whole-column rule failed the run closed as pinned; the error names table, counts and value TYPE only — no raw values on stdout or stderr (NFR-5 held on live data).
+- **Second deployment (observation for the follow-up).** A second Agent-tool deployment (same software, bind-mounted data directory) presents an identical 18-column `session_model_usage` schema with 31 rows and the same epoch-seconds grouping; both deployments alias to Agent-tool and would import into one merged tool series. Per-deployment attribution is not representable in `usage_event` today — a product-owner decision, not something to improvise in code.
+- **Disposition.** AC-7 stays open, task 9 stays unticked; US-17/AC-8 stays FAILED. This story's automated criteria (AC-1…AC-6) are unaffected. The follow-up route is the December replay: `/backlog` for an epoch-seconds bug story (magnitude-based unit detection, scale then truncate toward zero, its own drift signal distinct from `instants_truncated`, both-named-rows fixture principle, re-run/overlap stability, marker sanitisation, coverage of both deployments), then `/design`, then implement; AC-7's host pass re-attempts on that build. PR #61 merges on its own merits with this record attached — the US-17 precedent.
+
+### US-24/AC-7 record for sprint-5.md (owner to transplant after merge)
+
+The full manual-gate record belongs in the sprint-5 Manual gate records section, which only the owner writes. The ready-to-paste text is kept here, in the spec, so it is reviewable alongside the diff; transplant it verbatim after merging this PR.
+
+
+```markdown
+## Manual gate records
+
+- **US-24/AC-7 — executed on the owner's host 2026-12-29, NOT PASSED — blocked by a
+  contract gap; the probe snapshot caught it before the import ran.** Copy-before-read
+  honoured: online `.backup` of the Agent-tool's live database from its bind-mounted data
+  directory (the same file the 2026-12-28 US-17/AC-8 run copied: 29 usage rows), integrity
+  `ok`. Probe snapshot (the 2026-12-28 lesson): `PRAGMA table_info` shows the usage table's
+  instant columns are `first_seen`/`last_seen`, both declared REAL (the adapter resolves
+  these onto its `time_created`/`time_updated` roles); token columns declared INTEGER and
+  all stored `integer`. Storage classes: instant columns `real` for 29/29 rows; 0 rows with
+  both instants NULL. Magnitude probe: **all 29 `last_seen` values fall in the
+  epoch-seconds range (≈10 digits, below the 10¹¹ millisecond floor) and all carry
+  fractions** — the exact shape the approved US-24 contract refuses ("seconds, not
+  milliseconds"). The import was NOT recorded as the AC-7 attempt; diagnostic run only:
+  `import:failed … events_seen=0 events_written=0 days=`, exit 1, scratch `import_run`
+  `status='failed'`, error `usage table "session_model_usage": no row carried a resolvable
+  instant (29 of 29 rows had an unusable value; types: number)` — table, counts and value
+  TYPE only; no raw values on stdout or stderr (NFR-5 held on live data). US-17/AC-8 stays
+  FAILED. AC-7 requires a follow-up story widening the instant contract to epoch-seconds
+  values. Observation for that story: a second Agent-tool deployment (same software,
+  bind-mounted data directory) presents an identical schema with 31 rows and the same
+  epoch-seconds grouping; both deployments alias to Agent-tool and must import into one
+  merged tool series.
+- **US-11/AC-8 and US-12/AC-6 — not run in this session (owner, 2026-12-29).** The host
+  pass ended on the epoch-seconds finding; both deferred gates move to the next owner host
+  pass, which will also re-attempt US-24/AC-7 after the epoch-seconds follow-up lands.
+```
