@@ -771,6 +771,30 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
     expect(ids).toContain(REAL_INSTANT_IDS.fractional);
     expect(adapter.instantTruncationCount).toBe(1); // only the fractional pin
     expect(adapter.unresolvedInstantCount).toBe(0);
+    // Reset per call for BOTH instant counters (design test-strategy row):
+    // a second read does not accumulate the same truncated row.
+    adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
+    expect(adapter.instantTruncationCount).toBe(1);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+  });
+
+  test('an empty usage table keeps the US-17 success-with-0 behaviour (fail-closed guard)', () => {
+    // The whole-column rule requires unresolvedInstantCount > 0, so a table
+    // with no rows at all stays a success, not a failure (error-table row
+    // "Empty usage table (0 rows)").
+    const dir = path.join(tmpDir, 'empty-table');
+    const { dbPath } = writeAgentToolFixture({ dir });
+    const writer = new Database(dbPath);
+    writer.exec('DELETE FROM session_model_usage;');
+    writer.close();
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toEqual([]);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(adapter.instantTruncationCount).toBe(0);
   });
 
   test('withBadInstants: all three skip, every other row imports (AC-3)', () => {
