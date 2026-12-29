@@ -10,6 +10,8 @@
  */
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import ActivitySection from '../ActivitySection';
+import { FilterToolbar, MODEL_SELECT_ID, TASK_SELECT_ID } from '../FilterToolbar';
+import { UNFILTERED } from '../activityFilter';
 import { parseActivityPayload } from '../activityTypes';
 import type { ActivityGroupRow, ActivityPayload } from '../activityTypes';
 import {
@@ -17,6 +19,11 @@ import {
   filterFixture,
   hostileFilterFixture,
 } from '../__fixtures__/activityFixture';
+import {
+  FILTER_ALL,
+  MODEL_FIELD_LABEL,
+  TASK_FIELD_LABEL,
+} from '../activityCopy';
 
 process.env.NEXT_PUBLIC_API_URL = 'http://api.test';
 
@@ -80,6 +87,107 @@ async function renderReady(payload: ActivityPayload, expectedCells: number): Pro
 
 const ADJ_FROM = '2026-12-01';
 const ADJ_TO = '2026-12-23';
+
+/* ------------------------------------------------------------------ *
+ * Task 4 (R-F): the select block. Option lists are the metadata lists
+ * verbatim in metadata order plus `All` first (UI-2); the disabled-at-
+ * empty-list rule follows §5's "used when a list has no options" (the
+ * zero-payload States row).
+ * ------------------------------------------------------------------ */
+describe('AC-1 / AC-2 (UI-2): R-F option lists are metadata verbatim', () => {
+  /** Read one select's options as [value, label] pairs, in DOM order. */
+  const optionsOf = (container: HTMLElement, id: string): [string, string][] => {
+    const select = container.querySelector<HTMLSelectElement>(`#${id}`);
+    expect(select).not.toBeNull();
+    return Array.from((select as HTMLSelectElement).options).map(o => [o.value, o.textContent ?? '']);
+  };
+
+  function renderToolbar(payload: ActivityPayload): { container: HTMLElement } {
+    const view = render(
+      <FilterToolbar
+        models={payload.metadata.models}
+        taskTypes={payload.metadata.taskTypes}
+        filter={UNFILTERED}
+        onSelectModel={jest.fn()}
+        onSelectTaskType={jest.fn()}
+        modelSelectRef={{ current: null }}
+        taskSelectRef={{ current: null }}
+      />,
+    );
+    return view;
+  }
+
+  test('UI-2: model options are All + metadata.models byte-equal in metadata order', () => {
+    const { container } = renderToolbar(filterFixture());
+    expect(optionsOf(container, MODEL_SELECT_ID)).toEqual([
+      ['', FILTER_ALL],
+      ['example/Model-A', 'example/Model-A'],
+      ['example/Model-B', 'example/Model-B'],
+      ['example/Model-C', 'example/Model-C'],
+    ]);
+  });
+
+  test('UI-2: task options are All + metadata.taskTypes byte-equal, Uncategorised selectable', () => {
+    const onSelectTaskType = jest.fn();
+    const view = render(
+      <FilterToolbar
+        models={filterFixture().metadata.models}
+        taskTypes={filterFixture().metadata.taskTypes}
+        filter={UNFILTERED}
+        onSelectModel={jest.fn()}
+        onSelectTaskType={onSelectTaskType}
+        modelSelectRef={{ current: null }}
+        taskSelectRef={{ current: null }}
+      />,
+    );
+    expect(optionsOf(view.container, TASK_SELECT_ID)).toEqual([
+      ['', FILTER_ALL],
+      ['Coding/implementation', 'Coding/implementation'],
+      ['Debugging/fixing', 'Debugging/fixing'],
+      ['Uncategorised', 'Uncategorised'],
+    ]);
+    const select = view.container.querySelector<HTMLSelectElement>(`#${TASK_SELECT_ID}`);
+    expect(select?.value).toBe(''); // All at first paint
+    fireEvent.change(select as HTMLSelectElement, { target: { value: 'Uncategorised' } });
+    expect(onSelectTaskType).toHaveBeenCalledWith('Uncategorised');
+  });
+
+  test('both selects read All (value "") while the filter is empty; the labels are Model / Task type', () => {
+    const { container } = renderToolbar(filterFixture());
+    const model = container.querySelector<HTMLSelectElement>(`#${MODEL_SELECT_ID}`);
+    const task = container.querySelector<HTMLSelectElement>(`#${TASK_SELECT_ID}`);
+    expect(model?.value).toBe('');
+    expect(task?.value).toBe('');
+    const labels = Array.from(container.querySelectorAll('label.activity-filter-label')).map(
+      l => [l.getAttribute('for'), l.textContent] as [string | null, string | null],
+    );
+    expect(labels).toEqual([
+      [MODEL_SELECT_ID, MODEL_FIELD_LABEL],
+      [TASK_SELECT_ID, TASK_FIELD_LABEL],
+    ]);
+  });
+
+  test('an empty metadata list disables that select with All only (zero-payload States row)', () => {
+    const empty = filterFixture();
+    empty.metadata.models = [];
+    const { container } = renderToolbar(empty);
+    const model = container.querySelector<HTMLSelectElement>(`#${MODEL_SELECT_ID}`);
+    const task = container.querySelector<HTMLSelectElement>(`#${TASK_SELECT_ID}`);
+    expect(model?.disabled).toBe(true);
+    expect(optionsOf(container, MODEL_SELECT_ID)).toEqual([['', FILTER_ALL]]);
+    expect(task?.disabled).toBe(false); // per-dimension rule
+  });
+
+  test('a metadata string containing braces is served verbatim (US-23-class render-as-text)', () => {
+    const weird = filterFixture();
+    weird.metadata.models = ['example/Model-{I}'];
+    const { container } = renderToolbar(weird);
+    expect(optionsOf(container, MODEL_SELECT_ID)).toEqual([
+      ['', FILTER_ALL],
+      ['example/Model-{I}', 'example/Model-{I}'],
+    ]);
+  });
+});
 
 /* ------------------------------------------------------------------ *
  * Task 3: the three US-10 fixtures are valid US-4 payloads — the
