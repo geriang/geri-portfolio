@@ -1416,9 +1416,14 @@ describe('folds and grown rows are stable across re-runs (AC-3)', () => {
   });
 
   test('a grown pair row updates in place under the same derived id', () => {
+    // A fixture copy of its own: the mutation must not leak into the shared
+    // canonical fixture the other suites' totals pin.
+    const grown = writeAgentToolFixture({ dir: path.join(tmpRoot, 'growing-pair') });
+    const grownActivity = freshActivityPath();
+    runAgent(grownActivity, grown.dbPath);
     const growing = GRAIN_FACTS.find((fact) => fact.label === 'u_grain_nn');
     expect(growing).toBeDefined();
-    const source = new Database(fixture.dbPath);
+    const source = new Database(grown.dbPath);
     try {
       source
         .prepare('UPDATE session_model_usage SET input_tokens = 999, output_tokens = 1999 WHERE id IS NULL AND session_id = ? AND input_tokens = 150')
@@ -1426,15 +1431,15 @@ describe('folds and grown rows are stable across re-runs (AC-3)', () => {
     } finally {
       source.close();
     }
-    runAgent(activity, fixture.dbPath);
-    const stored = readEvents(activity).filter((row) => row.source_id === growing?.sourceId);
+    runAgent(grownActivity, grown.dbPath);
+    const stored = readEvents(grownActivity).filter((row) => row.source_id === growing?.sourceId);
     expect(stored).toHaveLength(1);
     expect({ input: stored[0].input_tokens, output: stored[0].output_tokens }).toEqual({
       input: 999,
       output: 1999,
     });
     // Same id, one row, grown sums: the COUNT did not move.
-    expect((snapshot(activity).count as number)).toBe(before.count);
+    expect(snapshot(grownActivity).count).toBe(before.count);
   });
 });
 

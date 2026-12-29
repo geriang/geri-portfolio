@@ -40,7 +40,10 @@ import {
   EPOCH_SECONDS_INSTANT_IDS,
   EXPECTED_ROWS,
   EXCLUDED_ROW_IDS,
+  GRAIN_FACTS,
+  GRAIN_SESSION_ID,
   REAL_INSTANT_IDS,
+  STRADDLE_FACTS,
   writeAgentToolFixture,
 } from './fixtures/agentToolDb';
 
@@ -106,7 +109,32 @@ describe('generated fixture (task 2 smoke)', () => {
     expect(info.expectedTruncated).toBe(2);
     expect(info.expectedRescaled).toBe(2);
     expect(info.expectedUnresolved).toBe(0);
+    expect(info.expectedFolded).toBe(1);
     expect(info.opencodeMessages).toBe(0);
+  });
+
+  test('the US-26 pair facts carry distinct widened-basis ids', () => {
+    // Five same-(session, model) rows, five distinct derived ids; the NULL-
+    // basis row keeps the exact merged 3-part hash (segments omitted).
+    expect(GRAIN_FACTS).toHaveLength(5);
+    const grainIds = GRAIN_FACTS.map((fact) => fact.sourceId);
+    expect(new Set(grainIds).size).toBe(5);
+    for (const fact of GRAIN_FACTS) {
+      expect(fact.sourceId).toBe(
+        deriveSourceId(GRAIN_SESSION_ID, fact.model, { billing: fact.billing, task: fact.task }),
+      );
+      expect(fact.taskType).toBe('Uncategorised');
+    }
+    const nullBasis = GRAIN_FACTS.find((fact) => fact.billing === null && fact.task === null);
+    expect(nullBasis?.sourceId).toBe(deriveSourceId(GRAIN_SESSION_ID, nullBasis?.model));
+    // Three straddle rows, three distinct ids, two local days.
+    expect(STRADDLE_FACTS).toHaveLength(3);
+    const stradIds = STRADDLE_FACTS.map((fact) => fact.sourceId);
+    expect(new Set(stradIds).size).toBe(3);
+    expect([...new Set(STRADDLE_FACTS.map((fact) => fact.dayLocal))].sort()).toEqual([
+      '2026-11-26',
+      '2026-11-27',
+    ]);
   });
 
   test('the canonical expectations cover every in-window row and exclude the rest', () => {
