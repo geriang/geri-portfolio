@@ -182,7 +182,12 @@ describe('a single import writes the mapped rows (AC-1)', () => {
     const byId = new Map(rows.map((row) => [row.source_id, row]));
     for (const [key, expected] of Object.entries(EXPECTED_ROWS)) {
       const sourceId =
-        expected.idKind === 'natural' ? key : deriveSourceId(key.split('|')[0], expected.model);
+        expected.idKind === 'natural'
+          ? key
+          : deriveSourceId(key.split('|')[0], expected.model, {
+              billing: expected.billing,
+              task: expected.task,
+            });
       const row = byId.get(sourceId);
       expect(row).toBeDefined();
       expect({
@@ -211,7 +216,7 @@ describe('a single import writes the mapped rows (AC-1)', () => {
         expect(EXPECTED_ROWS[row.source_id]?.idKind).toBe('natural');
       }
     }
-    expect(rows.filter((row) => row.source_id.startsWith('derived:'))).toHaveLength(2);
+    expect(rows.filter((row) => row.source_id.startsWith('derived:'))).toHaveLength(10);
   });
 
   test('a session spanning Asia/Singapore midnight lands on both days', () => {
@@ -536,11 +541,14 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     // (instants_rescaled) only because the canonical fixture now stores a
     // truncated REAL row and two rescaled epoch-seconds rows (instant-drift
     // consequences — the stdout-regex edits the US-17 suite confinement review
-    // flagged, extended per the US-24 OQ-1 classification).
+    // flagged, extended per the US-24 OQ-1 classification). US-26 appends the
+    // fourth optional suffix (rows_folded), printed last and only when > 0.
     expect(lines[0]).toMatch(
-      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+( instants_unresolved=\d+)?( instants_truncated=\d+)?( instants_rescaled=\d+)?$/,
+      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+( instants_unresolved=\d+)?( instants_truncated=\d+)?( instants_rescaled=\d+)?( rows_folded=\d+)?$/,
     );
-    expect(lines[0]).toMatch(/ model_fallbacks=1 instants_truncated=2 instants_rescaled=2$/);
+    expect(lines[0]).toMatch(
+      / model_fallbacks=1 instants_truncated=2 instants_rescaled=2 rows_folded=1$/,
+    );
     expect(lines[0]).toContain(`events_seen=${fixture.expectedEvents}`);
     expect(lines[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(result.stderr).not.toContain(AGENT_FIXTURE_MARKER);
@@ -582,12 +590,14 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     }
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain('events_written=19');
+    expect(out[0]).toContain('events_written=27');
     expect(out[0]).toContain('days=2026-11-24,2026-11-26,2026-11-27');
     // US-24/US-25: the canonical run reports both instant signals on the
     // line; there is nothing unresolved, so no instants_unresolved= suffix
-    // appears at all.
-    expect(out[0]).toMatch(/ model_fallbacks=1 instants_truncated=2 instants_rescaled=2$/);
+    // appears at all. US-26 appends the fold tally last.
+    expect(out[0]).toMatch(
+      / model_fallbacks=1 instants_truncated=2 instants_rescaled=2 rows_folded=1$/,
+    );
     expect(out[0]).not.toMatch(/ instants_unresolved=/);
     expect(out[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(err).toEqual([]);
@@ -618,9 +628,40 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     }
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain('events_written=17');
-    expect(out[0]).toMatch(/ instants_truncated=1$/);
+    expect(out[0]).toContain('events_written=25');
+    expect(out[0]).toMatch(/ instants_truncated=1 rows_folded=1$/);
     expect(out[0]).not.toMatch(/ instants_rescaled=/);
+    expect(err).toEqual([]);
+  });
+
+  test('in-process main omits the rows_folded= suffix when no row folds', () => {
+    // Same window, but with the second ses_dup row deleted: every yielded row
+    // keeps a distinct basis, so there is no fold to report at all.
+    const activity = freshActivityPath();
+    const bare = writeAgentToolFixture({ dir: path.join(tmpRoot, 'no-fold-rows') });
+    const db = new Database(bare.dbPath);
+    try {
+      db.prepare(
+        'DELETE FROM session_model_usage WHERE session_id = ? AND id IS NULL AND input_tokens = 80',
+      ).run('ses_dup');
+    } finally {
+      db.close();
+    }
+    const out: string[] = [];
+    const err: string[] = [];
+    process.env.ACTIVITY_DB_PATH = activity;
+    let code: number;
+    try {
+      code = main(
+        ['--tool', AGENT_TOOL, '--db', bare.dbPath, '--now', '2026-11-28T00:00:00Z', '--window-days', '4'],
+        { out: (line) => out.push(line), err: (line) => err.push(line) },
+      );
+    } finally {
+      delete process.env.ACTIVITY_DB_PATH;
+    }
+    expect(code).toBe(0);
+    expect(out).toHaveLength(1);
+    expect(out[0]).not.toMatch(/ rows_folded=/);
     expect(err).toEqual([]);
   });
 });
@@ -782,7 +823,9 @@ describe('unresolvable instants skip and the whole column fails closed (AC-3)', 
       '4',
     ]);
     expect(mainRun.code).toBe(0);
-    expect(mainRun.out[0]).toMatch(/ instants_unresolved=3 instants_truncated=2 instants_rescaled=2$/);
+    expect(mainRun.out[0]).toMatch(
+      / instants_unresolved=3 instants_truncated=2 instants_rescaled=2 rows_folded=1$/,
+    );
   });
 
   test('withFirstBadInstant: the physically-first bad row still yields a success run', () => {
@@ -885,7 +928,9 @@ describe('marker bait carried inside an instant value reaches no artifact (AC-4)
     expect(mainRun.out.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
     expect(mainRun.err.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
     for (const line of mainRun.out) {
-      expect(line).toMatch(/ instants_unresolved=\d+ instants_truncated=\d+ instants_rescaled=\d+$/);
+      expect(line).toMatch(
+        / instants_unresolved=\d+ instants_truncated=\d+ instants_rescaled=\d+ rows_folded=\d+$/,
+      );
     }
   });
 
