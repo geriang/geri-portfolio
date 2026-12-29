@@ -147,9 +147,10 @@ export default function ActivitySection(): React.JSX.Element {
   );
 
   // Option lists read the UNFILTERED payload (AC-1/AC-2 literal reading:
-  // metadata verbatim, never the row intersection — OQ-U10-6). Together
-  // with the US-11 cache these are the only places any consumer touches
-  // state.payload.rows before filtering.
+  // metadata verbatim, never the row intersection — OQ-U10-6). The only
+  // readers of the UNFILTERED state.payload are this list (metadata) and
+  // the US-11 cache path (rows as served); every displayed figure comes
+  // from the filtered array in the model memo.
   const filterOptions =
     state.status === 'ready'
       ? {

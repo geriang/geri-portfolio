@@ -37,6 +37,7 @@ import {
   LOADING_TEXT,
   MODEL_FIELD_LABEL,
   NO_MATCH_MESSAGE,
+  RETRY,
   TASK_FIELD_LABEL,
 } from '../activityCopy';
 
@@ -957,6 +958,12 @@ describe('AC-3 support (UI-4): the AND pair changes every surface on hostile dat
     await expectAnnouncement(c, refOn('Task type', rows.filter(r => r.model === HOSTILE_MODEL && r.task_type === HOSTILE_TASK)));
     expect(levelsOf(c)).not.toEqual(before.levels);
     expect(tileReader(c)).not.toEqual(before.tiles);
+    // per-surface pairs: EVERY tile figure differs, not just the arrays
+    const byLabel = new Map(before.tiles.map(t => [t.label, t.value]));
+    for (const tile of tileReader(c)) {
+      expect(byLabel.has(tile.label)).toBe(true);
+      expect(tile.value).not.toBe(byLabel.get(tile.label)); // differs filtered vs unfiltered
+    }
     expect(legendLinesOf(c)).not.toEqual(before.legend);
     expect(splitRowsOf(c, 'Models')).not.toEqual(before.models);
     expect(splitRowsOf(c, 'Task types')).not.toEqual(before.tasks);
@@ -1406,6 +1413,96 @@ describe('AC-5 (UI-14): the cache is read-only for filters', () => {
     expect(c.querySelector('p') === null ? null : regionOf(c)?.textContent).toBe(
       refOn('Model', []),
     );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * UI-9 (design error-handling rows) — the section-level Retry keep-
+ * and-clear posture: a successful Retry whose payload no longer lists
+ * an active filter value prunes it before render (no stale-filter
+ * flash) and names the first removal (chip order, Model first) in the
+ * single status region — the reset line fires ONLY here.
+ * ------------------------------------------------------------------ */
+
+describe('AC-6 (UI-9): Retry keep-and-clear through the section', () => {
+  test('a Retry that drops the filtered value prunes it and announces the reset line once', async () => {
+    const payload = filterFixture();
+    // a previous successful mount would have left this cache entry
+    window.localStorage.setItem(activityCacheKey(), JSON.stringify(payload));
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(cellEls(container)).toHaveLength(366));
+    // offline: the cached copy paints and the band's Retry is present
+    const rows = payload.rows.map(r => ({ ...r }));
+    selectModel(container, 'example/Model-A');
+    await expectAnnouncement(container, refOn('Model', rows.filter(r => r.model === 'example/Model-A')));
+    const retry = Array.from(container.querySelectorAll('button')).find(b => b.textContent === RETRY);
+    expect(retry).toBeDefined();
+
+    // the latest data no longer lists Model-A (rows unchanged)
+    const fresh = filterFixture();
+    fresh.metadata.models = ['example/Model-B', 'example/Model-C'];
+    servePayload(fresh);
+    fireEvent.click(retry as HTMLButtonElement);
+
+    // one reset line, Model first (chip order); the select snaps to All
+    await expectAnnouncement(container, 'Filters reset: example/Model-A is not in the latest data.');
+    await waitFor(() => expect(modelSelectOf(container).value).toBe(''));
+    expect(container.querySelector('.activity-chip-band')?.textContent).toBe('');
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2); // mount GET (failed) + Retry GET
+  });
+
+  test('a Retry whose payload still lists both values keeps the filters in place', async () => {
+    const payload = filterFixture();
+    window.localStorage.setItem(activityCacheKey(), JSON.stringify(payload));
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const { container } = render(<ActivitySection />);
+    await waitFor(() => expect(cellEls(container)).toHaveLength(366));
+    selectModel(container, 'example/Model-A');
+    selectTask(container, 'Coding/implementation');
+    await expectAnnouncement(
+      container,
+      refOn('Task type', payload.rows.filter(r => r.model === 'example/Model-A' && r.task_type === 'Coding/implementation')),
+    );
+    servePayload(filterFixture()); // fresh payload lists both values
+    const retry = Array.from(container.querySelectorAll('button')).find(b => b.textContent === RETRY);
+    fireEvent.click(retry as HTMLButtonElement);
+    // filters survive: no reset line, the last announcement stands, chips too
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(regionOf(container)?.textContent).not.toContain('Filters reset');
+    expect(modelSelectOf(container).value).toBe('example/Model-A');
+    expect(taskSelectOf(container).value).toBe('Coding/implementation');
+    expect(chipLabelsOf(container)).toEqual(['Model: example/Model-A', 'Task type: Coding/implementation']);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * UI-12 (RTL leg) — the marker scan of the filtered render: the MK-
+ * bait rides the tool fields, which no FILTERED presentation displays
+ * (the US-12 Tools column belongs to the table, kept closed here —
+ * the e2e leg scans the same rule at the browser level).
+ * ------------------------------------------------------------------ */
+
+describe('AC-7 (UI-12 RTL leg): no MK- bait in the filtered render', () => {
+  test('model filter, task filter and no-match renders all stay marker-free', async () => {
+    const payload = filterFixture();
+    const c = await renderReady(payload, 366);
+    selectModel(c, 'example/Model-A');
+    await expectAnnouncement(c, refOn('Model', payload.rows.filter(r => r.model === 'example/Model-A')));
+    expect(c.innerHTML).not.toMatch(/MK-/);
+    selectTask(c, 'Coding/implementation');
+    await expectAnnouncement(
+      c,
+      refOn('Task type', payload.rows.filter(r => r.model === 'example/Model-A' && r.task_type === 'Coding/implementation')),
+    );
+    expect(c.innerHTML).not.toMatch(/MK-/);
+    // the no-match render (Model B has no Coding rows) too
+    selectModel(c, 'example/Model-B');
+    await expectAnnouncement(c, refOn('Model', []));
+    expect(c.querySelector('.activity-notice--info')).not.toBeNull();
+    expect(c.innerHTML).not.toMatch(/MK-/);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

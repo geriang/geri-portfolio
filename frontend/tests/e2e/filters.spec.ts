@@ -318,6 +318,13 @@ const TIERS: readonly GeometryTier[] = [
     growth: 84,
   },
   { label: '700 fine', options: { viewport: { width: 700, height: 900 } }, filterBlock: 69, chipBand: 76, growth: 80 },
+  {
+    label: '700 coarse',
+    options: { viewport: { width: 700, height: 900 }, hasTouch: true, isMobile: true },
+    filterBlock: 73,
+    chipBand: 100,
+    growth: 84,
+  },
   { label: '360 fine', options: { viewport: { width: 360, height: 640 } }, filterBlock: 150, chipBand: 76, growth: 109 },
   {
     label: '360 coarse',

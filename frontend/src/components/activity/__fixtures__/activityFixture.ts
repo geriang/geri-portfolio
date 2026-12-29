@@ -673,8 +673,10 @@ function filterRow(
 ): ActivityGroupRow {
   return {
     day_local,
-    // Marker bait rides the field no filter ever displays (US-20's tool
-    // row): the AC-7/UI-12 DOM scan of the FILTERED render must find none.
+    // Marker bait rides the tool field — the one column no FILTERED
+    // presentation shows while the US-12 table stays closed (opening
+    // the table is US-12's own disclosure of served tools). The
+    // AC-7/UI-12 DOM scans of the filtered render run table-closed.
     tool: `${FIXTURE_TOOLS[toolIndex % 2]}-${FIXTURE_MARKER}-f${input_tokens}`,
     model,
     task_type,
