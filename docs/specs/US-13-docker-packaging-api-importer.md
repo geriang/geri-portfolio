@@ -100,4 +100,26 @@ Ordered; each task is small and ends with its verification and the ACs it serves
 
 ## Progress log
 
-(empty)
+- Task 1 (Dockerfile): `npm run build` passed; `dist/index.js` + `dist/import/cli.js` exist; `grep -c '^USER node' backend/Dockerfile` = 1, after the last `FROM`. `docker build` not runnable here → Manual (user), AC-8. Commit `b952d65`. Serves AC-1, AC-4, AC-6.
+- Task 2 (devDeps): `npx jest tests/tunnelConfig.test.ts` green (12 passed); `git diff backend/package.json` shows `js-yaml` + `@types/js-yaml` under `devDependencies` only. Commit `dfbe01e`. Serves AC-1, AC-6.
+- Task 3 (compose): js-yaml load succeeded and the parsed doc matched the design block (services, env maps, command argv, volumes, top-level volumes); visual pass done. Commit `83841c1`. Serves AC-1, AC-2, AC-3.
+- Task 4 (.env.example + gitignore): `git check-ignore deploy/.env.example` → not ignored; `git check-ignore deploy/.env` → ignored. Commit `cfb5f5e`. Serves AC-3, AC-7.
+- Task 5 (dockerCompose.test.ts): `npx jest tests/dockerCompose.test.ts` green (26 passed). Negative check: with a literal `/home/...` mount source injected into a scratch copy, the scan failed 2 tests; after revert, green again. Commit `6f65acd`. Serves AC-1, AC-2, AC-3, AC-4, AC-6.
+- Task 6 (temp lifecycle): `npx jest tests/importerEntrypoint.test.ts -t 'temp'` green; plain run exit 0 + success row, `--fail-after` run exit 1 + failed row, probe temp dir empty after each run. Commit `4281788`. Serves AC-4, AC-6.
+- Task 7 (merged import): full `npx jest tests/importerEntrypoint.test.ts` green (4 passed); argv derived from the parsed compose `importer.command`; `activity.db` tools ⊇ {opencode, agent-tool}, per-tool counts = `IN_WINDOW_COUNTS.events` / `agentInfo.expectedEvents`; hardened `GET /activity` per-day totals equal the file totals and the agent-tool contribution equals summed `EXPECTED_ROWS` fixture values. Commit `4281788`. Serves AC-5, AC-1.
+- Task 8 (RUNBOOK): grep for `/home/`, `/Users/`, `/root/`, `var/lib/docker` → 0 hits each; daily command string `docker compose run --rm importer` present verbatim; aliased tool names only. Second-reader paper pass + owner AC-8 = Manual (user). Commit `f31f44d`. Serves AC-7, AC-3.
+- Task 9 (regression): `npm test` fully green — 37 suites, 580 tests, US-4/US-5 suites untouched (`git diff --name-only origin/main...HEAD` lists 0 files under `backend/src/`); diff stat lists exactly the Files-likely-touched set; dependency delta = the two devDependencies. Serves AC-6.
+- Task 10 (host stack check): Not tested in this container (cannot build or run images) → Manual (user), AC-8.
+
+### Acceptance criteria evidence
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| AC-1 | Met | `npx jest tests/dockerCompose.test.ts` green — two-service set, api build context `../backend`, shared image key, CMD/CLI entry points, `config/` COPY, importer profile-gated with no `restart`/`ports` |
+| AC-2 | Met | Same suite — both services mount `activity-data:/data`; importer tool mounts all `:ro` with pure `${...}`/external-volume sources; `api.volumes === ["activity-data:/data"]`; diff review shows no tool mount for api |
+| AC-3 | Met | Same suite — env maps deep-equal the contract with defaults; forbidden-literal scan (absolute host paths, credential shapes, long base64, non-placeholder hostnames) over Dockerfile + compose + `.env.example`; `.env.example` carries every variable; gitignore exception asserted |
+| AC-4 | Met (automated halves) | `USER node` after the final `FROM`, exactly once (`dockerCompose.test.ts`); `importerEntrypoint.test.ts` runs `main()` twice incl. injected mid-run failure, probe temp dir empty after each. Runtime non-root/volume behaviour: Manual (user) via AC-8 |
+| AC-5 | Met | `importerEntrypoint.test.ts` — compose-derived argv through `main()` on staged fixtures; both tool values preserved; per-tool counts = fixture facts; hardened `GET /activity` handler serves combined per-day totals equal to the summed fixture/file values (read-only open) |
+| AC-6 | Met | `npm test` — 37 suites / 580 tests green with US-4/US-5 suites unmodified; `git diff --name-only origin/main...HEAD` shows no `backend/src/**` change; dependency delta = `js-yaml` + `@types/js-yaml` (devDependencies) only |
+| AC-7 | Met (review; final check Manual (user)) | `deploy/RUNBOOK.md` review + grep pass (0 forbidden-path hits); repo-relative commands, daily command labelled, full env table, copy-before-read + killed-run notes, tunnel README pointer |
+| AC-8 | Manual (user) | Owner run on their host: build, `run --rm importer`, `up -d api` + `GET /activity`, `id -u`, `ls /tool-data` (must fail), port listing. Not tested in this container (no image builds possible) |
