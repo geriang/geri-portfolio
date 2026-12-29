@@ -16,11 +16,13 @@ import {
   resolveSourceSchema,
 } from '../src/import/adapters/agentToolAdapter';
 import { initActivitySchema, openActivityDb } from '../src/import/activityDb';
+import { RawUsageRecord } from '../src/import/types';
 import { loadTaskRulesConfig } from '../src/import/taskRules';
 import {
   AGENT_FIXTURE_MARKER,
   BAD_INSTANT_IDS,
   CANONICAL_AGENT_WINDOW,
+  EPOCH_SECONDS_INSTANT_IDS,
   REAL_INSTANT_IDS,
   badParseModelText,
   writeAgentToolFixture,
@@ -34,6 +36,10 @@ import { writeOpencodeFixture } from './fixtures/opencodeDb';
  * skip-with-signal (an unresolvable instant tallies
  * `unresolvedInstantCount` and the run continues) and adds the whole-column
  * fail-closed rule; other-column drift (REAL tokens) still fails loudly.
+ * US-25 widens the accept-set with the epoch-seconds band: the former
+ * epoch-seconds drift rows become window-excluded RESCALED rows (own
+ * `instantRescaleCount` signal), while a new below-floor numeric row keeps
+ * the skip-with-signal pin.
  */
 
 interface MockOpen {
@@ -601,29 +607,140 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
     throw new Error(`expected ${dbFile} to fail the run`);
   }
 
-  test('epoch seconds in an instant column skips the row and tallies (US-24)', () => {
+  test('epoch seconds in an instant column RESOLVES and is window-excluded (US-25 flip)', () => {
     const dbFile = driftDb('seconds', { id: 'u_bad_seconds', column: 'time_updated', value: 1_770_000_000 });
     const { adapter, read } = runWith(dbFile);
     const records = read();
-    // The good row imports; the drift row is skipped, never stored.
+    // The good row imports; the band row resolves to 2026-02-02T02:40:00.000Z
+    // and is window-excluded — US-24 tallied it unresolved, US-25 must not.
     expect(records.map((record) => record.sourceId)).toEqual(['good']);
     expect(records.some((record) => record.sourceId === 'u_bad_seconds')).toBe(false);
-    expect(adapter.unresolvedInstantCount).toBe(1);
+    expect(adapter.unresolvedInstantCount).toBe(0);
     expect(adapter.instantTruncationCount).toBe(0);
-    // Reset per call: a second read does not double-count the same row.
+    expect(adapter.instantRescaleCount).toBe(0); // window-excluded rows are never yielded
+    // Reset per call: a second read does not conjure a tally for it either.
     read();
-    expect(adapter.unresolvedInstantCount).toBe(1);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(adapter.instantRescaleCount).toBe(0);
   });
 
-  test('an epoch-seconds value WITH a fraction skips too (u_bad_i_seconds shape)', () => {
+  test('a window covering February 2026 yields the band row with the rescale signal', () => {
+    const dbFile = driftDb('seconds-covered', {
+      id: 'u_bad_seconds',
+      column: 'time_updated',
+      value: 1_770_000_000,
+    });
+    const adapter = adapterFor(dbFile);
+    const records = adapter.readEvents('2026-02-01T00:00:00Z', '2026-02-03T00:00:00Z');
+    // Only the band row lands in this window — the 'good' November row's
+    // instant falls outside it.
+    expect(records.map((record) => record.sourceId)).toEqual(['u_bad_seconds']);
+    expect(records.find((record) => record.sourceId === 'u_bad_seconds')?.occurredAtUtc).toBe(
+      '2026-02-02T02:40:00.000Z',
+    );
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(adapter.instantRescaleCount).toBe(1);
+    expect(adapter.instantTruncationCount).toBe(0); // the scale loses no fraction (D-1)
+  });
+
+  test('the u_bad_i_seconds shape (seconds WITH a fraction) rescales too, never truncates', () => {
     const dbFile = driftDb('seconds-frac', {
       id: 'u_bad_i_seconds',
       column: 'time_updated',
       value: 1_770_000_000.5,
     });
     const { adapter, read } = runWith(dbFile);
+    // Canonical window: resolved to 2026-02-02T02:40:00.500Z → window-excluded,
+    // absent from the unresolved tally (the flipped row of AC-3).
     expect(read().map((record) => record.sourceId)).toEqual(['good']);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    // Covering window: yielded, rescaled once, truncated NEVER (its × 1000 is
+    // exact — the deliberately pinned D-1 corollary that keeps the two
+    // signals independent).
+    const covering = adapterFor(dbFile);
+    const records = covering.readEvents('2026-02-01T00:00:00Z', '2026-02-03T00:00:00Z');
+    expect(records.map((record) => record.sourceId)).toContain('u_bad_i_seconds');
+    expect(records.find((record) => record.sourceId === 'u_bad_i_seconds')?.occurredAtUtc).toBe(
+      '2026-02-02T02:40:00.500Z',
+    );
+    expect(covering.unresolvedInstantCount).toBe(0);
+    expect(covering.instantRescaleCount).toBe(1);
+    expect(covering.instantTruncationCount).toBe(0);
+  });
+
+  test('a below-floor number skips the row and tallies (u_bad_i_subfloor shape)', () => {
+    const dbFile = driftDb('subfloor', {
+      id: 'u_bad_i_subfloor',
+      column: 'time_updated',
+      value: 1.5,
+    });
+    const { adapter, read } = runWith(dbFile);
+    const records = read();
+    expect(records.map((record) => record.sourceId)).toEqual(['good']);
+    expect(records.some((record) => record.sourceId === 'u_bad_i_subfloor')).toBe(false);
     expect(adapter.unresolvedInstantCount).toBe(1);
+    expect(adapter.instantRescaleCount).toBe(0);
+    read();
+    expect(adapter.unresolvedInstantCount).toBe(1); // reset per call, no double count
+  });
+
+  test('the whole-column error names the below-floor numeric TYPE, never the value', () => {
+    // The skip-path half of the types-only promise: a column whose every
+    // preferred instant is a below-floor number fails closed naming `number`.
+    const dir = path.join(tmpDir, 'all-subfloor');
+    fs.mkdirSync(dir, { recursive: true });
+    const dbFile = path.join(dir, 'subfloor.db');
+    const db = new Database(dbFile);
+    db.exec(
+      'CREATE TABLE session_model_usage (id TEXT, session_id TEXT, model TEXT, input_tokens INTEGER, ' +
+        'output_tokens INTEGER, time_updated);',
+    );
+    const insert = db.prepare(
+      'INSERT INTO session_model_usage (id, session_id, model, input_tokens, output_tokens, time_updated) ' +
+        'VALUES (?,?,?,?,?,?)',
+    );
+    insert.run('a', 's1', 'llm-x', 1, 2, 1.5);
+    insert.run('b', 's2', 'llm-x', 3, 4, 2.5);
+    db.close();
+    let message = '';
+    try {
+      adapterFor(dbFile).readEvents(
+        CANONICAL_AGENT_WINDOW.sinceUtc,
+        CANONICAL_AGENT_WINDOW.untilUtc,
+      );
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('no row carried a resolvable instant');
+    expect(message).toContain('(2 of 2 rows had an unusable value; types: number)');
+    expect(message).not.toContain('1.5');
+    expect(message).not.toContain('2.5');
+  });
+
+  test('the epoch-seconds pins yield their rescale/truncate flag pairs', () => {
+    // Same one-drift-per-file pattern as driftDb(): each pin is counted alone.
+    const integralFile = driftDb('epoch-integral', {
+      id: 'u_epoch_probe_i',
+      column: 'time_updated',
+      value: 1_795_716_000,
+    });
+    const integral = adapterFor(integralFile);
+    expect(integral.readEvents(...Object.values(CANONICAL_AGENT_WINDOW))).toHaveLength(2);
+    expect(integral.instantRescaleCount).toBe(1);
+    expect(integral.instantTruncationCount).toBe(0); // rescale signal only (D-1)
+    const fractionalFile = driftDb('epoch-fractional', {
+      id: 'u_epoch_probe_f',
+      column: 'time_updated',
+      value: 1_795_708_799.4007,
+    });
+    const fractional = adapterFor(fractionalFile);
+    const records = fractional.readEvents(...Object.values(CANONICAL_AGENT_WINDOW));
+    expect(records).toHaveLength(2);
+    expect(
+      records.find((record) => record.sourceId === 'u_epoch_probe_f')?.occurredAtUtc,
+    ).toBe('2026-11-26T15:59:59.400Z');
+    expect(fractional.instantRescaleCount).toBe(1);
+    expect(fractional.instantTruncationCount).toBe(1); // rescaled AND truncated (D-1)
   });
 
   test('a BLOB instant skips the row naming value type object (US-24)', () => {
@@ -667,9 +784,10 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
     const dir = path.join(tmpDir, 'bad-rows');
     const { dbPath } = writeAgentToolFixture({ dir, withBadRows: true });
     const message = messageFrom(dbPath);
-    // US-24: the epoch-seconds and designator-less rows are now skipped rows;
-    // the first drift the run still meets is the REAL input_tokens row. It
-    // names the row and never echoes a value.
+    // US-25: u_bad_seconds now resolves (to 2026-02-02, window-excluded), so
+    // the only skipped drift row left is the designator-less one; the first
+    // drift the run still meets is the REAL input_tokens row. It names the row
+    // and never echoes a value.
     expect(message).toContain('usage row u_bad_real_token');
     expect(message).toContain('input_tokens must be an integer >= 0, got number');
     expect(message).not.toContain(AGENT_FIXTURE_MARKER);
@@ -758,7 +876,7 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
     }
   });
 
-  test('the canonical REAL pins: one truncated yield, zero unresolved (AC-1 yield layer)', () => {
+  test('the canonical pins: truncated and rescaled yields exact, zero unresolved (AC-1/AC-2)', () => {
     const dir = path.join(tmpDir, 'real-pins');
     const { dbPath } = writeAgentToolFixture({ dir });
     const adapter = adapterFor(dbPath);
@@ -769,12 +887,20 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
     const ids = records.map((record) => record.sourceId);
     expect(ids).toContain(REAL_INSTANT_IDS.integral);
     expect(ids).toContain(REAL_INSTANT_IDS.fractional);
-    expect(adapter.instantTruncationCount).toBe(1); // only the fractional pin
+    expect(ids).toContain(EPOCH_SECONDS_INSTANT_IDS.integral);
+    expect(ids).toContain(EPOCH_SECONDS_INSTANT_IDS.fractional);
+    // Exactly the two fractional rows (u_real_fractional + u_epoch_fractional)
+    // are truncated, and exactly the two ses_epoch pins rescale: the integral
+    // millisecond pin carries no signal of any kind and the integral
+    // epoch-seconds pin reports rescale only.
+    expect(adapter.instantTruncationCount).toBe(2);
+    expect(adapter.instantRescaleCount).toBe(2);
     expect(adapter.unresolvedInstantCount).toBe(0);
-    // Reset per call for BOTH instant counters (design test-strategy row):
-    // a second read does not accumulate the same truncated row.
+    // Reset per call for ALL THREE instant counters (design test-strategy row):
+    // a second read does not accumulate the same truncated or rescaled row.
     adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
-    expect(adapter.instantTruncationCount).toBe(1);
+    expect(adapter.instantTruncationCount).toBe(2);
+    expect(adapter.instantRescaleCount).toBe(2);
     expect(adapter.unresolvedInstantCount).toBe(0);
   });
 
@@ -797,7 +923,7 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
     expect(adapter.instantTruncationCount).toBe(0);
   });
 
-  test('withBadInstants: all three skip, every other row imports (AC-3)', () => {
+  test('withBadInstants: the three unresolvable skip, the flipped row is window-excluded (AC-3)', () => {
     const dir = path.join(tmpDir, 'with-bad-instants');
     const info = writeAgentToolFixture({ dir, withBadInstants: true });
     const adapter = adapterFor(info.dbPath);
@@ -806,14 +932,50 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
       CANONICAL_AGENT_WINDOW.untilUtc,
     );
     expect(records).toHaveLength(info.expectedEvents);
+    // Exactly three rows are unresolved (text, BLOB, the below-floor numeric);
+    // u_bad_i_seconds is NOT among them — its instant resolves to February
+    // 2026, outside this window, so it is window-excluded, not skipped.
     expect(adapter.unresolvedInstantCount).toBe(info.expectedUnresolved);
+    expect(adapter.unresolvedInstantCount).toBe(3);
     expect(adapter.instantTruncationCount).toBe(info.expectedTruncated);
+    expect(adapter.instantRescaleCount).toBe(info.expectedRescaled);
     // Skipped via the instant tally, not the model-skip tally: only u_rollup.
     expect(adapter.skippedRowCount).toBe(1);
     const ids = records.map((record) => record.sourceId);
     for (const bad of Object.values(BAD_INSTANT_IDS)) {
       expect(ids).not.toContain(bad);
     }
+    // A window covering February 2026 proves the flip: u_bad_i_seconds is a
+    // yielded, rescaled row there, while the three skips stay skipped.
+    const wide = adapterFor(info.dbPath);
+    const wideRecords = wide.readEvents('2026-02-01T00:00:00Z', '2026-02-03T00:00:00Z');
+    expect(wideRecords.map((record) => record.sourceId)).toContain(BAD_INSTANT_IDS.seconds);
+    expect(wide.unresolvedInstantCount).toBe(3); // window-independent tally
+    expect(wide.instantRescaleCount).toBe(1); // only the flipped row rescales here
+  });
+
+  test('allEpochSeconds: the wholly rescaled column succeeds and never trips fail closed (AC-4)', () => {
+    const dir = path.join(tmpDir, 'all-epoch-seconds');
+    const info = writeAgentToolFixture({ dir, allEpochSeconds: true });
+    const adapter = adapterFor(info.dbPath);
+    let records: RawUsageRecord[] = [];
+    // The fail-closed error is never thrown: a rescaled row counts as a
+    // resolved row, so the whole-column rule stays untouched.
+    expect(() => {
+      records = adapter.readEvents(
+        CANONICAL_AGENT_WINDOW.sinceUtc,
+        CANONICAL_AGENT_WINDOW.untilUtc,
+      );
+    }).not.toThrow();
+    expect(records.length).toBe(info.expectedEvents);
+    expect(records.length).toBeGreaterThan(0);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(adapter.instantRescaleCount).toBe(records.length); // every yielded row rescaled
+    expect(adapter.instantTruncationCount).toBe(info.expectedTruncated); // derived
+    // Reset per call.
+    adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
+    expect(adapter.instantRescaleCount).toBe(records.length);
+    expect(adapter.unresolvedInstantCount).toBe(0);
   });
 
   test('withFirstBadInstant: the physically first row cannot block the run (AC-3)', () => {

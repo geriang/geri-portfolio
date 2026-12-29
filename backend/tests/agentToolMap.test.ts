@@ -5,6 +5,7 @@ import Database from 'better-sqlite3';
 import {
   AGENT_TOOL,
   MIN_EPOCH_MILLIS,
+  MIN_EPOCH_SECONDS,
   AgentToolMapError,
   deriveSourceId,
   describeRow,
@@ -22,6 +23,7 @@ import {
   toMetadata,
   UsageRow,
 } from '../src/import/adapters/agentToolMap';
+import { toDayLocal } from '../src/import/dayLocal';
 import { loadTaskRulesConfig } from '../src/import/taskRules';
 import {
   AGENT_FIXTURE_DIRS,
@@ -29,6 +31,7 @@ import {
   AGENT_FIXTURE_MARKER,
   BAD_INSTANT_IDS,
   BAD_ROW_IDS,
+  EPOCH_SECONDS_INSTANT_IDS,
   EXPECTED_ROWS,
   EXCLUDED_ROW_IDS,
   REAL_INSTANT_IDS,
@@ -86,13 +89,15 @@ describe('generated fixture (task 2 smoke)', () => {
     expect(fs.existsSync(info.dbPath)).toBe(true);
     expect(fs.existsSync(info.decoyPath)).toBe(true);
     expect(path.basename(info.dbPath)).toBe('agent-tool.db');
-    // US-24 added the two canonical REAL pins (19 + 2 rows, 16 + 1 sessions).
-    expect(info.usageRows).toBe(21);
-    expect(info.sessions).toBe(17);
-    expect(info.inWindowRows).toBe(18);
+    // US-24 added the two canonical REAL pins and US-25 the two epoch-seconds
+    // pins (19 + 2 + 2 rows, 16 + 1 + 1 sessions).
+    expect(info.usageRows).toBe(23);
+    expect(info.sessions).toBe(18);
+    expect(info.inWindowRows).toBe(20);
     expect(info.expectedSkipped).toBe(1);
-    expect(info.expectedEvents).toBe(17);
-    expect(info.expectedTruncated).toBe(1);
+    expect(info.expectedEvents).toBe(19);
+    expect(info.expectedTruncated).toBe(2);
+    expect(info.expectedRescaled).toBe(2);
     expect(info.expectedUnresolved).toBe(0);
     expect(info.opencodeMessages).toBe(0);
   });
@@ -105,7 +110,9 @@ describe('generated fixture (task 2 smoke)', () => {
     expect(EXPECTED_ROWS['ses_cross|llm-beta'].dayLocal).toBe('2026-11-27');
     expect(EXPECTED_ROWS[REAL_INSTANT_IDS.integral].dayLocal).toBe('2026-11-27');
     expect(EXPECTED_ROWS[REAL_INSTANT_IDS.fractional].dayLocal).toBe('2026-11-26');
-    expect(Object.keys(EXPECTED_ROWS)).toHaveLength(17);
+    expect(EXPECTED_ROWS[EPOCH_SECONDS_INSTANT_IDS.integral].dayLocal).toBe('2026-11-27');
+    expect(EXPECTED_ROWS[EPOCH_SECONDS_INSTANT_IDS.fractional].dayLocal).toBe('2026-11-26');
+    expect(Object.keys(EXPECTED_ROWS)).toHaveLength(19);
   });
 
   test('marker bait sits in the content columns only', () => {
@@ -127,7 +134,7 @@ describe('US-24 fixture pins and variants (task 2 smoke)', () => {
   test('the two REAL pins are physically REAL and named distinctly', () => {
     const info = writeAgentToolFixture({ dir, fileName: 'real.db' });
     expect(REAL_INSTANT_IDS).toEqual({ integral: 'u_real_integral', fractional: 'u_real_fractional' });
-    expect(info.expectedTruncated).toBe(1);
+    expect(info.expectedTruncated).toBe(2);
     const db = new Database(info.dbPath, { readonly: true });
     try {
       const storage = (id: string): string =>
@@ -143,21 +150,25 @@ describe('US-24 fixture pins and variants (task 2 smoke)', () => {
     }
   });
 
-  test('withBadInstants writes three unresolvable preferred instants', () => {
+  test('withBadInstants writes four unresolvable preferred instants', () => {
     const info = writeAgentToolFixture({ dir, fileName: 'bad-inst.db', withBadInstants: true });
+    // US-25: text, BLOB and the below-floor numeric stay unresolvable;
+    // u_bad_i_seconds now resolves into the band and is window-excluded.
     expect(info.expectedUnresolved).toBe(3);
     // The canonical in-window usable count is unchanged by the skip rows.
-    expect(info.inWindowRows).toBe(18);
+    expect(info.inWindowRows).toBe(20);
     const db = new Database(info.dbPath, { readonly: true });
     try {
       const storage = (id: string): string =>
         (db
           .prepare('SELECT typeof(time_updated) AS t FROM session_model_usage WHERE id = ?')
           .get(id) as { t: string }).t;
-      // Designator-less text, epoch-seconds REAL fraction, and a BLOB.
+      // Designator-less text, the formerly-seconds REAL fraction (now a
+      // resolved row), a BLOB, and the plain below-floor number (REAL).
       expect(storage(BAD_INSTANT_IDS.text)).toBe('text');
       expect(storage(BAD_INSTANT_IDS.seconds)).toBe('real');
       expect(storage(BAD_INSTANT_IDS.blob)).toBe('blob');
+      expect(storage(BAD_INSTANT_IDS.subFloor)).toBe('real');
     } finally {
       db.close();
     }
@@ -194,6 +205,123 @@ describe('US-24 fixture pins and variants (task 2 smoke)', () => {
   });
 });
 
+/* ------------------------------------------------------------------ *
+ * Task 2 verification: the US-25 epoch-seconds pins and variants.
+ * ------------------------------------------------------------------ */
+describe('US-25 fixture pins and variants (task 2 smoke)', () => {
+  const dir = path.join(tmpDir, 'us25-variant');
+
+  test('the two epoch-seconds pins are physically REAL and named distinctly', () => {
+    const info = writeAgentToolFixture({ dir, fileName: 'epoch.db' });
+    expect(EPOCH_SECONDS_INSTANT_IDS).toEqual({
+      integral: 'u_epoch_integral',
+      fractional: 'u_epoch_fractional',
+    });
+    // Distinct (session, model) keys the merge cannot collapse: one session
+    // (ses_epoch) but different models, plus distinct natural ids.
+    const db = new Database(info.dbPath, { readonly: true });
+    try {
+      const storage = (id: string): string =>
+        (db
+          .prepare('SELECT typeof(time_updated) AS t FROM session_model_usage WHERE id = ?')
+          .get(id) as { t: string }).t;
+      // Both are REAL storage, not an accident of binding: CAST(? AS REAL) of
+      // an integral (the wrong-reason shape Number.isInteger would accept) and
+      // of a ~10-digit value carrying a fraction (the live-data shape).
+      expect(storage(EPOCH_SECONDS_INSTANT_IDS.integral)).toBe('real');
+      expect(storage(EPOCH_SECONDS_INSTANT_IDS.fractional)).toBe('real');
+      const models = db
+        .prepare('SELECT model FROM session_model_usage WHERE session_id = ?')
+        .all('ses_epoch') as Array<{ model: string }>;
+      expect(models.map((row) => row.model).sort()).toEqual(['llm-sigma', 'llm-tau']);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the drift facts are derived from the written rows across all variants', () => {
+    // canonical / withBadInstants / withFirstBadInstant / allInstantsUnusable
+    // / allEpochSeconds.
+    const canonical = writeAgentToolFixture({ dir, fileName: 'facts-canonical.db' });
+    const badInstants = writeAgentToolFixture({
+      dir,
+      fileName: 'facts-bad-instants.db',
+      withBadInstants: true,
+    });
+    const firstBad = writeAgentToolFixture({
+      dir,
+      fileName: 'facts-first-bad.db',
+      withFirstBadInstant: true,
+    });
+    const allUnusable = writeAgentToolFixture({
+      dir,
+      fileName: 'facts-all-unusable.db',
+      allInstantsUnusable: true,
+    });
+    const allSeconds = writeAgentToolFixture({
+      dir,
+      fileName: 'facts-all-seconds.db',
+      allEpochSeconds: true,
+    });
+    // Two fractional rows (one per scale) are stored truncated; the two band
+    // pins rescale; the whole-column variants hold the fail-closed / mirror
+    // facts the design's item 2 and item 3 pin.
+    expect([
+      canonical.expectedTruncated,
+      badInstants.expectedTruncated,
+      firstBad.expectedTruncated,
+      allUnusable.expectedTruncated,
+      allSeconds.expectedTruncated,
+    ]).toEqual([2, 2, 2, 0, 1]);
+    expect([
+      canonical.expectedRescaled,
+      badInstants.expectedRescaled,
+      firstBad.expectedRescaled,
+      allUnusable.expectedRescaled,
+    ]).toEqual([2, 2, 2, 0]);
+    // allEpochSeconds: every yielded row is a physically REAL band value, so
+    // the rescale tally equals the yielded-row count and nothing is unresolved.
+    expect(allSeconds.expectedRescaled).toBe(allSeconds.expectedEvents);
+    expect(allSeconds.expectedRescaled).toBeGreaterThan(0);
+    expect(allSeconds.expectedUnresolved).toBe(0);
+    expect([
+      canonical.expectedUnresolved,
+      badInstants.expectedUnresolved,
+      firstBad.expectedUnresolved,
+      allUnusable.expectedUnresolved,
+      allSeconds.expectedUnresolved,
+    ]).toEqual([0, 3, 1, allUnusable.usageRows, 0]);
+  });
+
+  test('allEpochSeconds rewrites every instant into the band as REAL', () => {
+    const info = writeAgentToolFixture({ dir, fileName: 'all-epoch.db', allEpochSeconds: true });
+    const db = new Database(info.dbPath, { readonly: true });
+    try {
+      const census = db
+        .prepare(
+          'SELECT typeof(time_updated) AS storage, COUNT(*) AS c FROM session_model_usage GROUP BY 1',
+        )
+        .all() as Array<{ storage: string; c: number }>;
+      expect(census).toEqual([{ storage: 'real', c: info.usageRows }]);
+      const inBand = db
+        .prepare(
+          'SELECT COUNT(*) AS c FROM session_model_usage WHERE time_updated >= 1000000000 AND time_updated < 100000000000',
+        )
+        .get() as { c: number };
+      expect(inBand.c).toBe(info.usageRows);
+      // The rewritten band pins keep their own scale: u_epoch_integral is the
+      // same ~10-digit value it started as (resolved ms / 1000, never the raw
+      // band value divided again).
+      const integral = db
+        .prepare('SELECT time_updated AS v FROM session_model_usage WHERE id = ?')
+        .get(EPOCH_SECONDS_INSTANT_IDS.integral) as { v: number };
+      expect(integral.v).toBe(1_795_716_000);
+    } finally {
+      db.close();
+    }
+  });
+});
+
 /* ------------------------------------------------------------------ */
 describe('toInstantIso / toInstantParts (NFR-11 day boundaries start here)', () => {
   test('TEXT instant with a UTC designator is returned as-is', () => {
@@ -212,10 +340,13 @@ describe('toInstantIso / toInstantParts (NFR-11 day boundaries start here)', () 
     );
   });
 
-  test('an epoch value below MIN_EPOCH_MILLIS fails as seconds-not-milliseconds', () => {
+  test('an epoch value below the epoch-seconds floor fails as seconds-not-milliseconds', () => {
     expect(MIN_EPOCH_MILLIS).toBe(100_000_000_000);
-    expect(() => toInstantIso(1_770_000_000, 'time_updated')).toThrow(AgentToolMapError);
-    expect(() => toInstantIso(1_770_000_000, 'time_updated')).toThrow(/seconds, not milliseconds/);
+    // US-25: the 10⁹ … 10¹¹ band now RESOLVES as epoch seconds (see the band
+    // describe below); the anti-1970 guard keeps its bite below the floor.
+    expect(MIN_EPOCH_SECONDS).toBe(1_000_000_000);
+    expect(() => toInstantIso(1.5, 'time_updated')).toThrow(AgentToolMapError);
+    expect(() => toInstantIso(1.5, 'time_updated')).toThrow(/seconds, not milliseconds/);
     expect(() => toInstantIso(-5, 'time_updated')).toThrow(/seconds, not milliseconds/);
   });
 
@@ -257,10 +388,12 @@ describe('toInstantParts (US-24 widened accept-set)', () => {
     expect(toInstantParts('2026-11-26T15:59:59Z', 'time_updated')).toEqual({
       iso: '2026-11-26T15:59:59Z',
       truncated: false,
+      rescaled: false,
     });
     expect(toInstantParts('2026-11-26T23:59:59+08:00', 'time_updated')).toEqual({
       iso: '2026-11-26T23:59:59+08:00',
       truncated: false,
+      rescaled: false,
     });
   });
 
@@ -268,10 +401,12 @@ describe('toInstantParts (US-24 widened accept-set)', () => {
     expect(toInstantParts(1_770_000_000_000, 'time_updated')).toEqual({
       iso: '2026-02-02T02:40:00.000Z',
       truncated: false,
+      rescaled: false,
     });
     expect(toInstantParts(BigInt(1_770_000_000_000), 'time_updated')).toEqual({
       iso: '2026-02-02T02:40:00.000Z',
       truncated: false,
+      rescaled: false,
     });
   });
 
@@ -281,10 +416,12 @@ describe('toInstantParts (US-24 widened accept-set)', () => {
     expect(toInstantParts(base + 400.75, 'time_updated')).toEqual({
       iso: '2026-11-26T15:59:59.400Z',
       truncated: true,
+      rescaled: false,
     });
     expect(toInstantParts(base + 999.999, 'time_updated')).toEqual({
       iso: '2026-11-26T15:59:59.999Z',
       truncated: true,
+      rescaled: false,
     });
   });
 
@@ -292,13 +429,18 @@ describe('toInstantParts (US-24 widened accept-set)', () => {
     expect(toInstantParts(MIN_EPOCH_MILLIS + 0.4, 'time_updated')).toEqual({
       iso: new Date(MIN_EPOCH_MILLIS).toISOString(),
       truncated: true,
+      rescaled: false,
     });
   });
 
-  test('a value below MIN only after truncation is unresolvable (not ceil-imported)', () => {
-    expect(() => toInstantParts(MIN_EPOCH_MILLIS - 0.4, 'time_updated')).toThrow(
-      /seconds, not milliseconds/,
-    );
+  test('a value below the millisecond floor only after truncation reads as seconds (US-25 flip)', () => {
+    // US-24 pinned MIN_EPOCH_MILLIS - 0.4 as unresolvable; US-25 puts the
+    // 10⁹ … 10¹¹ band on the epoch-seconds path instead (see below).
+    expect(toInstantParts(MIN_EPOCH_MILLIS - 0.4, 'time_updated')).toEqual({
+      iso: new Date(99_999_999_999_600).toISOString(),
+      truncated: false,
+      rescaled: true,
+    });
   });
 
   test('the negative side truncates toward zero, naming the type never the value', () => {
@@ -347,19 +489,127 @@ describe('toInstantParts (US-24 widened accept-set)', () => {
   });
 });
 
+/* ------------------------------------------------------------------ *
+ * US-25: the epoch-seconds band (AC-1, decisions D-1/D-2/D-3).
+ * ------------------------------------------------------------------ */
+describe('toInstantParts (US-25 epoch-seconds band)', () => {
+  test('exactly MIN_EPOCH_SECONDS rescales; one below still throws', () => {
+    expect(MIN_EPOCH_SECONDS).toBe(1_000_000_000);
+    expect(toInstantParts(1_000_000_000, 'time_updated')).toEqual({
+      iso: '2001-09-09T01:46:40.000Z',
+      truncated: false,
+      rescaled: true,
+    });
+    expect(() => toInstantParts(999_999_999, 'time_updated')).toThrow(
+      /seconds, not milliseconds/,
+    );
+    // The throw names the column and the value TYPE only (NFR-5).
+    let message = '';
+    try {
+      toInstantParts(999_999_999, 'time_updated');
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('got number');
+    expect(message).not.toContain('999999999');
+  });
+
+  test('MIN_EPOCH_MILLIS-minus-δ rescales; exactly MIN_EPOCH_MILLIS takes the millisecond path', () => {
+    expect(toInstantParts(MIN_EPOCH_MILLIS - 0.4, 'time_updated')).toEqual({
+      iso: new Date(99_999_999_999_600).toISOString(),
+      truncated: false,
+      rescaled: true,
+    });
+    // Half-open at the top (D-3): the millisecond path is untouched at exactly
+    // MIN_EPOCH_MILLIS, rescaled false.
+    expect(toInstantParts(MIN_EPOCH_MILLIS, 'time_updated')).toEqual({
+      iso: '1973-03-03T09:46:40.000Z',
+      truncated: false,
+      rescaled: false,
+    });
+  });
+
+  test('the band test is signed: −2 × 10⁹ stays outside the band and throws', () => {
+    expect(() => toInstantParts(-2_000_000_000, 'time_updated')).toThrow(
+      /seconds, not milliseconds/,
+    );
+    expect(() => toInstantParts(-1_770_000_000.5, 'time_updated')).toThrow(
+      /seconds, not milliseconds/,
+    );
+  });
+
+  test('a bigint band value converts numerically first, as the merged parser does', () => {
+    expect(toInstantParts(BigInt(1_795_716_000), 'time_updated')).toEqual({
+      iso: '2026-11-26T18:00:00.000Z',
+      truncated: false,
+      rescaled: true,
+    });
+  });
+
+  test('the D-1 flag pairs: rescale counts, truncation only for a lost fraction', () => {
+    // Integral band value: the scale loses nothing — rescale signal only.
+    expect(toInstantParts(1_795_716_000, 'time_updated')).toEqual({
+      iso: '2026-11-26T18:00:00.000Z',
+      truncated: false,
+      rescaled: true,
+    });
+    // The live-data shape: a fraction — rescaled AND truncated.
+    expect(toInstantParts(1_795_708_799.4007, 'time_updated')).toEqual({
+      iso: '2026-11-26T15:59:59.400Z',
+      truncated: true,
+      rescaled: true,
+    });
+    // Deliberately pinned corollary: 1_770_000_000.5 × 1000 is exact, so this
+    // row is rescaled WITHOUT being truncated — the two signals are independent.
+    expect(toInstantParts(1_770_000_000.5, 'time_updated')).toEqual({
+      iso: '2026-02-02T02:40:00.500Z',
+      truncated: false,
+      rescaled: true,
+    });
+  });
+
+  test('scale-then-trunc is the contract: trunc-then-scale would store a different millisecond', () => {
+    const parts = toInstantParts(1_795_708_799.4007, 'time_updated');
+    // scale-then-trunc keeps the fraction the live rows carry …
+    expect(parts.iso).toBe('2026-11-26T15:59:59.400Z');
+    // … while trunc-then-scale (Math.trunc(v) × 1000) would discard it first.
+    expect(parts.iso).not.toBe(new Date(Math.trunc(1_795_708_799.4007) * 1000).toISOString());
+    expect(new Date(Math.trunc(1_795_708_799.4007) * 1000).toISOString()).toBe(
+      '2026-11-26T15:59:59.000Z',
+    );
+  });
+
+  test('a rescaled seconds value within ±1 s of the Asia/Singapore boundary keeps its day_local', () => {
+    // The fractional band pin's instant sits 0.6 s BEFORE the boundary that
+    // starts local 2026-11-27 (2026-11-26T16:00:00Z): a rounding-up parser
+    // would visibly flip the day (NFR-11, the US-24 millisecond-pins' position
+    // re-pinned at the seconds scale).
+    const before = toInstantParts(1_795_708_799.4007, 'time_updated').iso;
+    expect(before).toBe('2026-11-26T15:59:59.400Z');
+    expect(toDayLocal(before, 'Asia/Singapore')).toBe('2026-11-26');
+    expect(toDayLocal('2026-11-26T16:00:00Z', 'Asia/Singapore')).toBe('2026-11-27');
+    // The integral band pin stores 2026-11-26T18:00:00.000Z: two hours past
+    // local midnight, pinning the no-fraction-lost case on the next day.
+    expect(toDayLocal(toInstantParts(1_795_716_000, 'time_updated').iso, 'Asia/Singapore')).toBe(
+      '2026-11-27',
+    );
+  });
+});
+
 describe('resolveInstantParts (presence-preference, no silent sibling fallback)', () => {
   test('prefers timeUpdated and reports its truncation', () => {
     const parts = resolveInstantParts({
       timeUpdated: Date.UTC(2026, 10, 26, 15, 59, 59) + 400.75,
       timeCreated: '2026-11-26T15:00:00Z',
     });
-    expect(parts).toEqual({ iso: '2026-11-26T15:59:59.400Z', truncated: true });
+    expect(parts).toEqual({ iso: '2026-11-26T15:59:59.400Z', truncated: true, rescaled: false });
   });
 
   test('falls back to timeCreated only when timeUpdated is ABSENT', () => {
     expect(resolveInstantParts({ timeUpdated: null, timeCreated: '2026-11-26T04:00:00Z' })).toEqual({
       iso: '2026-11-26T04:00:00Z',
       truncated: false,
+      rescaled: false,
     });
     expect(resolveInstantParts({ timeCreated: '2026-11-26T04:00:00Z' }).iso).toBe(
       '2026-11-26T04:00:00Z',
@@ -679,10 +929,23 @@ describe('mapRow', () => {
     );
     expect(fractional?.record.occurredAtUtc).toBe('2026-11-26T15:59:59.400Z');
     expect(fractional?.instantTruncated).toBe(true);
+    expect(fractional?.instantRescaled).toBe(false);
     const integral = mapRow(row({ timeUpdated: Date.UTC(2026, 10, 26, 16, 0, 0) }), {}, config);
     expect(integral?.record.occurredAtUtc).toBe('2026-11-26T16:00:00.000Z');
     expect(integral?.instantTruncated).toBe(false);
     expect(mapRow(row(), {}, config)?.instantTruncated).toBe(false);
+  });
+
+  test('instantRescaled flags a row stored from the epoch-seconds band (US-25)', () => {
+    const integral = mapRow(row({ timeUpdated: 1_795_716_000 }), {}, config);
+    expect(integral?.record.occurredAtUtc).toBe('2026-11-26T18:00:00.000Z');
+    expect(integral?.instantRescaled).toBe(true);
+    expect(integral?.instantTruncated).toBe(false);
+    const fractional = mapRow(row({ timeUpdated: 1_795_708_799.4007 }), {}, config);
+    expect(fractional?.record.occurredAtUtc).toBe('2026-11-26T15:59:59.400Z');
+    expect(fractional?.instantRescaled).toBe(true);
+    expect(fractional?.instantTruncated).toBe(true);
+    expect(mapRow(row(), {}, config)?.instantRescaled).toBe(false);
   });
 
   test('an id-less row gains the derived id while a natural id is kept verbatim', () => {

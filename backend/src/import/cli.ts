@@ -142,6 +142,7 @@ function summaryLine(summary: {
   modelFallbacks?: number;
   instantsUnresolved?: number;
   instantsTruncated?: number;
+  instantsRescaled?: number;
 }): string {
   const line =
     `import:${summary.status} tools=${summary.tools.join(',')} ` +
@@ -155,16 +156,21 @@ function summaryLine(summary: {
   // rows; with none the line stays byte-identical to the pre-US-23 contract.
   const withFallbacks =
     (summary.modelFallbacks ?? 0) > 0 ? `${line} model_fallbacks=${summary.modelFallbacks}` : line;
-  // US-24: the two instant signals follow the same pattern — success-only,
-  // numbers-only, printed only when > 0, so adapters without the counters
+  // US-24/US-25: the three instant signals follow the same pattern —
+  // success-only, numbers-only, printed only when > 0, in the fixed order
+  // unresolved, truncated, rescaled — so adapters without the counters
   // (opencode) keep their summary line byte-identical.
   const withUnresolved =
     (summary.instantsUnresolved ?? 0) > 0
       ? `${withFallbacks} instants_unresolved=${summary.instantsUnresolved}`
       : withFallbacks;
-  return (summary.instantsTruncated ?? 0) > 0
-    ? `${withUnresolved} instants_truncated=${summary.instantsTruncated}`
-    : withUnresolved;
+  const withTruncated =
+    (summary.instantsTruncated ?? 0) > 0
+      ? `${withUnresolved} instants_truncated=${summary.instantsTruncated}`
+      : withUnresolved;
+  return (summary.instantsRescaled ?? 0) > 0
+    ? `${withTruncated} instants_rescaled=${summary.instantsRescaled}`
+    : withTruncated;
 }
 
 /**

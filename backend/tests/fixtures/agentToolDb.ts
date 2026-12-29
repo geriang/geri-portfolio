@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
+import { MIN_EPOCH_MILLIS, MIN_EPOCH_SECONDS } from '../../src/import/adapters/agentToolMap';
 
 /**
  * Generated Agent-tool fixture builder (US-17) — invented constants only, no
@@ -26,6 +27,14 @@ import Database from 'better-sqlite3';
  * and the opt-in variants below carry unresolvable instants — including as the
  * physically first row and as the whole column — for the skip-with-signal and
  * fail-closed contracts.
+ *
+ * US-25 adds the epoch-seconds magnitude rule: the two canonical `ses_epoch`
+ * pins (`u_epoch_integral`, `u_epoch_fractional`) are always-written
+ * epoch-seconds REAL values (a ~10-digit number, with and without a fraction),
+ * `withBadInstants` grows the below-10⁹ skip pin `u_bad_i_subfloor`, and
+ * `allEpochSeconds` rewrites every instant to the epoch-seconds band as the
+ * mirror of `allInstantsUnusable` (a wholly rescaled column must never trip
+ * the fail-closed rule).
  *
  * Marker rule (AC-2): the bait string goes ONLY into the columns that would
  * carry free-text content — title, prompt, response, content, summary, note —
@@ -74,6 +83,12 @@ export interface AgentToolFixtureOptions {
   withFirstBadInstant?: boolean;
   /** US-24: write every usage row with an unresolvable instant (fail-closed variant). */
   allInstantsUnusable?: boolean;
+  /**
+   * US-25: rewrite every usage row's time_updated to its resolved millisecond
+   * value / 1000 (mirror of allInstantsUnusable: a wholly RESCALED column must
+   * never trip the fail-closed rule).
+   */
+  allEpochSeconds?: boolean;
   /** Also create opencode's two tables in the same file (one-file coexistence test). */
   withOpencodeTables?: boolean;
 }
@@ -92,8 +107,19 @@ export interface AgentToolFixtureInfo {
   expectedSkipped: number;
   /** usage_event rows expected after the derived-id merge. */
   expectedEvents: number;
-  /** US-24: yielded rows whose instant was stored truncated toward zero. */
+  /**
+   * US-24: yielded rows whose instant was stored truncated toward zero.
+   * US-25: derived from the written rows (the parser-equivalent check), not
+   * hard-coded — 2 on every canonical build (u_real_fractional +
+   * u_epoch_fractional), 1 under allEpochSeconds, 0 under allInstantsUnusable.
+   */
   expectedTruncated: number;
+  /**
+   * US-25: yielded rows whose instant was scaled from the epoch-seconds band
+   * (the same merge-aware basis as expectedTruncated): 2 on a canonical build
+   * (the two ses_epoch pins), the yielded-row count under allEpochSeconds.
+   */
+  expectedRescaled: number;
   /** US-24: rows whose preferred instant is unresolvable, counted at any window. */
   expectedUnresolved: number;
   /** Rows physically written to the opencode tables when `withOpencodeTables` is on. */
@@ -161,6 +187,10 @@ const SESSIONS: SessionSpec[] = [
   mkSession('ses_edges', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
   // ses_real: the two canonical REAL-instant pins of US-24 (AC-1/AC-2).
   mkSession('ses_real', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
+  // ses_epoch: the two canonical epoch-seconds pins of US-25 (AC-2). A session
+  // of their own, with models used nowhere else, so the (session, model)
+  // merge can never remove either pin before its row-by-row assertion.
+  mkSession('ses_epoch', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
   mkSession('ses_old', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
   // ses_bulk and the decoy session carry the bulk rows and a real path value.
   mkSession('ses_bulk', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
@@ -195,6 +225,25 @@ const REAL_INTEGRAL_MS = Date.UTC(2026, 10, 26, 16, 0, 0);
 
 /** Fractional REAL: a non-integer number; truncates toward zero to .400 ms. */
 const REAL_FRACTIONAL_MS = Date.UTC(2026, 10, 26, 15, 59, 59) + 400.75;
+
+/**
+ * US-25: the two canonical epoch-seconds pins, always written (AC-2). Both are
+ * ~10-digit values in the epoch-seconds band, bound through the same
+ * CAST(? AS REAL) path as the US-24 pins, so REAL storage is pinned, not an
+ * accident of binding. The integral one is rescale-only; the fractional one
+ * carries the live-data shape (all 29 rows of deployment one on 2026-12-29)
+ * and is rescale AND truncated (design decision D-1).
+ */
+export const EPOCH_SECONDS_INSTANT_IDS = {
+  integral: 'u_epoch_integral',
+  fractional: 'u_epoch_fractional',
+} as const;
+
+/** Integral epoch seconds: 1 795 716 000 x 1000 stores 2026-11-26T18:00:00.000Z. */
+const EPOCH_INTEGRAL_S = 1_795_716_000;
+
+/** Fractional epoch seconds: trunc(v x 1000) stores 2026-11-26T15:59:59.400Z. */
+const EPOCH_FRACTIONAL_S = 1_795_708_799.4007;
 
 const USAGE_ROWS: UsageSpec[] = [
   // --- AC-1: the midnight-crossing session, one row per model per side. -----
@@ -447,6 +496,38 @@ const USAGE_ROWS: UsageSpec[] = [
     updated: REAL_FRACTIONAL_MS,
     updatedReal: true,
   },
+  // --- US-25 AC-2: the two canonical epoch-seconds pins (session ses_epoch).
+  // ~10-digit values inside the band MIN_EPOCH_SECONDS .. MIN_EPOCH_MILLIS,
+  // bound through the same CAST path so REAL storage is pinned by the tests'
+  // typeof() probe, not an accident of binding.
+  {
+    id: EPOCH_SECONDS_INSTANT_IDS.integral,
+    sessionId: 'ses_epoch',
+    model: 'llm-sigma',
+    input: 13,
+    output: 26,
+    requestCount: 2,
+    created: '2026-11-26T14:00:00Z',
+    // trunc(1 795 716 000 x 1000) = 2026-11-26T18:00:00.000Z, no fraction
+    // lost: rescale signal once, truncation signal never (decision D-1).
+    updated: EPOCH_INTEGRAL_S,
+    updatedReal: true,
+  },
+  {
+    id: EPOCH_SECONDS_INSTANT_IDS.fractional,
+    sessionId: 'ses_epoch',
+    model: 'llm-tau',
+    input: 14,
+    output: 28,
+    requestCount: 1,
+    created: '2026-11-26T14:10:00Z',
+    // The live-data shape (all 29 rows of deployment one, 2026-12-29):
+    // trunc(1 795 708_799.4007 x 1000) = 2026-11-26T15:59:59.400Z, 0.6 s
+    // before the Asia/Singapore midnight boundary — rescaled AND truncated
+    // (decision D-1), recorded in expectedRescaled/expectedTruncated.
+    updated: EPOCH_FRACTIONAL_S,
+    updatedReal: true,
+  },
 ];
 
 /** Row ids of the three opt-in drift rows, in insertion order. */
@@ -505,9 +586,21 @@ export const BAD_INSTANT_IDS = {
   seconds: 'u_bad_i_seconds',
   blob: 'u_bad_i_blob',
   first: 'u_bad_i_first',
+  /**
+   * US-25: the below-MIN_EPOCH_SECONDS skip pin. A plain number below the
+   * epoch-seconds floor stays unresolvable (the merged "before 1973" throw),
+   * which keeps this variant's skip-path pin alive once u_bad_i_seconds
+   * resolves into the epoch-seconds band.
+   */
+  subFloor: 'u_bad_i_subfloor',
 } as const;
 
-const BAD_INSTANT_SESSION_IDS = ['ses_bad_inst_1', 'ses_bad_inst_2', 'ses_bad_inst_3'];
+const BAD_INSTANT_SESSION_IDS = [
+  'ses_bad_inst_1',
+  'ses_bad_inst_2',
+  'ses_bad_inst_3',
+  'ses_bad_inst_4',
+];
 
 function badInstantRows(marker: string): UsageSpec[] {
   return [
@@ -529,7 +622,9 @@ function badInstantRows(marker: string): UsageSpec[] {
       output: 2,
       requestCount: 1,
       created: '2026-11-26T11:10:00Z',
-      // Epoch-seconds magnitude WITH a fraction: below MIN after truncation.
+      // US-25: this epoch-seconds-magnitude value WITH a fraction now
+      // RESOLVES (scaled to 2026-02-02T02:40:00.500Z), so the canonical run
+      // window-excludes it rather than skipping it — the flipped row of AC-3.
       updated: 1_770_000_000.5,
     },
     {
@@ -541,6 +636,18 @@ function badInstantRows(marker: string): UsageSpec[] {
       requestCount: 1,
       created: '2026-11-26T11:20:00Z',
       updated: Buffer.from('not-an-instant'),
+    },
+    {
+      id: BAD_INSTANT_IDS.subFloor,
+      sessionId: 'ses_bad_inst_4',
+      model: 'llm-nu',
+      input: 4,
+      output: 4,
+      requestCount: 1,
+      created: '2026-11-26T11:40:00Z',
+      // US-25: a plain number below MIN_EPOCH_SECONDS stays unresolvable
+      // (the merged anti-1970 guard), keeping this variant's skip-path pin.
+      updated: 1.5,
     },
   ];
 }
@@ -746,6 +853,27 @@ export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
     idKind: 'natural',
     occurredAtUtc: '2026-11-26T15:59:59.400Z',
   },
+  // --- US-25 AC-2: the two epoch-seconds pins with their rescaled instants. --
+  [EPOCH_SECONDS_INSTANT_IDS.integral]: {
+    dayLocal: '2026-11-27',
+    inputTokens: 13,
+    outputTokens: 26,
+    promptCount: 2,
+    model: 'llm-sigma',
+    taskType: 'Uncategorised',
+    idKind: 'natural',
+    occurredAtUtc: '2026-11-26T18:00:00.000Z',
+  },
+  [EPOCH_SECONDS_INSTANT_IDS.fractional]: {
+    dayLocal: '2026-11-26',
+    inputTokens: 14,
+    outputTokens: 28,
+    promptCount: 1,
+    model: 'llm-tau',
+    taskType: 'Uncategorised',
+    idKind: 'natural',
+    occurredAtUtc: '2026-11-26T15:59:59.400Z',
+  },
 };
 
 /** Rows the canonical window excludes or skips (never written). */
@@ -769,12 +897,6 @@ function idBinding(value: unknown): unknown {
   return value;
 }
 
-/** Instant (ms) the adapter resolves for a usage row: time_updated, else time_created. */
-function rowInstantMs(row: UsageSpec): number {
-  const raw = row.updated ?? row.created;
-  return typeof raw === 'number' ? raw : Date.parse(raw);
-}
-
 /** Merge key of a row: its natural id, else the (session, model) derived key. */
 function mergeKey(row: UsageSpec): string {
   if (row.id !== null) {
@@ -785,6 +907,50 @@ function mergeKey(row: UsageSpec): string {
 
 function usableModel(row: UsageSpec): boolean {
   return typeof row.model === 'string' && row.model.trim() !== '';
+}
+
+/**
+ * Mirror of the parser's instant resolution (US-25 widened accept-set) so the
+ * builder's facts are DERIVED from the rows it physically wrote, never
+ * hand-copied: `ms` is the whole-millisecond instant the adapter stores (null
+ * when the value is unresolvable — skipped, never yielded), `truncated`/
+ * `rescaled` are the parser's two drift flags (same arithmetic as
+ * toInstantParts, decisions D-1/D-2: truncate → band → scale → truncate).
+ */
+function resolveFixtureInstant(row: UsageSpec): {
+  ms: number | null;
+  truncated: boolean;
+  rescaled: boolean;
+} {
+  const value = row.updated ?? row.created;
+  const raw = typeof value === 'bigint' ? Number(value) : value;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) {
+      return { ms: null, truncated: false, rescaled: false };
+    }
+    const trunc = Math.trunc(raw);
+    if (trunc >= MIN_EPOCH_MILLIS) {
+      return { ms: trunc, truncated: trunc !== raw, rescaled: false };
+    }
+    if (trunc >= MIN_EPOCH_SECONDS && trunc < MIN_EPOCH_MILLIS) {
+      const ms = Math.trunc(raw * 1000);
+      return { ms, truncated: ms !== raw * 1000, rescaled: true };
+    }
+    return { ms: null, truncated: false, rescaled: false };
+  }
+  if (typeof raw === 'string' && UTC_DESIGNATOR.test(raw) && !Number.isNaN(Date.parse(raw))) {
+    return { ms: Date.parse(raw), truncated: false, rescaled: false };
+  }
+  return { ms: null, truncated: false, rescaled: false };
+}
+
+/** An ISO-8601 instant with an explicit UTC designator (mirror of the parser). */
+const UTC_DESIGNATOR = /\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** The whole-millisecond instant the adapter resolves, or NaN if unresolvable. */
+function rowInstantMs(row: UsageSpec): number {
+  const resolved = resolveFixtureInstant(row);
+  return resolved.ms === null ? Number.NaN : resolved.ms;
 }
 
 const inWindow = (row: UsageSpec): boolean => {
@@ -862,6 +1028,42 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
       usageRows[index] = unusable(row);
     }
     countable = USAGE_ROWS.map(unusable).concat(bulkRowsList.map(unusable));
+  }
+  // US-25: allEpochSeconds is the mirror — every resolvable row's preferred
+  // instant is rewritten to <its resolved millisecond value> / 1000 and bound
+  // CAST(? AS REAL), so the whole column is physically REAL epoch seconds
+  // inside the window. The resolved millisecond is Date.parse(text) for the
+  // ISO rows, the numeric value AS-IS for the millisecond pins (its
+  // sub-millisecond fraction must survive the rewrite to be lost on the
+  // scale — the design's derived expectedTruncated = 1), and the parser's own
+  // stored instant for the two band pins (a band value is never re-divided:
+  // that would drop it below the floor). Rows whose instant is unresolvable
+  // keep their value (this variant is not exercised with the bad-row
+  // opt-ins). Not combined with allInstantsUnusable: the two rewrites
+  // contradict each other.
+  const toEpochSeconds = (row: UsageSpec): UsageSpec => {
+    const value = row.updated ?? row.created;
+    const raw = typeof value === 'bigint' ? Number(value) : value;
+    let ms: number;
+    if (typeof raw === 'number' && Number.isFinite(raw)) {
+      const trunc = Math.trunc(raw);
+      ms = trunc >= MIN_EPOCH_MILLIS ? raw : Math.trunc(raw * 1000);
+    } else if (
+      typeof raw === 'string' &&
+      UTC_DESIGNATOR.test(raw) &&
+      !Number.isNaN(Date.parse(raw))
+    ) {
+      ms = Date.parse(raw);
+    } else {
+      return row;
+    }
+    return { ...row, updated: ms / 1000, updatedReal: true };
+  };
+  if (options.allEpochSeconds === true) {
+    for (const [index, row] of usageRows.entries()) {
+      usageRows[index] = toEpochSeconds(row);
+    }
+    countable = countable.map(toEpochSeconds);
   }
 
   const db = new Database(dbPath);
@@ -990,20 +1192,34 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
     writeAll();
 
     const counts = handcraftedCounts(countable);
-    // Facts the successful runs must produce: only the fractional REAL pin is
-    // stored truncated; the unresolved tallies name the unresolvable-preferred
-    // rows this build physically wrote (the withBadRows pair included, whose
-    // run still aborts on the REAL-token row before the counters matter).
-    let expectedUnresolved = options.withBadRows === true ? 2 : 0;
-    if (options.withBadInstants === true) {
-      expectedUnresolved += 3;
+    // US-25: the two drift facts are DERIVED from the rows this build yielded
+    // (in-window, usable-model, last read wins per merge key — the same
+    // merge-aware basis the adapter counts its instant signals from), never
+    // hand-copied: expectedTruncated counts the yielded rows whose stored
+    // instant differs from the value the source carried (u_real_fractional +
+    // u_epoch_fractional on every build that yields rows, the fraction-losing
+    // rewrites under allEpochSeconds, none under allInstantsUnusable), and
+    // expectedRescaled counts the yielded rows resolved from the
+    // epoch-seconds band.
+    const yieldedByMergeKey = new Map<string, UsageSpec>();
+    for (const row of countable) {
+      if (!inWindow(row) || !usableModel(row)) {
+        continue;
+      }
+      yieldedByMergeKey.set(mergeKey(row), row);
     }
-    if (options.withFirstBadInstant === true) {
-      expectedUnresolved += 1;
-    }
-    if (options.allInstantsUnusable === true) {
-      expectedUnresolved = usageRows.length;
-    }
+    const yielded = [...yieldedByMergeKey.values()];
+    const expectedTruncated = yielded.filter((row) => resolveFixtureInstant(row).truncated).length;
+    const expectedRescaled = yielded.filter((row) => resolveFixtureInstant(row).rescaled).length;
+    // The unresolved tally names the unresolvable-preferred rows this build
+    // physically wrote, counted at any window (the opt-in drift rows included,
+    // whose withBadRows run still aborts on the REAL-token row before the
+    // counters matter). US-25 shifts: u_bad_seconds and u_bad_i_seconds now
+    // RESOLVE (to February 2026, outside the canonical window) and leave the
+    // tally; u_bad_i_subfloor (1.5) keeps the below-floor skip pin.
+    const expectedUnresolved = usageRows.filter(
+      (row) => resolveFixtureInstant(row).ms === null,
+    ).length;
     return {
       dbPath,
       decoyPath,
@@ -1012,7 +1228,8 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
       inWindowRows: counts.inWindowRows,
       expectedSkipped: counts.expectedSkipped,
       expectedEvents: counts.expectedEvents,
-      expectedTruncated: options.allInstantsUnusable === true ? 0 : 1,
+      expectedTruncated,
+      expectedRescaled,
       expectedUnresolved,
       opencodeMessages: options.withOpencodeTables === true ? OPENCODE_TABLE_COUNTS.messages : 0,
     };

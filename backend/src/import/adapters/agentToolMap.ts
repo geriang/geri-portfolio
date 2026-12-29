@@ -16,15 +16,20 @@ import { TaskRulesConfig } from '../taskRules';
  * (title, prompt, response, content, summary, note) are never resolved onto
  * these shapes at all, so prompt text cannot reach a record (BR-1, AC-2).
  *
- * Instant contract (US-24): a value is resolvable when it is a string with a
- * UTC designator, or a finite number/bigint whose value truncated toward zero
- * is >= MIN_EPOCH_MILLIS and inside the Date range; the stored instant is that
- * truncated value (`InstantParts.truncated` reports when they differ). A value
- * this parser cannot resolve is NOT a run failure: the adapter skips the row
- * and tallies it in a numeric signal (skip-with-signal), while a wholly
- * unusable instant column still fails closed in the adapter. Every error
- * message carries a row label, a column role and a VALUE TYPE (or a string
- * length) — never a source value (NFR-5).
+ * Instant contract (US-24, widened by US-25): a value is resolvable when it
+ * is a string with a UTC designator, or a finite number/bigint on one of two
+ * magnitude paths — truncated toward zero it is >= MIN_EPOCH_MILLIS (the
+ * millisecond path; `InstantParts.truncated` reports when the stored value
+ * differs from the value used), or its truncated value lies in the
+ * epoch-seconds band MIN_EPOCH_SECONDS … MIN_EPOCH_MILLIS (US-25: the value
+ * is read as epoch seconds and the stored instant is trunc(value × 1000)
+ * whole milliseconds; `InstantParts.rescaled` marks that path, and
+ * `truncated` — independently — reports a sub-millisecond fraction the scale
+ * lost). A value this parser cannot resolve is NOT a run failure: the adapter
+ * skips the row and tallies it in a numeric signal (skip-with-signal), while
+ * a wholly unusable instant column still fails closed in the adapter. Every
+ * error message carries a row label, a column role and a VALUE TYPE (or a
+ * string length) — never a source value (NFR-5).
  */
 
 /** The --tool name and usage_event.tool value (aliased per the backlog header). */
@@ -36,6 +41,14 @@ export const AGENT_TOOL = 'agent-tool';
  * loudly beats importing 1970 rows and reporting events_seen=0.
  */
 export const MIN_EPOCH_MILLIS = 100_000_000_000;
+
+/**
+ * US-25: lower bound of the epoch-seconds band (1e9 s is 2001-09-09). A value
+ * whose truncated value is >= this and < MIN_EPOCH_MILLIS is read as epoch
+ * SECONDS. Below it a number is treated as garbage, which is what keeps the
+ * merged anti-1970 guard alive.
+ */
+export const MIN_EPOCH_SECONDS = 1_000_000_000;
 
 /** Thrown by the mapping module; names rows, column roles and value types only. */
 export class AgentToolMapError extends Error {
@@ -94,17 +107,24 @@ export interface MappedRow {
   usedPromptCountDefault: boolean;
   /** US-24: the stored instant was truncated toward zero from a sub-millisecond fraction. */
   instantTruncated: boolean;
+  /** US-25: the stored instant was scaled from the epoch-seconds band (`parts.rescaled`). */
+  instantRescaled: boolean;
 }
 
 /**
  * US-24: the parse result of one instant value. `truncated` is true only when
  * the value stored differs from the value the source carried — computed as
  * `Number(raw) !== trunc`, so an accepted integral bigint reports false.
+ * US-25 adds `rescaled`: true only for the epoch-seconds band, i.e. the
+ * stored instant is `Math.trunc(Number(raw) * 1000)` of a value below the
+ * millisecond floor. Independent of `truncated`: a band value that loses a
+ * sub-millisecond fraction on the scale reports BOTH flags (D-1).
  */
 export interface InstantParts {
   /** ISO-8601 UTC string, whole milliseconds. */
   iso: string;
   truncated: boolean;
+  rescaled: boolean;
 }
 
 /** An ISO-8601 instant with an explicit UTC designator (Z or ±HH:MM) after a time. */
@@ -137,16 +157,30 @@ function nonEmpty(value: unknown): string | undefined {
 }
 
 /**
- * Resolve one instant value to ISO-8601 UTC parts (US-24 widened accept-set).
- *   string with Z / ±HH:MM  -> { iso: value, truncated: false }
+ * Resolve one instant value to ISO-8601 UTC parts (US-24 widened accept-set,
+ * US-25 second magnitude rule — the guard chain runs in fixed order, first
+ * match wins: finiteness → Math.trunc → seconds band → millisecond floor →
+ * Date range).
+ *   string with Z / ±HH:MM  -> { iso: value, truncated: false, rescaled: false }
  *   finite number | bigint whose Math.trunc value is an integer
  *     >= MIN_EPOCH_MILLIS and inside the Date range
- *                           -> { iso, truncated: Number(raw) !== trunc }
+ *                           -> { iso, truncated: Number(raw) !== trunc,
+ *                                rescaled: false }
+ *   US-25: a finite number | bigint (converted numerically first, as merged)
+ *     whose truncated value satisfies MIN_EPOCH_SECONDS <= trunc <
+ *     MIN_EPOCH_MILLIS (signed, so a negative value stays outside the band)
+ *                           -> epoch seconds: OPERATIONS ORDER IS NORMATIVE
+ *   (D-2): truncate to take the magnitude decision, then scale by 1000, then
+ *   truncate the product again (scale-then-trunc). Trunc-then-scale is NOT
+ *   the contract. { iso of ms, truncated: ms !== raw * 1000 (D-1: only a
+ *   lost fraction counts), rescaled: true }
  *   everything else (NaN, ±Infinity, non-designator text, values below MIN
  *   after truncation, BLOB/Buffer, boolean, null/undefined, objects)
  *                           -> AgentToolMapError naming the column and TYPE
  * Truncation is Math.trunc (toward zero), applied before the magnitude and
  * Date-range checks: it never invents a later instant than the stored value.
+ * The Date-range catch wraps both numeric paths; a band value's scaled
+ * product stays far inside the Date range, so that guard is defensive only.
  */
 export function toInstantParts(value: unknown, column: string): InstantParts {
   const raw = typeof value === 'bigint' ? Number(value) : value;
@@ -157,6 +191,23 @@ export function toInstantParts(value: unknown, column: string): InstantParts {
       );
     }
     const trunc = Math.trunc(raw);
+    if (trunc >= MIN_EPOCH_SECONDS && trunc < MIN_EPOCH_MILLIS) {
+      // US-25 (D-2): epoch seconds — scale, then truncate the product again.
+      const scaled = raw * 1000;
+      const ms = Math.trunc(scaled);
+      let iso: string;
+      try {
+        iso = new Date(ms).toISOString();
+      } catch {
+        throw new AgentToolMapError(
+          `${column}: epoch millis out of range (${describeValue(raw)})`,
+        );
+      }
+      // D-1: `truncated` keeps its one meaning across both paths — the stored
+      // instant is not the value the source carried (a lost sub-millisecond
+      // fraction on the scale), nothing more.
+      return { iso, truncated: ms !== scaled, rescaled: true };
+    }
     if (trunc < MIN_EPOCH_MILLIS) {
       throw new AgentToolMapError(
         `${column}: epoch value looks like seconds, not milliseconds (got ${describeValue(raw)}, before 1973)`,
@@ -170,7 +221,7 @@ export function toInstantParts(value: unknown, column: string): InstantParts {
         `${column}: epoch millis out of range (${describeValue(raw)})`,
       );
     }
-    return { iso, truncated: trunc !== raw };
+    return { iso, truncated: trunc !== raw, rescaled: false };
   }
   if (typeof raw === 'string') {
     if (!UTC_DESIGNATOR.test(raw) || Number.isNaN(Date.parse(raw))) {
@@ -178,7 +229,7 @@ export function toInstantParts(value: unknown, column: string): InstantParts {
         `${column}: expected an ISO-8601 instant with a UTC designator (Z or ±HH:MM), got ${describeValue(raw)}`,
       );
     }
-    return { iso: raw, truncated: false };
+    return { iso: raw, truncated: false, rescaled: false };
   }
   throw new AgentToolMapError(
     `${column}: expected an ISO-8601 string or numeric epoch millis, got ${describeValue(raw)}`,
@@ -472,5 +523,6 @@ export function mapRow(
     straddlesMidnight: straddles(row, config.timezone),
     usedPromptCountDefault: prompt.defaulted,
     instantTruncated: parts.truncated,
+    instantRescaled: parts.rescaled,
   };
 }

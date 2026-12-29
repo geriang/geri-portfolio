@@ -321,6 +321,13 @@ export class AgentToolAdapter implements ToolAdapter {
    * (US-17 Deviation-4 precedent).
    */
   instantTruncationCount = 0;
+  /**
+   * US-25: yielded rows whose instant was scaled from the epoch-seconds band
+   * (merge-aware, same tally source as instantTruncationCount). Reset per call.
+   * A rescaled row counts resolvedRowsRead, so an all-epoch-seconds column
+   * never trips the fail-closed rule below.
+   */
+  instantRescaleCount = 0;
 
   private readonly options: AgentToolAdapterOptions;
 
@@ -342,6 +349,7 @@ export class AgentToolAdapter implements ToolAdapter {
     this.straddleRowCount = 0;
     this.unresolvedInstantCount = 0;
     this.instantTruncationCount = 0;
+    this.instantRescaleCount = 0;
 
     const copy = copySourceDatabase(this.options.sourceDbPath, {
       tempRootHint: this.options.tempRootHint,
@@ -409,6 +417,9 @@ export class AgentToolAdapter implements ToolAdapter {
       // A single bad instant is drift; not ONE resolvable instant in a non-empty
       // usage table is a broken contract, and stays loud (0 rows, run failed).
       // The message names the table, the counts and value TYPES only (NFR-5).
+      // US-25: the condition is untouched because a row rescaled from the
+      // epoch-seconds band is a RESOLVED row — it increments resolvedRowsRead
+      // above — so a column whose every row rescales never trips this rule.
       if (rowsRead > 0 && resolvedRowsRead === 0 && this.unresolvedInstantCount > 0) {
         throw new AgentToolAdapterError(
           `usage table "${schema.usageTable}": no row carried a resolvable instant ` +
@@ -430,6 +441,9 @@ export class AgentToolAdapter implements ToolAdapter {
         }
         if (mapped.instantTruncated) {
           this.instantTruncationCount += 1;
+        }
+        if (mapped.instantRescaled) {
+          this.instantRescaleCount += 1;
         }
       }
       return [...bySourceId.values()];
