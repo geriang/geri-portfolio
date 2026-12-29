@@ -1,0 +1,53 @@
+# US-13 compose contract (ADR-6 Option A): one image, two services.
+#   api      - long-running public reader (GET /activity only), no tool-data mount
+#   importer - one-off job, never started by `docker compose up` (profile-gated);
+#              run it with `docker compose run --rm importer`
+# Every machine-specific value comes from deploy/.env (git-ignored); see
+# deploy/.env.example for the documented variables and defaults.
+name: activity-heatmap
+services:
+  api:
+    build:
+      context: ../backend
+    image: activity-heatmap-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped # owner wants the feed up at boot
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080" # loopback only, for the host tunnel (ADR-2 README route)
+    environment:
+      ACTIVITY_DB_PATH: ${ACTIVITY_DB_PATH:-/data/activity.db}
+      ACTIVITY_ALLOWED_ORIGINS: ${ACTIVITY_ALLOWED_ORIGINS:-}
+      TZ: ${TZ:-Asia/Singapore}
+    volumes:
+      - activity-data:/data
+      # no tool-data mount at all (AC-2, BR-7) - enforced by the config test
+  importer:
+    image: activity-heatmap-api:${IMAGE_TAG:-latest}
+    profiles: ["import"] # never started by `docker compose up`;
+    # `docker compose run importer` auto-enables it
+    # no restart key, no ports key (AC-1)
+    environment:
+      ACTIVITY_DB_PATH: ${ACTIVITY_DB_PATH:-/data/activity.db}
+      TASK_RULES_CONFIG_PATH: ${TASK_RULES_CONFIG_PATH:-/app/config/task-rules.json}
+      TZ: ${TZ:-Asia/Singapore}
+    command:
+      - node
+      - dist/import/cli.js
+      - --tool
+      - opencode
+      - --db
+      - /tool-data/opencode/${OPENCODE_DB_FILENAME:-opencode.db}
+      - --tool
+      - agent-tool
+      - --db
+      - /tool-data/agent/${AGENT_TOOL_DB_FILENAME}
+    volumes:
+      - activity-data:/data
+      - ${OPENCODE_DATA_DIR_HOST}:/tool-data/opencode:ro
+      - ${AGENT_TOOL_DATA_DIR_HOST}:/tool-data/agent:ro
+      - chat-tool-data:/tool-data/chat:ro
+volumes:
+  activity-data:
+    name: activity-data
+  chat-tool-data:
+    external: true
+    name: ${CHAT_TOOL_DATA_VOLUME}
