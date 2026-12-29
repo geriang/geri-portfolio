@@ -17,6 +17,7 @@ import {
   AGENT_FIXTURE_MARKER,
   BAD_INSTANT_IDS,
   CANONICAL_AGENT_WINDOW,
+  EPOCH_SECONDS_INSTANT_IDS,
   EXPECTED_ROWS,
   REAL_INSTANT_IDS,
   writeAgentToolFixture,
@@ -940,6 +941,265 @@ describe('re-running the REAL-instant import changes nothing (AC-5)', () => {
   test('an overlapping shifted window changes COUNT(*) and every SUM by 0', () => {
     // Covers exactly the same events (every fixture instant lies inside it).
     runAgent(activity, fixture.dbPath, {
+      sinceUtc: '2026-11-23T00:00:00Z',
+      untilUtc: '2026-11-27T00:00:00Z',
+    });
+    expect(snapshot(activity)).toEqual(before);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-25 integration (AC-2): the two epoch-seconds pins, row-by-row.
+ * ------------------------------------------------------------------ */
+describe('the two epoch-seconds pins import row-by-row (AC-2)', () => {
+  const activity = freshActivityPath();
+  const adapter = agentAdapterFor(fixture.dbPath);
+  const summary = runImport({
+    adapters: [adapter],
+    activityDbPath: activity,
+    window: WINDOW,
+    rulesConfig: config,
+    now: NOW,
+  });
+  const rows = readEvents(activity);
+
+  test('the epoch-seconds pins are REAL storage in the source file (AC-2)', () => {
+    const db = new Database(fixture.dbPath, { readonly: true });
+    try {
+      const typeOf = (id: string): string =>
+        (db
+          .prepare('SELECT typeof(time_updated) AS t FROM session_model_usage WHERE id = ?')
+          .get(id) as { t: string }).t;
+      expect(typeOf(EPOCH_SECONDS_INSTANT_IDS.integral)).toBe('real');
+      expect(typeOf(EPOCH_SECONDS_INSTANT_IDS.fractional)).toBe('real');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the integral epoch-seconds pin stores value × 1000 exactly (AC-2)', () => {
+    const row = rows.find((event) => event.source_id === EPOCH_SECONDS_INSTANT_IDS.integral);
+    expect(row).toBeDefined();
+    const expected = EXPECTED_ROWS[EPOCH_SECONDS_INSTANT_IDS.integral];
+    expect({
+      tool: row?.tool,
+      source_id: row?.source_id,
+      occurred_at_utc: row?.occurred_at_utc,
+      day_local: row?.day_local,
+      input_tokens: row?.input_tokens,
+      output_tokens: row?.output_tokens,
+      prompt_count: row?.prompt_count,
+      model: row?.model,
+      task_type: row?.task_type,
+    }).toEqual({
+      tool: AGENT_TOOL,
+      source_id: EPOCH_SECONDS_INSTANT_IDS.integral,
+      // 1 795 716 000 × 1 000: no fraction is lost, and the instant sits at
+      // 18:00 UTC, already on local 2026-11-27 in Asia/Singapore.
+      occurred_at_utc: '2026-11-26T18:00:00.000Z',
+      day_local: expected.dayLocal,
+      input_tokens: expected.inputTokens,
+      output_tokens: expected.outputTokens,
+      prompt_count: expected.promptCount,
+      model: expected.model,
+      task_type: expected.taskType,
+    });
+  });
+
+  test('the fractional epoch-seconds pin stores trunc(value × 1000) (AC-2)', () => {
+    const row = rows.find((event) => event.source_id === EPOCH_SECONDS_INSTANT_IDS.fractional);
+    expect(row).toBeDefined();
+    const expected = EXPECTED_ROWS[EPOCH_SECONDS_INSTANT_IDS.fractional];
+    expect({
+      tool: row?.tool,
+      source_id: row?.source_id,
+      occurred_at_utc: row?.occurred_at_utc,
+      day_local: row?.day_local,
+      input_tokens: row?.input_tokens,
+      output_tokens: row?.output_tokens,
+      prompt_count: row?.prompt_count,
+      model: row?.model,
+      task_type: row?.task_type,
+    }).toEqual({
+      tool: AGENT_TOOL,
+      source_id: EPOCH_SECONDS_INSTANT_IDS.fractional,
+      // 1 795 708 799.4007 × 1 000 = 1 795 708 799 400.7 ms, truncated to
+      // .400 — and 0.6 s before the Asia/Singapore midnight boundary, so the
+      // local day stays 2026-11-26 (NFR-11).
+      occurred_at_utc: '2026-11-26T15:59:59.400Z',
+      day_local: expected.dayLocal,
+      input_tokens: expected.inputTokens,
+      output_tokens: expected.outputTokens,
+      prompt_count: expected.promptCount,
+      model: expected.model,
+      task_type: expected.taskType,
+    });
+  });
+
+  test('the canonical run rescales exactly twice; only the fractional pins truncate (AC-2)', () => {
+    // Rescale: exactly the two ses_epoch rows. Truncation: exactly the two
+    // fractional rows (this run's epoch-seconds fractional pin plus the
+    // US-24 millisecond fractional pin, whose exact stored value the US-24
+    // describe above pins row-by-row). The integral pins of both pairs carry
+    // no signal — the exact 2/2 counts prove no other row rescaled.
+    expect(adapter.instantRescaleCount).toBe(2);
+    expect(adapter.instantTruncationCount).toBe(2);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(summary.instantsRescaled).toBe(2);
+    expect(summary.instantsTruncated).toBe(2);
+    // (b) The US-24 millisecond pins keep their exact stored values here too.
+    const integral = rows.find((event) => event.source_id === REAL_INSTANT_IDS.integral);
+    const fractional = rows.find((event) => event.source_id === REAL_INSTANT_IDS.fractional);
+    expect(integral?.occurred_at_utc).toBe('2026-11-26T16:00:00.000Z');
+    expect(fractional?.occurred_at_utc).toBe('2026-11-26T15:59:59.400Z');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-25 integration (AC-3, AC-5): the combined bad-instant build.
+ * ------------------------------------------------------------------ */
+describe('the combined bad-instant build skips the unresolvable rows (AC-3, AC-5)', () => {
+  const info = writeAgentToolFixture({
+    dir: path.join(tmpRoot, 'us25-ac3'),
+    withBadInstants: true,
+    withFirstBadInstant: true,
+  });
+  const activity = freshActivityPath();
+  const adapter = agentAdapterFor(info.dbPath);
+  const run = runImport({
+    adapters: [adapter],
+    activityDbPath: activity,
+    window: WINDOW,
+    rulesConfig: config,
+    now: NOW,
+  });
+  const mainActivity = freshActivityPath();
+  const mainRun = runMain(mainActivity, [
+    '--tool',
+    AGENT_TOOL,
+    '--db',
+    info.dbPath,
+    '--now',
+    '2026-11-28T00:00:00Z',
+    '--window-days',
+    '4',
+  ]);
+  const ids = readEvents(activity).map((row) => row.source_id);
+
+  test('the designator-less text row is physically first in the usage table', () => {
+    const db = new Database(info.dbPath, { readonly: true });
+    try {
+      const first = (db
+        .prepare('SELECT id FROM session_model_usage ORDER BY rowid ASC LIMIT 1')
+        .get() as { id: string }).id;
+      expect(first).toBe(BAD_INSTANT_IDS.first);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('every other row imports, status success, exit 0', () => {
+    expect(run.status).toBe('success');
+    expect(run.eventsWritten).toBe(info.expectedEvents);
+    expect(mainRun.code).toBe(0);
+    for (const bad of Object.values(BAD_INSTANT_IDS)) {
+      expect(ids).not.toContain(bad);
+    }
+  });
+
+  test('the four unresolvable rows are tallied; the flipped row never is (AC-3)', () => {
+    // text, BLOB, the below-floor numeric and the first row; u_bad_i_seconds
+    // resolves into the epoch-seconds band (2026-02-02), so it is
+    // window-excluded, NOT tallied — the exact count proves the flip.
+    expect(info.expectedUnresolved).toBe(4);
+    expect(adapter.unresolvedInstantCount).toBe(info.expectedUnresolved);
+  });
+
+  test('the marker bait inside instant values reaches no artifact (AC-5)', () => {
+    expect(scanForMarkers(activity, [AGENT_FIXTURE_MARKER])).toEqual([]);
+    expect(scanForMarkers(mainActivity, [AGENT_FIXTURE_MARKER])).toEqual([]);
+    expect(storedErrors(activity).join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(storedErrors(mainActivity).join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(mainRun.out.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(mainRun.err.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-25 integration (AC-4): an all-epoch-seconds column never fails closed.
+ * ------------------------------------------------------------------ */
+describe('an all-epoch-seconds column imports as a success run (AC-4)', () => {
+  const info = writeAgentToolFixture({ dir: path.join(tmpRoot, 'us25-ac4'), allEpochSeconds: true });
+  const activity = freshActivityPath();
+  const adapter = agentAdapterFor(info.dbPath);
+  const run = runImport({
+    adapters: [adapter],
+    activityDbPath: activity,
+    window: WINDOW,
+    rulesConfig: config,
+    now: NOW,
+  });
+
+  test('success, rows written, no import_run error anywhere (AC-4)', () => {
+    // The fail-closed rule counts a rescaled row as resolved, so a wholly
+    // rescaled column is a plain success — the mirror of allInstantsUnusable
+    // (whose fail-closed half the US-24 AC-3 test above pins unchanged).
+    expect(run.status).toBe('success');
+    expect(run.eventsWritten).toBeGreaterThan(0);
+    expect(run.eventsWritten).toBe(info.expectedEvents);
+    expect(readEvents(activity)).toHaveLength(run.eventsWritten);
+    expect(storedErrors(activity)).toEqual([]);
+  });
+
+  test('every yielded row rescaled and nothing stayed unresolved (AC-4)', () => {
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(adapter.instantRescaleCount).toBe(info.expectedRescaled);
+    expect(adapter.instantRescaleCount).toBe(info.expectedEvents);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-25 integration (AC-6): rescaling introduces no new or shifted rows.
+ * ------------------------------------------------------------------ */
+describe('re-running a build with rescaled and skipped rows changes nothing (AC-6)', () => {
+  // The combined build carries both populations: the two epoch-seconds pins
+  // rescale on every read, and the unresolvable rows are skipped on every
+  // read — neither may shift the stored totals on a re-read.
+  const info = writeAgentToolFixture({
+    dir: path.join(tmpRoot, 'us25-ac6'),
+    withBadInstants: true,
+    withFirstBadInstant: true,
+  });
+
+  function snapshot(activityPath: string) {
+    const db = openActivityDb({ path: activityPath, readonly: true });
+    try {
+      const count = (db.prepare('SELECT COUNT(*) AS c FROM usage_event').get() as { c: number }).c;
+      const totals = db
+        .prepare(
+          `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+                  SUM(prompt_count) AS prompts
+           FROM usage_event GROUP BY day_local ORDER BY day_local`,
+        )
+        .all();
+      return { count, totals };
+    } finally {
+      db.close();
+    }
+  }
+
+  const activity = freshActivityPath();
+  runAgent(activity, info.dbPath);
+  const before = snapshot(activity);
+
+  test('the same window twice leaves COUNT(*) and every per-day SUM unchanged', () => {
+    runAgent(activity, info.dbPath);
+    expect(snapshot(activity)).toEqual(before);
+  });
+
+  test('an overlapping shifted window changes COUNT(*) and every SUM by 0', () => {
+    // Covers exactly the same events (every fixture instant lies inside it).
+    runAgent(activity, info.dbPath, {
       sinceUtc: '2026-11-23T00:00:00Z',
       untilUtc: '2026-11-27T00:00:00Z',
     });
