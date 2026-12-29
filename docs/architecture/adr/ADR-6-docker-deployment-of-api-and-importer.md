@@ -1,6 +1,6 @@
 # ADR-6: Run the API and the importer as Docker containers on the owner's host, sharing a data volume
 
-Status: proposed
+Status: accepted
 
 ## Context
 The owner wants the importer to run in Docker. The first tools are opencode, the Hermes agent and Open WebUI, which mostly keep their logs in SQLite files on the owner's machine (owner's answer). The existing backend Dockerfile builds only the API and ships `dist/`; it has no access to tool logs and no persistent volume for data. ADR-3 defines the importer and the separate `activity.db`; this ADR decides how they are packaged and run. ADR-3 is not changed: the importer is still a local command that writes `activity.db`, and the Hermes agent still only triggers it.
