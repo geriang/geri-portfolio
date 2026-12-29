@@ -18,11 +18,13 @@ import {
 import { initActivitySchema, openActivityDb } from '../src/import/activityDb';
 import { RawUsageRecord } from '../src/import/types';
 import { loadTaskRulesConfig } from '../src/import/taskRules';
+import { deriveSourceId } from '../src/import/adapters/agentToolMap';
 import {
   AGENT_FIXTURE_MARKER,
   BAD_INSTANT_IDS,
   CANONICAL_AGENT_WINDOW,
   EPOCH_SECONDS_INSTANT_IDS,
+  EXPECTED_ROWS,
   REAL_INSTANT_IDS,
   badParseModelText,
   writeAgentToolFixture,
@@ -1014,5 +1016,113 @@ describe('instant and token drift in the window (AC-5 / US-24)', () => {
     // Never a value, never the marker the unusable instants carry inside.
     expect(message).not.toContain(AGENT_FIXTURE_MARKER);
     expect(message).not.toContain('2026-11-26 09:00:00');
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-26: the same-basis fold and its foldedRowCount signal.
+ * ------------------------------------------------------------------ */
+describe('same-basis fold (US-26)', () => {
+  test('the canonical run folds the ses_dup pair: expectedEvents records, foldedRowCount 1', () => {
+    const dir = path.join(tmpDir, 'fold-canonical');
+    const info = writeAgentToolFixture({ dir });
+    const adapter = adapterFor(info.dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toHaveLength(info.expectedEvents);
+    expect(info.expectedFolded).toBe(1);
+    expect(adapter.foldedRowCount).toBe(info.expectedFolded);
+    // Reset per call (like every other signal): a second identical read
+    // reports the same single fold, not an accumulating two.
+    adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
+    expect(adapter.foldedRowCount).toBe(info.expectedFolded);
+    // The yielded events are distinct identities: nothing was silently
+    // merged away on top of the counted fold.
+    const ids = records.map((record) => record.sourceId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  test('the folded ses_dup record carries the summed tokens, later instant, last prompt_count', () => {
+    const dir = path.join(tmpDir, 'fold-dup');
+    const info = writeAgentToolFixture({ dir });
+    const records = adapterFor(info.dbPath).readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    const expected = EXPECTED_ROWS['ses_dup|llm-epsilon'];
+    const sourceId = deriveSourceId('ses_dup', 'llm-epsilon', {
+      billing: expected.billing,
+      task: expected.task,
+    });
+    const folded = records.filter((record) => record.sourceId === sourceId);
+    expect(folded).toHaveLength(1);
+    expect(folded[0].inputTokens).toBe(90); // 10 + 80
+    expect(folded[0].outputTokens).toBe(110); // 20 + 90
+    expect(folded[0].occurredAtUtc).toBe('2026-11-26T06:00:00Z'); // later instant
+    expect(folded[0].promptCount).toBe(5); // last row read, never summed
+  });
+
+  test('two hand-built rows sharing a NATURAL id fold the same way (one identity written twice)', () => {
+    const db = open('session_model_usage', [
+      'id',
+      'session_id',
+      'model',
+      'input_tokens',
+      'output_tokens',
+      'request_count',
+      'provider',
+      'task',
+      'time_created',
+      'time_updated',
+    ], [
+      ['nat_dup', 'ses_nat', 'llm-nat', 5, 6, 1, null, null,
+        '2026-11-26T01:00:00Z', '2026-11-26T02:00:00Z'],
+      ['nat_dup', 'ses_nat', 'llm-nat', 7, 8, 4, null, null,
+        '2026-11-26T01:00:00Z', '2026-11-26T03:00:00Z'],
+    ]);
+    const dbPath = db.name;
+    db.close();
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0].sourceId).toBe('nat_dup');
+    expect(records[0].inputTokens).toBe(12);
+    expect(records[0].outputTokens).toBe(14);
+    expect(records[0].occurredAtUtc).toBe('2026-11-26T03:00:00Z');
+    expect(records[0].promptCount).toBe(4);
+    expect(adapter.foldedRowCount).toBe(1);
+  });
+
+  test('the fold leaves the fail-closed and skip tallies alone', () => {
+    // withBadInstants-class run: three skips plus the one canonical fold.
+    const dir = path.join(tmpDir, 'fold-with-bad');
+    const info = writeAgentToolFixture({ dir, withBadInstants: true });
+    const adapter = adapterFor(info.dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toHaveLength(info.expectedEvents);
+    expect(adapter.unresolvedInstantCount).toBe(3);
+    expect(adapter.skippedRowCount).toBe(1);
+    expect(adapter.foldedRowCount).toBe(1);
+    // allEpochSeconds: every yielded row is a rescaled REAL band row and the
+    // fold's OR keeps the surviving ses_dup entry rescaled, so the rescale
+    // tally counts the folded entry once.
+    const secondsDir = path.join(tmpDir, 'fold-all-seconds');
+    const seconds = writeAgentToolFixture({ dir: secondsDir, allEpochSeconds: true });
+    const wide = adapterFor(seconds.dbPath);
+    const wideRecords = wide.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(wideRecords).toHaveLength(seconds.expectedEvents);
+    expect(wide.foldedRowCount).toBe(1);
+    expect(wide.instantRescaleCount).toBe(wideRecords.length);
   });
 });
