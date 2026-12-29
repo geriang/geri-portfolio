@@ -224,6 +224,8 @@ const scannedArtifacts: Array<[string, string]> = [
   ['Dockerfile', dockerfile],
   ['docker-compose.yml', composeText],
   ['.env.example', envExample],
+  // the build-context guard is a committed deploy artifact too
+  ['.dockerignore', fs.readFileSync(path.join(__dirname, '../.dockerignore'), 'utf8')],
 ];
 
 /** hostnames accepted beyond ${...} placeholders: RFC 2606 + loopback. */
