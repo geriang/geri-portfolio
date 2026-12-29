@@ -10,7 +10,7 @@ Origin: ADR-6 Trigger bullet (the cron agent "runs `docker compose run --rm impo
 
 ## Requirements
 
-FR: FR-16, FR-17 (the wrapper's exact command path must preserve the merged no-double-count guarantee), FR-18. BR: BR-7, BR-8. NFR: NFR-3, NFR-12. ADR: ADR-6 (accepted verbally by the owner 2026-12-29 at sprint-6 planning; the owner's `accepted` file edit is pending — see Dependencies); ADR-3 (the import run and `import_run` record it reports on).
+FR: FR-16, FR-17 (the wrapper's exact command path must preserve the merged no-double-count guarantee), FR-18. BR: BR-7, BR-8. NFR: NFR-3, NFR-12. ADR: ADR-6 (`accepted` — owner's own Status edit on main, 2026-12-29, PR #73); ADR-3 (the import run and `import_run` record it reports on).
 
 ## Acceptance criteria
 

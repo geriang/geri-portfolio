@@ -18,7 +18,7 @@ Owner decisions (2026-12-29, this backlog pass): sliced as a second story after 
 
 ## Requirements
 
-FR: FR-4, FR-5, FR-6, FR-12, FR-17. BR: BR-1. NFR: NFR-5, NFR-7, NFR-10. ADR: ADR-3; ADR-6 (proposed, for the Manual pass).
+FR: FR-4, FR-5, FR-6, FR-12, FR-17. BR: BR-1. NFR: NFR-5, NFR-7, NFR-10. ADR: ADR-3; ADR-6 (`accepted` — owner's own Status edit on main, 2026-12-29, PR #73; for the Manual pass).
 
 ## Acceptance criteria
 
