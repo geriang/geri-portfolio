@@ -101,6 +101,12 @@ export interface ImportRunSummary {
    */
   instantsRescaled?: number;
   /**
+   * US-26: summed adapter foldedRowCount (same-basis rows folded into an
+   * already-held event by the token-preserving fold). Adapters without a
+   * counter contribute 0. Success runs only, numbers only (NFR-5).
+   */
+  rowsFolded?: number;
+  /**
    * Sanitized error text (sanitizeRunError), present only on failed runs —
    * the CLI's stderr line needs it because runImport never throws for
    * run-level errors. Never contains source content (NFR-5).
@@ -205,6 +211,13 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
           total + ((adapter as { instantRescaleCount?: number }).instantRescaleCount ?? 0),
         0,
       );
+      // US-26: the fold tally, duck-typed exactly like the three above;
+      // adapters without a counter contribute 0.
+      const rowsFolded = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { foldedRowCount?: number }).foldedRowCount ?? 0),
+        0,
+      );
       const finishedAt = stamp().toISOString();
       db.prepare(
         'UPDATE import_run SET finished_at = ?, status = ?, events_seen = ?, events_written = ? WHERE id = ?',
@@ -222,6 +235,7 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
         instantsUnresolved,
         instantsTruncated,
         instantsRescaled,
+        rowsFolded,
       };
     } catch (err) {
       const finishedAt = stamp().toISOString();

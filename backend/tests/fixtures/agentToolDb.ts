@@ -1,7 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
-import { MIN_EPOCH_MILLIS, MIN_EPOCH_SECONDS } from '../../src/import/adapters/agentToolMap';
+import {
+  MIN_EPOCH_MILLIS,
+  MIN_EPOCH_SECONDS,
+  deriveGrainSegment,
+  deriveSourceId,
+} from '../../src/import/adapters/agentToolMap';
 
 /**
  * Generated Agent-tool fixture builder (US-17) — invented constants only, no
@@ -122,6 +127,12 @@ export interface AgentToolFixtureInfo {
   expectedRescaled: number;
   /** US-24: rows whose preferred instant is unresolvable, counted at any window. */
   expectedUnresolved: number;
+  /**
+   * US-26: in-window usable rows the settled grain folds into an already-seen
+   * derived id (canonical build: 1 — the `ses_dup` pair). Derived from the rows
+   * physically written, never hand-copied.
+   */
+  expectedFolded: number;
   /** Rows physically written to the opencode tables when `withOpencodeTables` is on. */
   opencodeMessages: number;
 }
@@ -166,6 +177,221 @@ interface UsageSpec {
   updatedReal?: boolean;
 }
 
+/**
+ * US-26: the two canonical pairs of the settled event grain
+ * (docs/design/US-26-agent-tool-event-grain.md §The two canonical pairs).
+ *
+ * `ses_grain` is ONE (session, model) pair whose five rows differ on the
+ * billing-like and task-like columns of the source table's own key — the shape
+ * the 2026-12-29 host probe found (29 rows in 9 pairs, 31 in 13). The `model`
+ * column carries the provider-bearing name `acme/llm-omega`, which already
+ * holds a '/', so resolveModel's provider join never fires and the billing
+ * column is PURE BASIS: two rows with different billing values keep the same
+ * stored model, and only the `b=` segment separates their derived ids.
+ *
+ * `ses_straddle` is ONE pair whose three rows sit one second either side of
+ * the Asia/Singapore midnight boundary, on two different UTC dates: the rows
+ * differ on the task-like column, so no aggregation may cross the boundary.
+ *
+ * All values are generated constants (NFR-5); the marker bait stays in the
+ * content columns only, and no basis value is ever stored — it feeds only the
+ * hash and the classifier.
+ */
+export const GRAIN_SESSION_ID = 'ses_grain';
+export const STRADDLE_SESSION_ID = 'ses_straddle';
+
+/** Already provider-bearing, so the provider join never fires on these rows. */
+const GRAIN_MODEL = 'acme/llm-omega';
+/** A plain name with no provider column value, so it is stored as given. */
+const STRADDLE_MODEL = 'llm-psi';
+
+/**
+ * The `ses_dup` task-column bait: the SAME value on both rows, so they share the
+ * full basis and fold into one event. It carries the marker inside a folded
+ * row's non-token value (AC-5's byte scan target) and is an ADR-4 rule input
+ * and hash input only, so it is never stored.
+ */
+const DUP_TASK_BAIT = `internal-${AGENT_FIXTURE_MARKER}-mode`;
+
+/** One row of a canonical pair, with the values physically written and expected. */
+interface GrainSpec {
+  /** Test-visible label; the id column stays NULL, so it is never stored. */
+  label: string;
+  billing: string | null;
+  task: string | null;
+  input: number;
+  output: number;
+  requestCount: number;
+  created: string;
+  updated: string;
+  dayLocal: string;
+}
+
+const GRAIN_SPECS: readonly GrainSpec[] = [
+  {
+    label: 'u_grain_aa',
+    billing: 'prov-a',
+    task: 'mode-a',
+    input: 110,
+    output: 210,
+    requestCount: 1,
+    created: '2026-11-26T09:30:00Z',
+    updated: '2026-11-26T10:00:00Z',
+    dayLocal: '2026-11-26',
+  },
+  {
+    label: 'u_grain_ab',
+    billing: 'prov-a',
+    task: 'mode-b',
+    input: 120,
+    output: 220,
+    requestCount: 2,
+    created: '2026-11-26T10:00:00Z',
+    updated: '2026-11-26T10:30:00Z',
+    dayLocal: '2026-11-26',
+  },
+  {
+    label: 'u_grain_ba',
+    billing: 'prov-b',
+    task: 'mode-a',
+    input: 130,
+    output: 230,
+    requestCount: 3,
+    created: '2026-11-26T10:30:00Z',
+    updated: '2026-11-26T11:00:00Z',
+    dayLocal: '2026-11-26',
+  },
+  {
+    label: 'u_grain_bb',
+    billing: 'prov-b',
+    task: 'mode-b',
+    input: 140,
+    output: 240,
+    requestCount: 1,
+    created: '2026-11-26T11:00:00Z',
+    updated: '2026-11-26T11:30:00Z',
+    dayLocal: '2026-11-26',
+  },
+  {
+    // The unusable-basis-value row: both basis columns NULL, so BOTH segments
+    // are omitted and the row keeps the merged 3-part hash — imported, never
+    // skipped (decision D-G3). The growing-pair row of AC-3.
+    label: 'u_grain_nn',
+    billing: null,
+    task: null,
+    input: 150,
+    output: 250,
+    requestCount: 2,
+    created: '2026-11-26T11:30:00Z',
+    updated: '2026-11-26T12:00:00Z',
+    dayLocal: '2026-11-26',
+  },
+];
+
+const STRADDLE_SPECS: readonly GrainSpec[] = [
+  {
+    label: 'u_strad_start',
+    billing: null,
+    task: 'mode-a',
+    input: 7,
+    output: 14,
+    requestCount: 1,
+    created: '2026-11-25T15:30:00Z',
+    // Exactly local midnight in Asia/Singapore (2026-11-26 00:00:00 +08).
+    updated: '2026-11-25T16:00:00Z',
+    dayLocal: '2026-11-26',
+  },
+  {
+    label: 'u_strad_eve',
+    billing: null,
+    task: 'mode-b',
+    input: 8,
+    output: 16,
+    requestCount: 1,
+    created: '2026-11-26T15:29:59Z',
+    // One second BEFORE local midnight, on the earlier UTC date.
+    updated: '2026-11-26T15:59:59Z',
+    dayLocal: '2026-11-26',
+  },
+  {
+    label: 'u_strad_morn',
+    billing: null,
+    task: 'mode-c',
+    input: 9,
+    output: 18,
+    requestCount: 1,
+    created: '2026-11-26T15:30:00Z',
+    // Exactly the next local midnight.
+    updated: '2026-11-26T16:00:00Z',
+    dayLocal: '2026-11-27',
+  },
+];
+
+/** The usage row physically written for one canonical-pair spec. */
+function grainUsageRow(spec: GrainSpec, sessionId: string, model: string): UsageSpec {
+  return {
+    id: null,
+    sessionId,
+    model,
+    provider: spec.billing,
+    task: spec.task,
+    input: spec.input,
+    cached: null,
+    reasoning: null,
+    output: spec.output,
+    requestCount: spec.requestCount,
+    created: spec.created,
+    updated: spec.updated,
+  };
+}
+
+/** One AC-1 fact: a source row with its basis values and expected stored shape. */
+export interface GrainRowFact {
+  /** Test-visible name; NOT stored (the id column is NULL). */
+  label: string;
+  sessionId: string;
+  /** The stored model the row resolves to. */
+  model: string;
+  /** Value written to the billing-like column. */
+  billing: string | null;
+  /** Value written to the task-like column. */
+  task: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  promptCount: number;
+  dayLocal: string;
+  taskType: string;
+  /** Derived through the widened deriveSourceId — the single source of truth. */
+  sourceId: string;
+}
+
+function grainRowFact(spec: GrainSpec, sessionId: string, model: string): GrainRowFact {
+  return {
+    label: spec.label,
+    sessionId,
+    model,
+    billing: spec.billing,
+    task: spec.task,
+    inputTokens: spec.input,
+    outputTokens: spec.output,
+    promptCount: spec.requestCount,
+    dayLocal: spec.dayLocal,
+    // 'mode-*' is outside config.taskTypes and names no rule keyword (FR-14).
+    taskType: 'Uncategorised',
+    sourceId: deriveSourceId(sessionId, model, { billing: spec.billing, task: spec.task }),
+  };
+}
+
+/** Five rows, one (session, model) pair, mirroring the 2026-12-29 deployment shape. */
+export const GRAIN_FACTS: readonly GrainRowFact[] = GRAIN_SPECS.map((spec) =>
+  grainRowFact(spec, GRAIN_SESSION_ID, GRAIN_MODEL),
+);
+
+/** Three rows, one pair, one instant per side of local midnight, ±1 s pins. */
+export const STRADDLE_FACTS: readonly GrainRowFact[] = STRADDLE_SPECS.map((spec) =>
+  grainRowFact(spec, STRADDLE_SESSION_ID, STRADDLE_MODEL),
+);
+
 const SESSIONS: SessionSpec[] = [
   // ses_cross: two per-model rows straddle Asia/Singapore midnight (AC-1).
   mkSession('ses_cross', { workingDirectory: AGENT_FIXTURE_DIRS.alpha, toolNames: 'edit,read' }),
@@ -177,6 +403,13 @@ const SESSIONS: SessionSpec[] = [
     agent: AGENT_FIXTURE_RULE_AGENT,
   }),
   mkSession('ses_dup', { workingDirectory: AGENT_FIXTURE_DIRS.gamma }),
+  // ses_grain: the US-26 AC-1 five-row pair — one (session, model) pair whose
+  // rows differ on the billing- and task-like key columns (the 2026-12-29 live
+  // shape). A session of its own so no other row can join its derived ids.
+  mkSession(GRAIN_SESSION_ID, { workingDirectory: AGENT_FIXTURE_DIRS.delta }),
+  // ses_straddle: the US-26 AC-2 straddling pair — three rows of one pair with
+  // instants one second either side of the Asia/Singapore midnight boundary.
+  mkSession(STRADDLE_SESSION_ID, { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
   mkSession('ses_rollup', { workingDirectory: AGENT_FIXTURE_DIRS.gamma }),
   mkSession('ses_breakdown', { workingDirectory: AGENT_FIXTURE_DIRS.gamma }),
   mkSession('ses_breakdown_only', { workingDirectory: AGENT_FIXTURE_DIRS.gamma }),
@@ -306,11 +539,16 @@ const USAGE_ROWS: UsageSpec[] = [
     created: '2026-11-26T04:00:00Z',
     updated: '2026-11-26T04:00:00Z',
   },
-  // --- ADR-3 merge limit: same session and model, later row wins. ----------
+  // --- The US-26 fold pin (was the ADR-3 merge limit): same session, model AND
+  // full basis, so the two rows are ONE fold-summed event. Both carry the same
+  // task-column value, which also puts AC-5's marker bait inside a folded row's
+  // non-token value; the value is a hash and classifier input only, so it is
+  // never stored.
   {
     id: null,
     sessionId: 'ses_dup',
     model: 'llm-epsilon',
+    task: DUP_TASK_BAIT,
     input: 10,
     output: 20,
     requestCount: 1,
@@ -321,12 +559,19 @@ const USAGE_ROWS: UsageSpec[] = [
     id: null,
     sessionId: 'ses_dup',
     model: 'llm-epsilon',
+    task: DUP_TASK_BAIT,
     input: 80,
     output: 90,
     requestCount: 5,
     created: '2026-11-26T05:00:00Z',
     updated: '2026-11-26T06:00:00Z',
   },
+  // --- US-26 AC-1/AC-3/AC-5: the five-row pair (ses_grain), one derived event
+  // per row because every row is a distinct full basis.
+  ...GRAIN_SPECS.map((spec) => grainUsageRow(spec, GRAIN_SESSION_ID, GRAIN_MODEL)),
+  // --- US-26 AC-2: the straddling pair (ses_straddle), one event per row with
+  // its own instant, on two local days and two UTC dates.
+  ...STRADDLE_SPECS.map((spec) => grainUsageRow(spec, STRADDLE_SESSION_ID, STRADDLE_MODEL)),
   // --- A row without a model: a per-session roll-up, skipped not guessed. --
   {
     id: 'u_rollup',
@@ -691,6 +936,13 @@ export interface ExpectedRow {
   straddlesMidnight?: boolean;
   /** Exact stored instant (US-24 pins the REAL rows millisecond-for-millisecond). */
   occurredAtUtc?: string;
+  /**
+   * US-26: the billing-like column value of a derived-id row, so a test can
+   * rebuild its widened source id. Undefined means the column is NULL.
+   */
+  billing?: string | null;
+  /** US-26: the task-like column value of a derived-id row, same purpose. */
+  task?: string | null;
 }
 
 export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
@@ -713,6 +965,9 @@ export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
     taskType: 'Uncategorised',
     idKind: 'derived',
     straddlesMidnight: true,
+    // The provider column value is now part of the widened basis (US-26).
+    billing: 'acme',
+    task: null,
   },
   u_task_in: {
     dayLocal: '2026-11-26',
@@ -741,15 +996,22 @@ export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
     taskType: 'Coding/implementation',
     idKind: 'natural',
   },
-  // the merged ses_dup row: the later of the two (session, model) rows wins
+  // the folded ses_dup row: both rows share the full widened basis (the same
+  // task-column value, no billing value), so the single derived: row is the
+  // foldMapped combination — tokens SUMMED, later instant kept, prompt_count
+  // and metadata from the last row read (US-26, superseding the merged
+  // last-read-wins values 80/90).
   'ses_dup|llm-epsilon': {
     dayLocal: '2026-11-26',
-    inputTokens: 80,
-    outputTokens: 90,
+    inputTokens: 90,
+    outputTokens: 110,
     promptCount: 5,
     model: 'llm-epsilon',
     taskType: 'Uncategorised',
     idKind: 'derived',
+    occurredAtUtc: '2026-11-26T06:00:00Z',
+    billing: null,
+    task: DUP_TASK_BAIT,
   },
   u_breakdown: {
     dayLocal: '2026-11-26',
@@ -897,12 +1159,27 @@ function idBinding(value: unknown): unknown {
   return value;
 }
 
-/** Merge key of a row: its natural id, else the (session, model) derived key. */
+/**
+ * Merge key of a row: its natural id, else the widened derived-id basis key
+ * (US-26) — `${sessionId}|${model}` plus the labelled `b=`/`t=` segments. The
+ * segments come from the imported `deriveGrainSegment`, never a re-implementation,
+ * so the builder's facts and the adapter's ids cannot drift apart: two rows the
+ * adapter folds share a key, and two rows it yields separately never do.
+ */
 function mergeKey(row: UsageSpec): string {
   if (row.id !== null) {
     return row.id;
   }
-  return `${row.sessionId}|${row.model ?? ''}`;
+  let key = `${row.sessionId}|${row.model ?? ''}`;
+  const billing = deriveGrainSegment(row.provider ?? null);
+  if (billing !== null) {
+    key += `|b=${billing}`;
+  }
+  const task = deriveGrainSegment(row.task ?? null);
+  if (task !== null) {
+    key += `|t=${task}`;
+  }
+  return key;
 }
 
 function usableModel(row: UsageSpec): boolean {
@@ -963,13 +1240,19 @@ function handcraftedCounts(rows: readonly UsageSpec[]): {
   inWindowRows: number;
   expectedSkipped: number;
   expectedEvents: number;
+  expectedFolded: number;
 } {
   const visible = rows.filter(inWindow);
   const usable = visible.filter(usableModel);
+  const keys = usable.map(mergeKey);
+  const distinct = new Set(keys).size;
   return {
     inWindowRows: usable.length,
     expectedSkipped: visible.length - usable.length,
-    expectedEvents: new Set(usable.map(mergeKey)).size,
+    expectedEvents: distinct,
+    // US-26: the rows the settled grain folds into an already-seen id — the
+    // in-window usable rows minus the distinct full bases they yield.
+    expectedFolded: usable.length - distinct,
   };
 }
 
@@ -1201,16 +1484,28 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
     // rewrites under allEpochSeconds, none under allInstantsUnusable), and
     // expectedRescaled counts the yielded rows resolved from the
     // epoch-seconds band.
-    const yieldedByMergeKey = new Map<string, UsageSpec>();
+    // US-26: the yielded entries are the DISTINCT FULL BASES this build yields
+    // (mergeKey now carries the b=/t= segments), and each entry's two drift
+    // flags are the OR of the rows folded into it — the same merge-aware basis,
+    // with the same OR semantics, the adapter counts its signals from.
+    const yieldedByMergeKey = new Map<string, { truncated: boolean; rescaled: boolean }>();
     for (const row of countable) {
       if (!inWindow(row) || !usableModel(row)) {
         continue;
       }
-      yieldedByMergeKey.set(mergeKey(row), row);
+      const key = mergeKey(row);
+      const resolved = resolveFixtureInstant(row);
+      const held = yieldedByMergeKey.get(key);
+      if (held === undefined) {
+        yieldedByMergeKey.set(key, { truncated: resolved.truncated, rescaled: resolved.rescaled });
+      } else {
+        held.truncated = held.truncated || resolved.truncated;
+        held.rescaled = held.rescaled || resolved.rescaled;
+      }
     }
     const yielded = [...yieldedByMergeKey.values()];
-    const expectedTruncated = yielded.filter((row) => resolveFixtureInstant(row).truncated).length;
-    const expectedRescaled = yielded.filter((row) => resolveFixtureInstant(row).rescaled).length;
+    const expectedTruncated = yielded.filter((entry) => entry.truncated).length;
+    const expectedRescaled = yielded.filter((entry) => entry.rescaled).length;
     // The unresolved tally names the unresolvable-preferred rows this build
     // physically wrote, counted at any window (the opt-in drift rows included,
     // whose withBadRows run still aborts on the REAL-token row before the
@@ -1231,6 +1526,7 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
       expectedTruncated,
       expectedRescaled,
       expectedUnresolved,
+      expectedFolded: counts.expectedFolded,
       opencodeMessages: options.withOpencodeTables === true ? OPENCODE_TABLE_COUNTS.messages : 0,
     };
   } finally {

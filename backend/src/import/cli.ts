@@ -143,6 +143,7 @@ function summaryLine(summary: {
   instantsUnresolved?: number;
   instantsTruncated?: number;
   instantsRescaled?: number;
+  rowsFolded?: number;
 }): string {
   const line =
     `import:${summary.status} tools=${summary.tools.join(',')} ` +
@@ -168,9 +169,16 @@ function summaryLine(summary: {
     (summary.instantsTruncated ?? 0) > 0
       ? `${withUnresolved} instants_truncated=${summary.instantsTruncated}`
       : withUnresolved;
-  return (summary.instantsRescaled ?? 0) > 0
-    ? `${withTruncated} instants_rescaled=${summary.instantsRescaled}`
-    : withTruncated;
+  const withRescaled =
+    (summary.instantsRescaled ?? 0) > 0
+      ? `${withTruncated} instants_rescaled=${summary.instantsRescaled}`
+      : withTruncated;
+  // US-26: the fold tally follows the same contract and prints last, so the
+  // line stays byte-identical for adapters without the counter (opencode)
+  // and for runs without folds.
+  return (summary.rowsFolded ?? 0) > 0
+    ? `${withRescaled} rows_folded=${summary.rowsFolded}`
+    : withRescaled;
 }
 
 /**

@@ -12,6 +12,7 @@ import {
   UsageRow,
   describeInstantValue,
   describeRow,
+  foldMapped,
   mapRow,
   resolveInstantParts,
 } from './agentToolMap';
@@ -328,6 +329,11 @@ export class AgentToolAdapter implements ToolAdapter {
    * never trips the fail-closed rule below.
    */
   instantRescaleCount = 0;
+  /**
+   * US-26: how many same-basis rows the run folded into an already-held event
+   * (the ` rows_folded=` tally). A fold preserves tokens; it is not an error.
+   */
+  foldedRowCount = 0;
 
   private readonly options: AgentToolAdapterOptions;
 
@@ -350,6 +356,7 @@ export class AgentToolAdapter implements ToolAdapter {
     this.unresolvedInstantCount = 0;
     this.instantTruncationCount = 0;
     this.instantRescaleCount = 0;
+    this.foldedRowCount = 0;
 
     const copy = copySourceDatabase(this.options.sourceDbPath, {
       tempRootHint: this.options.tempRootHint,
@@ -371,9 +378,9 @@ export class AgentToolAdapter implements ToolAdapter {
       const schema = resolveSourceSchema(db);
       const sql = buildSourceQuery(schema);
 
-      // Last row read wins per source id, matching the documented derived-id
-      // merge limit; the signals are counted from this map, so a row that a later
-      // row merges away is not counted twice.
+      // One event per source id: rows sharing a basis fold into the held
+      // event (US-26); the signals are counted from this map, so a folded row
+      // contributes its flags once through the surviving entry.
       const bySourceId = new Map<string, RawUsageRecord>();
       const signalsBySourceId = new Map<string, MappedRow>();
       let rowsRead = 0;
@@ -410,9 +417,21 @@ export class AgentToolAdapter implements ToolAdapter {
           this.skippedRowCount += 1;
           continue;
         }
-        // Last row read wins, matching the documented derived-id merge limit.
-        bySourceId.set(mapped.record.sourceId, mapped.record);
-        signalsBySourceId.set(mapped.record.sourceId, mapped);
+        // US-26: same basis = one event, folded, not merged away. The fold
+        // sums the tokens, keeps the later instant and last-read metadata,
+        // and ORs the drift flags, so the post-loop signal tally below stays
+        // honest (a folded entry carries every flag its inputs carried).
+        const id = mapped.record.sourceId;
+        const held = signalsBySourceId.get(id);
+        if (held === undefined) {
+          bySourceId.set(id, mapped.record);
+          signalsBySourceId.set(id, mapped);
+        } else {
+          const folded = foldMapped(held, mapped);
+          bySourceId.set(id, folded.record);
+          signalsBySourceId.set(id, folded);
+          this.foldedRowCount += 1;
+        }
       }
       // A single bad instant is drift; not ONE resolvable instant in a non-empty
       // usage table is a broken contract, and stays loud (0 rows, run failed).
@@ -427,8 +446,8 @@ export class AgentToolAdapter implements ToolAdapter {
             `types: ${[...unresolvedTypes].join(', ')})`,
         );
       }
-      // The signals describe the rows the run actually yielded, so a row that a
-      // later (session, model) row merges away is counted once, not twice.
+      // The signals describe the rows the run actually yielded, so a row that
+      // folded into another is counted through the surviving entry's OR-ed flags.
       for (const mapped of signalsBySourceId.values()) {
         if (mapped.record.model === MODEL_FALLBACK) {
           this.modelFallbackCount += 1;

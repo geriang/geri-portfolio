@@ -2,13 +2,18 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
+import crypto from 'crypto';
 import {
   AGENT_TOOL,
   MIN_EPOCH_MILLIS,
   MIN_EPOCH_SECONDS,
   AgentToolMapError,
+  GrainExtra,
+  MappedRow,
+  deriveGrainSegment,
   deriveSourceId,
   describeRow,
+  foldMapped,
   mapRow,
   readNonNegativeInt,
   resolveInstant,
@@ -23,6 +28,7 @@ import {
   toMetadata,
   UsageRow,
 } from '../src/import/adapters/agentToolMap';
+import { RawUsageRecord } from '../src/import/types';
 import { toDayLocal } from '../src/import/dayLocal';
 import { loadTaskRulesConfig } from '../src/import/taskRules';
 import {
@@ -34,7 +40,10 @@ import {
   EPOCH_SECONDS_INSTANT_IDS,
   EXPECTED_ROWS,
   EXCLUDED_ROW_IDS,
+  GRAIN_FACTS,
+  GRAIN_SESSION_ID,
   REAL_INSTANT_IDS,
+  STRADDLE_FACTS,
   writeAgentToolFixture,
 } from './fixtures/agentToolDb';
 
@@ -90,16 +99,42 @@ describe('generated fixture (task 2 smoke)', () => {
     expect(fs.existsSync(info.decoyPath)).toBe(true);
     expect(path.basename(info.dbPath)).toBe('agent-tool.db');
     // US-24 added the two canonical REAL pins and US-25 the two epoch-seconds
-    // pins (19 + 2 + 2 rows, 16 + 1 + 1 sessions).
-    expect(info.usageRows).toBe(23);
-    expect(info.sessions).toBe(18);
-    expect(info.inWindowRows).toBe(20);
+    // pins; US-26 added the grain pair (5 rows) and the straddle trio (3 rows)
+    // (19 + 2 + 2 + 5 + 3 rows, 16 + 1 + 1 + 2 sessions).
+    expect(info.usageRows).toBe(31);
+    expect(info.sessions).toBe(20);
+    expect(info.inWindowRows).toBe(28);
     expect(info.expectedSkipped).toBe(1);
-    expect(info.expectedEvents).toBe(19);
+    expect(info.expectedEvents).toBe(27);
     expect(info.expectedTruncated).toBe(2);
     expect(info.expectedRescaled).toBe(2);
     expect(info.expectedUnresolved).toBe(0);
+    expect(info.expectedFolded).toBe(1);
     expect(info.opencodeMessages).toBe(0);
+  });
+
+  test('the US-26 pair facts carry distinct widened-basis ids', () => {
+    // Five same-(session, model) rows, five distinct derived ids; the NULL-
+    // basis row keeps the exact merged 3-part hash (segments omitted).
+    expect(GRAIN_FACTS).toHaveLength(5);
+    const grainIds = GRAIN_FACTS.map((fact) => fact.sourceId);
+    expect(new Set(grainIds).size).toBe(5);
+    for (const fact of GRAIN_FACTS) {
+      expect(fact.sourceId).toBe(
+        deriveSourceId(GRAIN_SESSION_ID, fact.model, { billing: fact.billing, task: fact.task }),
+      );
+      expect(fact.taskType).toBe('Uncategorised');
+    }
+    const nullBasis = GRAIN_FACTS.find((fact) => fact.billing === null && fact.task === null);
+    expect(nullBasis?.sourceId).toBe(deriveSourceId(GRAIN_SESSION_ID, nullBasis?.model));
+    // Three straddle rows, three distinct ids, two local days.
+    expect(STRADDLE_FACTS).toHaveLength(3);
+    const stradIds = STRADDLE_FACTS.map((fact) => fact.sourceId);
+    expect(new Set(stradIds).size).toBe(3);
+    expect([...new Set(STRADDLE_FACTS.map((fact) => fact.dayLocal))].sort()).toEqual([
+      '2026-11-26',
+      '2026-11-27',
+    ]);
   });
 
   test('the canonical expectations cover every in-window row and exclude the rest', () => {
@@ -156,7 +191,7 @@ describe('US-24 fixture pins and variants (task 2 smoke)', () => {
     // u_bad_i_seconds now resolves into the band and is window-excluded.
     expect(info.expectedUnresolved).toBe(3);
     // The canonical in-window usable count is unchanged by the skip rows.
-    expect(info.inWindowRows).toBe(20);
+    expect(info.inWindowRows).toBe(28);
     const db = new Database(info.dbPath, { readonly: true });
     try {
       const storage = (id: string): string =>
@@ -888,6 +923,404 @@ describe('deriveSourceId (ADR-3)', () => {
     expect(deriveSourceId('ses_dup', 'llm-epsilon')).not.toBe(
       deriveSourceId(`${AGENT_TOOL}|ses_dup`, 'llm-epsilon'),
     );
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-26: the widened derived-id basis (AC-4's unit half) and the fold.
+ * ------------------------------------------------------------------ */
+describe('deriveGrainSegment (US-26 basis normalization)', () => {
+  test('a usable string is returned trimmed and lower-cased', () => {
+    expect(deriveGrainSegment('prov-a')).toBe('prov-a');
+    expect(deriveGrainSegment('  Prov-A  ')).toBe('prov-a');
+    expect(deriveGrainSegment('\tMODE-A\n')).toBe('mode-a');
+    expect(deriveGrainSegment(' MiXeD Case ')).toBe('mixed case');
+  });
+
+  test('case and padding drift keeps one identity (the drift-absorption rule)', () => {
+    expect(deriveGrainSegment(' Prov-A ')).toBe(deriveGrainSegment('prov-a'));
+    expect(deriveGrainSegment('PROV-A')).toBe(deriveGrainSegment('prov-a'));
+    expect(deriveGrainSegment('mode-A')).toBe(deriveGrainSegment(' MODE-a '));
+  });
+
+  test('NULL, empty and whitespace-only values return null (imported with the column omitted)', () => {
+    expect(deriveGrainSegment(null)).toBeNull();
+    expect(deriveGrainSegment(undefined)).toBeNull();
+    expect(deriveGrainSegment('')).toBeNull();
+    expect(deriveGrainSegment('   ')).toBeNull();
+    expect(deriveGrainSegment('\t\n ')).toBeNull();
+  });
+
+  test('a non-string is never String()-coerced: number, bigint, BLOB, boolean, object → null', () => {
+    // The anti-coercion trio: a number 7, a bigint 7n and the text '7' must not
+    // share a segment, and BLOB bytes may never reach a hash input.
+    expect(deriveGrainSegment(7)).toBeNull();
+    expect(deriveGrainSegment(7.5)).toBeNull();
+    expect(deriveGrainSegment(BigInt(7))).toBeNull();
+    expect(deriveGrainSegment(Buffer.from('prov-a'))).toBeNull();
+    expect(deriveGrainSegment(true)).toBeNull();
+    expect(deriveGrainSegment(false)).toBeNull();
+    expect(deriveGrainSegment({ billing: 'prov-a' })).toBeNull();
+    expect(deriveGrainSegment(['prov-a'])).toBeNull();
+    expect(deriveGrainSegment(Symbol('prov-a'))).toBeNull();
+    // A non-string never equals any string's segment, not even its own text.
+    expect(deriveGrainSegment(7)).not.toBe(deriveGrainSegment('7'));
+    expect(deriveGrainSegment(BigInt(7))).not.toBe(deriveGrainSegment('7'));
+    expect(deriveGrainSegment(Buffer.from('prov-a'))).not.toBe(deriveGrainSegment('prov-a'));
+  });
+});
+
+describe('deriveSourceId (US-26 widened basis, AC-4 unit half)', () => {
+  const base = 'ses_grain_probe';
+  const modelOf = 'acme/llm-omega';
+
+  /** Independent recomputation of the documented hash (the test must not reuse the module). */
+  function mergedHash(basis: string): string {
+    return `derived:${crypto.createHash('sha256').update(basis, 'utf8').digest('hex').slice(0, 32)}`;
+  }
+
+  test('a row with no usable segment hashes the exact merged 3-part string (AC-6 compat pin)', () => {
+    // The literal is the merged US-17/24/25 id of this (session, model) pair,
+    // pinned independently of the module under test.
+    const sessionId = 'ses_dup';
+    const model = 'llm-epsilon';
+    const mergedLiteral = 'derived:754428eddaf711e79ed0bc8df26a1cb2';
+    expect(deriveSourceId(sessionId, model)).toBe(mergedLiteral);
+    expect(deriveSourceId(sessionId, model, {})).toBe(mergedLiteral);
+    expect(deriveSourceId(sessionId, model, { billing: undefined, task: undefined })).toBe(
+      mergedLiteral,
+    );
+    // An unusable basis value omits its segment, so it too keeps the merged id.
+    expect(deriveSourceId(sessionId, model, { billing: null, task: null })).toBe(mergedLiteral);
+    expect(deriveSourceId(sessionId, model, { billing: '  ', task: 7 })).toBe(mergedLiteral);
+    expect(deriveSourceId(sessionId, model)).toBe(mergedHash(`${AGENT_TOOL}|${sessionId}|${model}`));
+  });
+
+  test('the segments are appended in the fixed order b= then t=', () => {
+    const extra: GrainExtra = { billing: 'prov-a', task: 'mode-a' };
+    expect(deriveSourceId(base, modelOf, extra)).toBe(
+      mergedHash(`${AGENT_TOOL}|${base}|${modelOf}|b=prov-a|t=mode-a`),
+    );
+    // Object-key order cannot reorder the basis: the labels fix the position.
+    expect(deriveSourceId(base, modelOf, { task: 'mode-a', billing: 'prov-a' })).toBe(
+      deriveSourceId(base, modelOf, extra),
+    );
+    // One segment alone keeps its own label in front of the model-only basis.
+    expect(deriveSourceId(base, modelOf, { billing: 'prov-a' })).toBe(
+      mergedHash(`${AGENT_TOOL}|${base}|${modelOf}|b=prov-a`),
+    );
+    expect(deriveSourceId(base, modelOf, { task: 'mode-a' })).toBe(
+      mergedHash(`${AGENT_TOOL}|${base}|${modelOf}|t=mode-a`),
+    );
+    // t= alone is not the same as b= alone.
+    expect(deriveSourceId(base, modelOf, { task: 'mode-a' })).not.toBe(
+      deriveSourceId(base, modelOf, { billing: 'mode-a' }),
+    );
+  });
+
+  test('a billing value and a task value that look alike hash apart (labelled segments)', () => {
+    expect(deriveSourceId(base, modelOf, { billing: 'x' })).not.toBe(
+      deriveSourceId(base, modelOf, { task: 'x' }),
+    );
+    expect(deriveSourceId(base, modelOf, { billing: 'prov-a', task: 'prov-a' })).not.toBe(
+      deriveSourceId(base, modelOf, { billing: 'prov-a', task: 'mode-a' }),
+    );
+    // And a labelled segment never equals the bare segment, nor a joined pair.
+    expect(deriveSourceId(base, modelOf, { billing: 'x' })).not.toBe(
+      deriveSourceId(base, modelOf, { billing: 'b=x' }),
+    );
+    expect(deriveSourceId(base, modelOf, { billing: 'a', task: 'b' })).not.toBe(
+      deriveSourceId(base, modelOf, { billing: 'a|b' }),
+    );
+  });
+
+  test('same-basis quadruples: identical basis → identical id (stability half of AC-4)', () => {
+    const quadruples: Array<[GrainExtra, GrainExtra]> = [
+      [{ billing: 'prov-a', task: 'mode-a' }, { billing: 'PROV-A', task: ' Mode-A ' }],
+      [{ billing: 'prov-a', task: null }, { billing: 'prov-a ', task: undefined }],
+      [{ billing: null, task: 'mode-b' }, { billing: Buffer.from('x'), task: 'MODE-B' }],
+      [{ billing: null, task: null }, { billing: 7, task: true }],
+    ];
+    for (const [left, right] of quadruples) {
+      expect(deriveSourceId(base, modelOf, left)).toBe(deriveSourceId(base, modelOf, right));
+    }
+  });
+
+  test('same-basis quadruples: distinct basis → distinct id (distinctness half of AC-4)', () => {
+    const basis: GrainExtra[] = [
+      { billing: 'prov-a', task: 'mode-a' },
+      { billing: 'prov-a', task: 'mode-b' },
+      { billing: 'prov-b', task: 'mode-a' },
+      { billing: 'prov-b', task: 'mode-b' },
+      { billing: null, task: null },
+    ];
+    const ids = basis.map((extra) => deriveSourceId(base, modelOf, extra));
+    expect(new Set(ids).size).toBe(ids.length);
+    // The all-NULL basis is the segment-free one, so it keeps the merged-grain
+    // id; the four segment-carrying bases are all distinct from it.
+    const segmentFree = deriveSourceId(base, modelOf);
+    expect(ids[4]).toBe(segmentFree);
+    expect(ids.slice(0, 4)).not.toContain(segmentFree);
+    // Every pair of the fixture's five-row grain is a distinct basis.
+    for (const [index, left] of ids.entries()) {
+      for (const [other, right] of ids.entries()) {
+        if (index !== other) {
+          expect(left).not.toBe(right);
+        }
+      }
+    }
+  });
+
+  test('one same-basis pair never collides across different sessions or models', () => {
+    const extra: GrainExtra = { billing: 'prov-a', task: 'mode-a' };
+    expect(deriveSourceId('ses_a', 'acme/llm-omega', extra)).not.toBe(
+      deriveSourceId('ses_b', 'acme/llm-omega', extra),
+    );
+    expect(deriveSourceId('ses_a', 'acme/llm-omega', extra)).not.toBe(
+      deriveSourceId('ses_a', 'acme/llm-omega2', extra),
+    );
+    // A row whose basis is a session-or-model looking string stays distinct too.
+    expect(deriveSourceId('ses_a', 'acme/llm-omega', { billing: 'ses_b' })).not.toBe(
+      deriveSourceId('ses_a', 'acme/llm-omega', { task: 'ses_b' }),
+    );
+  });
+
+  test('the basis excludes tokens, counters and instants (the growing-row rule, FR-17)', () => {
+    // Same basis, whatever the record's token/instant fields later become.
+    const first = deriveSourceId(base, modelOf, { billing: 'prov-a', task: 'mode-a' });
+    const second = deriveSourceId(base, modelOf, { billing: 'prov-a', task: 'mode-a' });
+    expect(first).toBe(second);
+  });
+});
+
+describe('foldMapped (US-26 aggregation fold, decision D-G4)', () => {
+  /** Build a MappedRow through the real mapper, then override what a test needs. */
+  function mapped(overrides: {
+    record?: Partial<RawUsageRecord>;
+    straddlesMidnight?: boolean;
+    usedPromptCountDefault?: boolean;
+    instantTruncated?: boolean;
+    instantRescaled?: boolean;
+  } = {}): MappedRow {
+    const base = mapRow(
+      {
+        id: null,
+        sessionId: 'ses_fold_probe',
+        model: 'acme/llm-omega',
+        inputTokens: 10,
+        cachedInput: null,
+        reasoningInput: null,
+        outputTokens: 20,
+        requestCount: 1,
+        timeCreated: '2026-11-26T05:00:00Z',
+        timeUpdated: '2026-11-26T05:30:00Z',
+      },
+      { directory: AGENT_FIXTURE_DIRS.delta },
+      config,
+    );
+    if (base === null) {
+      throw new Error('expected the probe row to map');
+    }
+    return {
+      record: { ...base.record, ...overrides.record },
+      straddlesMidnight: overrides.straddlesMidnight ?? base.straddlesMidnight,
+      usedPromptCountDefault: overrides.usedPromptCountDefault ?? base.usedPromptCountDefault,
+      instantTruncated: overrides.instantTruncated ?? base.instantTruncated,
+      instantRescaled: overrides.instantRescaled ?? base.instantRescaled,
+    };
+  }
+
+  test('the tokens of both rows are SUMMED — no row loses its tokens (AC-1 rule layer)', () => {
+    const target = mapped({ record: { inputTokens: 110, outputTokens: 210 } });
+    const incoming = mapped({ record: { inputTokens: 120, outputTokens: 220 } });
+    const folded = foldMapped(target, incoming);
+    expect(folded.record.inputTokens).toBe(230);
+    expect(folded.record.outputTokens).toBe(430);
+    // Four rows fold by running the fold over the stream, rowid order.
+    let running = mapped({ record: { inputTokens: 10, outputTokens: 20 } });
+    for (const [input, output] of [[1, 2], [3, 4], [5, 6]] as Array<[number, number]>) {
+      running = foldMapped(running, mapped({ record: { inputTokens: input, outputTokens: output } }));
+    }
+    expect({ in: running.record.inputTokens, out: running.record.outputTokens }).toEqual({
+      in: 19,
+      out: 32,
+    });
+  });
+
+  test('the later instant wins, whichever side it sits on, and mixed offsets compare correctly', () => {
+    const early = mapped({ record: { occurredAtUtc: '2026-11-26T05:30:00Z' } });
+    const late = mapped({ record: { occurredAtUtc: '2026-11-26T06:00:00Z' } });
+    expect(foldMapped(early, late).record.occurredAtUtc).toBe('2026-11-26T06:00:00Z');
+    // Reversed argument order yields the same instant (order-independent fold).
+    expect(foldMapped(late, early).record.occurredAtUtc).toBe('2026-11-26T06:00:00Z');
+    // Mixed-offset ISO text is compared by instant, not by text: +08:00 local
+    // 14:30 is 06:30Z, later than both Z rows, whichever side it is passed on.
+    const offsetLater = mapped({ record: { occurredAtUtc: '2026-11-26T14:30:00+08:00' } });
+    expect(foldMapped(early, offsetLater).record.occurredAtUtc).toBe('2026-11-26T14:30:00+08:00');
+    expect(foldMapped(offsetLater, early).record.occurredAtUtc).toBe('2026-11-26T14:30:00+08:00');
+    // +08:00 local 13:00 is 05:00Z, earlier than both.
+    const offsetEarlier = mapped({ record: { occurredAtUtc: '2026-11-26T13:00:00+08:00' } });
+    expect(foldMapped(offsetEarlier, early).record.occurredAtUtc).toBe('2026-11-26T05:30:00Z');
+    expect(foldMapped(early, offsetEarlier).record.occurredAtUtc).toBe('2026-11-26T05:30:00Z');
+    // Two spellings of ONE instant (05:30Z == local 13:30+08:00) stay one
+    // instant in either order, so a fold can never invent a later local day.
+    const sameInstantOtherOffset = mapped({ record: { occurredAtUtc: '2026-11-26T13:30:00+08:00' } });
+    expect(Date.parse(foldMapped(early, sameInstantOtherOffset).record.occurredAtUtc)).toBe(
+      Date.parse('2026-11-26T05:30:00Z'),
+    );
+    expect(Date.parse(foldMapped(sameInstantOtherOffset, early).record.occurredAtUtc)).toBe(
+      Date.parse('2026-11-26T05:30:00Z'),
+    );
+    // The instant the fold stores is text of the LATER row, unchanged.
+    expect(foldMapped(early, late).record.occurredAtUtc).toBe(late.record.occurredAtUtc);
+  });
+
+  test('prompt_count, metadata and the preset task type come from the last row read', () => {
+    const target = mapped({
+      record: {
+        promptCount: 1,
+        metadata: { task: 'mode-a' },
+        taskType: 'Uncategorised',
+      },
+    });
+    const incoming = mapped({
+      record: {
+        promptCount: 5,
+        metadata: { task: 'mode-b', directory: AGENT_FIXTURE_DIRS.beta },
+        taskType: 'Planning/design',
+      },
+    });
+    const folded = foldMapped(target, incoming);
+    // Per-row semantics: prompt_count is never summed here (that is US-27).
+    expect(folded.record.promptCount).toBe(5);
+    expect(folded.record.metadata).toEqual({ task: 'mode-b', directory: AGENT_FIXTURE_DIRS.beta });
+    expect(folded.record.taskType).toBe('Planning/design');
+    // Reversed: the other row's last-read values win.
+    const reversed = foldMapped(incoming, target);
+    expect(reversed.record.promptCount).toBe(1);
+    expect(reversed.record.metadata).toEqual({ task: 'mode-a' });
+    expect(reversed.record.taskType).toBe('Uncategorised');
+  });
+
+  test('an unset preset on the last row falls back to the target\'s own task type', () => {
+    const target = mapped({ record: { taskType: 'Review/testing' } });
+    const incoming = mapped({ record: {} });
+    expect(incoming.record.taskType).toBeUndefined();
+    expect(foldMapped(target, incoming).record.taskType).toBe('Review/testing');
+    // And when neither row has one, the key stays absent (never an empty string).
+    const neither = foldMapped(mapped({ record: {} }), mapped({ record: {} }));
+    expect('taskType' in neither.record).toBe(false);
+  });
+
+  test('the four drift booleans are OR-ed across the two rows', () => {
+    const flags = ['straddlesMidnight', 'usedPromptCountDefault', 'instantTruncated', 'instantRescaled'] as const;
+    for (const flag of flags) {
+      const onTarget = { [flag]: true } as Record<(typeof flags)[number], boolean>;
+      const onIncoming = { [flag]: true } as Record<(typeof flags)[number], boolean>;
+      // true on either side → true; false on both → false.
+      expect(foldMapped(mapped(onTarget), mapped({}))[flag]).toBe(true);
+      expect(foldMapped(mapped({}), mapped(onIncoming))[flag]).toBe(true);
+      // Reversed argument order gives the same answer.
+      expect(foldMapped(mapped({}), mapped(onTarget))[flag]).toBe(true);
+      expect(foldMapped(mapped(onIncoming), mapped({}))[flag]).toBe(true);
+    }
+    expect([
+      foldMapped(mapped({}), mapped({})).straddlesMidnight,
+      foldMapped(mapped({}), mapped({})).usedPromptCountDefault,
+      foldMapped(mapped({}), mapped({})).instantTruncated,
+      foldMapped(mapped({}), mapped({})).instantRescaled,
+    ]).toEqual([false, false, false, false]);
+  });
+
+  test('a row with no preset and no signals folds into one plain Uncategorised event', () => {
+    // The ses_dup shape: same basis, one row earlier, one later.
+    const first = mapped({
+      record: {
+        sourceId: deriveSourceId('ses_dup', 'llm-epsilon'),
+        inputTokens: 10,
+        outputTokens: 20,
+        promptCount: 1,
+        model: 'llm-epsilon',
+        occurredAtUtc: '2026-11-26T05:30:00Z',
+        metadata: { task: `internal-${AGENT_FIXTURE_MARKER}-mode` },
+      },
+    });
+    const second = mapped({
+      record: {
+        sourceId: deriveSourceId('ses_dup', 'llm-epsilon'),
+        inputTokens: 80,
+        outputTokens: 90,
+        promptCount: 5,
+        model: 'llm-epsilon',
+        occurredAtUtc: '2026-11-26T06:00:00Z',
+        metadata: { task: `internal-${AGENT_FIXTURE_MARKER}-mode` },
+      },
+    });
+    const folded = foldMapped(first, second);
+    expect({
+      inputTokens: folded.record.inputTokens,
+      outputTokens: folded.record.outputTokens,
+      promptCount: folded.record.promptCount,
+      model: folded.record.model,
+      occurredAtUtc: folded.record.occurredAtUtc,
+      sourceId: folded.record.sourceId,
+    }).toEqual({
+      inputTokens: 90,
+      outputTokens: 110,
+      promptCount: 5,
+      model: 'llm-epsilon',
+      occurredAtUtc: '2026-11-26T06:00:00Z',
+      sourceId: deriveSourceId('ses_dup', 'llm-epsilon'),
+    });
+  });
+
+  test('neither input is mutated: a NEW record object comes back (freeze-style check)', () => {
+    const target = mapped({ record: { inputTokens: 10, outputTokens: 20, promptCount: 1 } });
+    const incoming = mapped({
+      record: {
+        inputTokens: 80,
+        outputTokens: 90,
+        promptCount: 5,
+        taskType: 'Planning/design',
+        occurredAtUtc: '2026-11-26T06:00:00Z',
+      },
+      instantTruncated: true,
+    });
+    Object.freeze(target.record);
+    Object.freeze(target);
+    Object.freeze(incoming.record);
+    Object.freeze(incoming);
+    const snapshotTarget = JSON.stringify(target);
+    const snapshotIncoming = JSON.stringify(incoming);
+
+    const folded = foldMapped(target, incoming);
+
+    expect(JSON.stringify(target)).toBe(snapshotTarget);
+    expect(JSON.stringify(incoming)).toBe(snapshotIncoming);
+    expect(folded).not.toBe(target);
+    expect(folded).not.toBe(incoming);
+    expect(folded.record).not.toBe(target.record);
+    expect(folded.record).not.toBe(incoming.record);
+    // The fold produced its own figures, not the last-read row's ones.
+    expect(folded.record.inputTokens).toBe(90);
+    expect(folded.record.outputTokens).toBe(110);
+  });
+
+  test('mismatched source ids throw AgentToolMapError naming NO values (NFR-5)', () => {
+    const one = mapped({ record: { sourceId: 'derived:aaaa0000bbbb1111cccc2222dddd3333' } });
+    const other = mapped({ record: { sourceId: 'derived:ffff0000eeee1111dddd2222cccc3333' } });
+    expect(() => foldMapped(one, other)).toThrow(AgentToolMapError);
+    let message = 'folded without throwing';
+    try {
+      foldMapped(one, other);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).not.toContain('aaaa0000bbbb1111cccc2222dddd3333');
+    expect(message).not.toContain('ffff0000eeee1111dddd2222cccc3333');
+    expect(message).not.toContain('derived:');
+    // Reversed order throws the same way.
+    expect(() => foldMapped(other, one)).toThrow(AgentToolMapError);
   });
 });
 

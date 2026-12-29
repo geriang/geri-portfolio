@@ -19,7 +19,11 @@ import {
   CANONICAL_AGENT_WINDOW,
   EPOCH_SECONDS_INSTANT_IDS,
   EXPECTED_ROWS,
+  GRAIN_FACTS,
+  GRAIN_SESSION_ID,
   REAL_INSTANT_IDS,
+  STRADDLE_FACTS,
+  STRADDLE_SESSION_ID,
   writeAgentToolFixture,
 } from './fixtures/agentToolDb';
 import { writeOpencodeFixture, DEFAULT_FIXTURE_MARKER } from './fixtures/opencodeDb';
@@ -182,7 +186,12 @@ describe('a single import writes the mapped rows (AC-1)', () => {
     const byId = new Map(rows.map((row) => [row.source_id, row]));
     for (const [key, expected] of Object.entries(EXPECTED_ROWS)) {
       const sourceId =
-        expected.idKind === 'natural' ? key : deriveSourceId(key.split('|')[0], expected.model);
+        expected.idKind === 'natural'
+          ? key
+          : deriveSourceId(key.split('|')[0], expected.model, {
+              billing: expected.billing,
+              task: expected.task,
+            });
       const row = byId.get(sourceId);
       expect(row).toBeDefined();
       expect({
@@ -211,7 +220,7 @@ describe('a single import writes the mapped rows (AC-1)', () => {
         expect(EXPECTED_ROWS[row.source_id]?.idKind).toBe('natural');
       }
     }
-    expect(rows.filter((row) => row.source_id.startsWith('derived:'))).toHaveLength(2);
+    expect(rows.filter((row) => row.source_id.startsWith('derived:'))).toHaveLength(10);
   });
 
   test('a session spanning Asia/Singapore midnight lands on both days', () => {
@@ -536,11 +545,14 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     // (instants_rescaled) only because the canonical fixture now stores a
     // truncated REAL row and two rescaled epoch-seconds rows (instant-drift
     // consequences — the stdout-regex edits the US-17 suite confinement review
-    // flagged, extended per the US-24 OQ-1 classification).
+    // flagged, extended per the US-24 OQ-1 classification). US-26 appends the
+    // fourth optional suffix (rows_folded), printed last and only when > 0.
     expect(lines[0]).toMatch(
-      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+( instants_unresolved=\d+)?( instants_truncated=\d+)?( instants_rescaled=\d+)?$/,
+      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+( instants_unresolved=\d+)?( instants_truncated=\d+)?( instants_rescaled=\d+)?( rows_folded=\d+)?$/,
     );
-    expect(lines[0]).toMatch(/ model_fallbacks=1 instants_truncated=2 instants_rescaled=2$/);
+    expect(lines[0]).toMatch(
+      / model_fallbacks=1 instants_truncated=2 instants_rescaled=2 rows_folded=1$/,
+    );
     expect(lines[0]).toContain(`events_seen=${fixture.expectedEvents}`);
     expect(lines[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(result.stderr).not.toContain(AGENT_FIXTURE_MARKER);
@@ -582,12 +594,14 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     }
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain('events_written=19');
+    expect(out[0]).toContain('events_written=27');
     expect(out[0]).toContain('days=2026-11-24,2026-11-26,2026-11-27');
     // US-24/US-25: the canonical run reports both instant signals on the
     // line; there is nothing unresolved, so no instants_unresolved= suffix
-    // appears at all.
-    expect(out[0]).toMatch(/ model_fallbacks=1 instants_truncated=2 instants_rescaled=2$/);
+    // appears at all. US-26 appends the fold tally last.
+    expect(out[0]).toMatch(
+      / model_fallbacks=1 instants_truncated=2 instants_rescaled=2 rows_folded=1$/,
+    );
     expect(out[0]).not.toMatch(/ instants_unresolved=/);
     expect(out[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(err).toEqual([]);
@@ -618,9 +632,40 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     }
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain('events_written=17');
-    expect(out[0]).toMatch(/ instants_truncated=1$/);
+    expect(out[0]).toContain('events_written=25');
+    expect(out[0]).toMatch(/ instants_truncated=1 rows_folded=1$/);
     expect(out[0]).not.toMatch(/ instants_rescaled=/);
+    expect(err).toEqual([]);
+  });
+
+  test('in-process main omits the rows_folded= suffix when no row folds', () => {
+    // Same window, but with the second ses_dup row deleted: every yielded row
+    // keeps a distinct basis, so there is no fold to report at all.
+    const activity = freshActivityPath();
+    const bare = writeAgentToolFixture({ dir: path.join(tmpRoot, 'no-fold-rows') });
+    const db = new Database(bare.dbPath);
+    try {
+      db.prepare(
+        'DELETE FROM session_model_usage WHERE session_id = ? AND id IS NULL AND input_tokens = 80',
+      ).run('ses_dup');
+    } finally {
+      db.close();
+    }
+    const out: string[] = [];
+    const err: string[] = [];
+    process.env.ACTIVITY_DB_PATH = activity;
+    let code: number;
+    try {
+      code = main(
+        ['--tool', AGENT_TOOL, '--db', bare.dbPath, '--now', '2026-11-28T00:00:00Z', '--window-days', '4'],
+        { out: (line) => out.push(line), err: (line) => err.push(line) },
+      );
+    } finally {
+      delete process.env.ACTIVITY_DB_PATH;
+    }
+    expect(code).toBe(0);
+    expect(out).toHaveLength(1);
+    expect(out[0]).not.toMatch(/ rows_folded=/);
     expect(err).toEqual([]);
   });
 });
@@ -782,7 +827,9 @@ describe('unresolvable instants skip and the whole column fails closed (AC-3)', 
       '4',
     ]);
     expect(mainRun.code).toBe(0);
-    expect(mainRun.out[0]).toMatch(/ instants_unresolved=3 instants_truncated=2 instants_rescaled=2$/);
+    expect(mainRun.out[0]).toMatch(
+      / instants_unresolved=3 instants_truncated=2 instants_rescaled=2 rows_folded=1$/,
+    );
   });
 
   test('withFirstBadInstant: the physically-first bad row still yields a success run', () => {
@@ -885,7 +932,9 @@ describe('marker bait carried inside an instant value reaches no artifact (AC-4)
     expect(mainRun.out.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
     expect(mainRun.err.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
     for (const line of mainRun.out) {
-      expect(line).toMatch(/ instants_unresolved=\d+ instants_truncated=\d+ instants_rescaled=\d+$/);
+      expect(line).toMatch(
+        / instants_unresolved=\d+ instants_truncated=\d+ instants_rescaled=\d+ rows_folded=\d+$/,
+      );
     }
   });
 
@@ -1206,5 +1255,248 @@ describe('re-running a build with rescaled and skipped rows changes nothing (AC-
       untilUtc: '2026-11-27T00:00:00Z',
     });
     expect(snapshot(activity)).toEqual(before);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-26 integration: the two canonical pairs at their settled grain.
+ * ------------------------------------------------------------------ */
+describe('the five-row grain pair imports one event per basis (AC-1)', () => {
+  const activity = freshActivityPath();
+  const summary = runAgent(activity, fixture.dbPath);
+  const rows = readEvents(activity);
+
+  test('each source row is stored under its widened-basis derived id', () => {
+    for (const fact of GRAIN_FACTS) {
+      const row = rows.find((candidate) => candidate.source_id === fact.sourceId);
+      expect(row).toBeDefined();
+      expect(row?.tool).toBe(AGENT_TOOL);
+      expect(row?.day_local).toBe(fact.dayLocal);
+      expect(row?.task_type).toBe('Uncategorised');
+    }
+    // Five distinct stored events: the settled grain, not one merged row.
+    const ids = GRAIN_FACTS.map((fact) => fact.sourceId);
+    expect(new Set(ids).size).toBe(5);
+    expect(summary.eventsWritten).toBe(fixture.expectedEvents);
+  });
+
+  test('the pair per-day sums equal the in-test row-by-row totals', () => {
+    const expected = new Map<string, { input: number; output: number }>();
+    for (const fact of GRAIN_FACTS) {
+      const total = expected.get(fact.dayLocal) ?? { input: 0, output: 0 };
+      total.input += fact.inputTokens;
+      total.output += fact.outputTokens;
+      expected.set(fact.dayLocal, total);
+    }
+    expect([...expected].map(([day, total]) => [day, total.input, total.output])).toEqual([
+      ['2026-11-26', 650, 1150],
+    ]);
+    const db = openActivityDb({ path: activity, readonly: true });
+    try {
+      const stored = db
+        .prepare(
+          `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output
+           FROM usage_event WHERE source_id IN (${GRAIN_FACTS.map(() => '?').join(',')})
+           GROUP BY day_local ORDER BY day_local`,
+        )
+        .all(...GRAIN_FACTS.map((fact) => fact.sourceId)) as Array<{
+        day: string;
+        input: number;
+        output: number;
+      }>;
+      expect(stored).toEqual([{ day: '2026-11-26', input: 650, output: 1150 }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the NULL-basis row imports with both segments omitted, never skipped', () => {
+    const nullRow = GRAIN_FACTS.find((fact) => fact.label === 'u_grain_nn');
+    expect(nullRow).toBeDefined();
+    // The omitted-segments id is the exact merged 3-part hash.
+    expect(nullRow?.sourceId).toBe(deriveSourceId(GRAIN_SESSION_ID, nullRow?.model));
+    const stored = rows.find((row) => row.source_id === nullRow?.sourceId);
+    expect(stored).toBeDefined();
+    expect({ input: stored?.input_tokens, output: stored?.output_tokens }).toEqual({
+      input: 150,
+      output: 250,
+    });
+  });
+});
+
+describe('the straddling pair lands on its own local days (AC-2)', () => {
+  const activity = freshActivityPath();
+  runAgent(activity, fixture.dbPath);
+
+  test('per-day sums: 2026-11-26 gives 15/30 and 2026-11-27 gives 9/18', () => {
+    const ids = STRADDLE_FACTS.map((fact) => fact.sourceId);
+    const db = openActivityDb({ path: activity, readonly: true });
+    try {
+      const stored = db
+        .prepare(
+          `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output
+           FROM usage_event WHERE source_id IN (?, ?, ?)
+           GROUP BY day_local ORDER BY day_local`,
+        )
+        .all(...ids) as Array<{ day: string; input: number; output: number }>;
+      expect(stored).toEqual([
+        { day: '2026-11-26', input: 15, output: 30 },
+        { day: '2026-11-27', input: 9, output: 18 },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the boundary rows sit exactly ±1 s around local midnight on two UTC dates', () => {
+    const byLabel = new Map(STRADDLE_FACTS.map((fact) => [fact.label, fact]));
+    expect([...new Set(STRADDLE_FACTS.map((fact) => fact.dayLocal))].sort()).toEqual([
+      '2026-11-26',
+      '2026-11-27',
+    ]);
+    const rows = readEvents(activity).filter((row) =>
+      STRADDLE_FACTS.some((fact) => fact.sourceId === row.source_id),
+    );
+    const instants = new Map(rows.map((row) => [row.source_id, row.occurred_at_utc]));
+    // 23:59:59 and 00:00:00 Asia/Singapore are 15:59:59Z and 16:00:00Z one UTC
+    // day apart from the first row's instant — the aggregation crossed no
+    // local-midnight boundary: each row kept its own instant and its own day.
+    expect(instants.get(byLabel.get('u_strad_eve')?.sourceId as string)).toBe(
+      '2026-11-26T15:59:59Z',
+    );
+    expect(instants.get(byLabel.get('u_strad_morn')?.sourceId as string)).toBe(
+      '2026-11-26T16:00:00Z',
+    );
+    const utcDates = new Set([...instants.values()].map((iso) => iso.slice(0, 10)));
+    expect([...utcDates].sort()).toEqual(['2026-11-25', '2026-11-26']);
+    // The one-second neighbours differ by exactly one second across midnight.
+    const gap =
+      (Date.parse(instants.get(byLabel.get('u_strad_morn')?.sourceId as string) as string) -
+        Date.parse(instants.get(byLabel.get('u_strad_eve')?.sourceId as string) as string)) /
+      1000;
+    expect(gap).toBe(1);
+  });
+});
+
+describe('folds and grown rows are stable across re-runs (AC-3)', () => {
+  function snapshot(activityPath: string) {
+    const db = openActivityDb({ path: activityPath, readonly: true });
+    try {
+      const count = (db.prepare('SELECT COUNT(*) AS c FROM usage_event').get() as { c: number }).c;
+      const totals = db
+        .prepare(
+          `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+                  SUM(prompt_count) AS prompts
+           FROM usage_event GROUP BY day_local ORDER BY day_local`,
+        )
+        .all();
+      return { count, totals };
+    } finally {
+      db.close();
+    }
+  }
+
+  const activity = freshActivityPath();
+  runAgent(activity, fixture.dbPath);
+  const before = snapshot(activity);
+
+  test('the same window twice leaves COUNT(*) and every per-day SUM unchanged', () => {
+    runAgent(activity, fixture.dbPath);
+    expect(snapshot(activity)).toEqual(before);
+  });
+
+  test('an overlapping shifted window changes COUNT(*) and every SUM by 0', () => {
+    // Covers exactly the same events (every fixture instant lies inside it),
+    // including both US-26 pairs: the fold re-folds to the same totals.
+    runAgent(activity, fixture.dbPath, {
+      sinceUtc: '2026-11-23T00:00:00Z',
+      untilUtc: '2026-11-27T00:00:00Z',
+    });
+    expect(snapshot(activity)).toEqual(before);
+  });
+
+  test('a grown pair row updates in place under the same derived id', () => {
+    // A fixture copy of its own: the mutation must not leak into the shared
+    // canonical fixture the other suites' totals pin.
+    const grown = writeAgentToolFixture({ dir: path.join(tmpRoot, 'growing-pair') });
+    const grownActivity = freshActivityPath();
+    runAgent(grownActivity, grown.dbPath);
+    const growing = GRAIN_FACTS.find((fact) => fact.label === 'u_grain_nn');
+    expect(growing).toBeDefined();
+    const source = new Database(grown.dbPath);
+    try {
+      source
+        .prepare('UPDATE session_model_usage SET input_tokens = 999, output_tokens = 1999 WHERE id IS NULL AND session_id = ? AND input_tokens = 150')
+        .run(GRAIN_SESSION_ID);
+    } finally {
+      source.close();
+    }
+    runAgent(grownActivity, grown.dbPath);
+    const stored = readEvents(grownActivity).filter((row) => row.source_id === growing?.sourceId);
+    expect(stored).toHaveLength(1);
+    expect({ input: stored[0].input_tokens, output: stored[0].output_tokens }).toEqual({
+      input: 999,
+      output: 1999,
+    });
+    // Same id, one row, grown sums: the COUNT did not move.
+    expect(snapshot(grownActivity).count).toBe(before.count);
+  });
+});
+
+describe('the settled-grain upsert never silently folds two yielded events (AC-4)', () => {
+  test('COUNT(*) equals COUNT(DISTINCT tool || source_id) after the canonical run', () => {
+    const activity = freshActivityPath();
+    const summary = runAgent(activity, fixture.dbPath);
+    expect(summary.eventsSeen).toBe(summary.eventsWritten);
+    const db = openActivityDb({ path: activity, readonly: true });
+    try {
+      const { total, distinct_ids } = db
+        .prepare(
+          `SELECT COUNT(*) AS total, COUNT(DISTINCT tool || source_id) AS distinct_ids
+           FROM usage_event`,
+        )
+        .get() as { total: number; distinct_ids: number };
+      expect(total).toBe(distinct_ids);
+      expect(total).toBe(fixture.expectedEvents);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('the folded rows task-column bait reaches no artifact (AC-5)', () => {
+  test('the canonical line ends with the fold tally and the marker hits nothing', () => {
+    const activity = freshActivityPath();
+    const out: string[] = [];
+    const err: string[] = [];
+    process.env.ACTIVITY_DB_PATH = activity;
+    let code: number;
+    try {
+      code = main(
+        ['--tool', AGENT_TOOL, '--db', fixture.dbPath, '--now', '2026-11-28T00:00:00Z', '--window-days', '4'],
+        { out: (line) => out.push(line), err: (line) => err.push(line) },
+      );
+    } finally {
+      delete process.env.ACTIVITY_DB_PATH;
+    }
+    expect(code).toBe(0);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(
+      / model_fallbacks=1 instants_truncated=2 instants_rescaled=2 rows_folded=1$/,
+    );
+    // The folded ses_dup rows carry the bait in their task column; the value
+    // feeds only the hash and the preset classifier, so it reaches no artifact.
+    expect(scanForMarkers(activity, [AGENT_FIXTURE_MARKER])).toEqual([]);
+    expect(out.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(err.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
+    const db = openActivityDb({ path: activity, readonly: true });
+    try {
+      const errors = (
+        db.prepare('SELECT error FROM import_run').all() as Array<{ error: string | null }>
+      ).map((run) => run.error ?? '');
+      expect(errors.some((text) => text.includes(AGENT_FIXTURE_MARKER))).toBe(false);
+    } finally {
+      db.close();
+    }
   });
 });
