@@ -6,11 +6,11 @@ Status: approved
 
 As the site owner, I want the API and the importer packaged as one Docker image and composed into two services on my host — a long-running `api` and an on-demand `importer` sharing a data volume, with the tools' data mounted read-only into the importer only — so that one command builds everything, one command imports, and the public-facing process can never read my tool logs, per ADR-6.
 
-Origin: ADR-6 (Option A) is `proposed`; the owner accepted it on 2026-12-29 at sprint-6 planning (recorded in `docs/product/backlog.md` §Assumptions). Per the ID scheme only the owner sets an ADR to `accepted` — that file edit is a start gate of this story. The current `backend/Dockerfile` builds only the API and ships `dist/`; it has no importer entry point, no rules config and no volume story (ADR-6 Context).
+Origin: ADR-6 (Option A) is `accepted` — the owner accepted it on 2026-12-29 at sprint-6 planning (recorded in `docs/product/backlog.md` §Assumptions) and made the file's Status edit to `accepted` themselves (owner's own edit, merged as PR #73, 2026-12-29; per the ID scheme only the owner sets an ADR to `accepted`), satisfying this story's ADR start gate. The current `backend/Dockerfile` builds only the API and ships `dist/`; it has no importer entry point, no rules config and no volume story (ADR-6 Context).
 
 ## Requirements
 
-FR: FR-15, FR-16 (packaging half — the daily trigger itself is US-14). BR: BR-7. NFR: NFR-6, NFR-12 (temp-copy cleanup after failed runs only), NFR-14 (copy-to-temp hygiene only; the real-database budget measurement stays architect feedback). ADR: ADR-6 (accepted verbally by the owner 2026-12-29 at sprint-6 planning; the owner's `accepted` file edit is pending — see Dependencies); ADR-2, ADR-3 as context, unchanged.
+FR: FR-15, FR-16 (packaging half — the daily trigger itself is US-14). BR: BR-7. NFR: NFR-6, NFR-12 (temp-copy cleanup after failed runs only), NFR-14 (copy-to-temp hygiene only; the real-database budget measurement stays architect feedback). ADR: ADR-6 (`accepted` — owner's own Status edit on main, 2026-12-29, PR #73); ADR-2, ADR-3 as context, unchanged.
 
 ## Acceptance criteria
 
@@ -35,7 +35,7 @@ FR: FR-15, FR-16 (packaging half — the daily trigger itself is US-14). BR: BR-
 
 ## Dependencies
 
-US-3 (importer CLI, PR #23) and US-4 (read-only API, PR #29), both merged; US-5's hardening is regression-pinned by AC-6. Start gate: the owner's `accepted` edit to `docs/architecture/adr/ADR-6-docker-deployment-of-api-and-importer.md` (owner stated acceptance 2026-12-29; file edit owed) **and** a `/design` pass plus implementation spec merged before implementation starts. Tool mount facts from `docs/product/findings/us-1-tool-log-inspection.md` (bind mount / named volume, copy-before-read).
+US-3 (importer CLI, PR #23) and US-4 (read-only API, PR #29), both merged; US-5's hardening is regression-pinned by AC-6. Start gate: the owner's `accepted` edit to `docs/architecture/adr/ADR-6-docker-deployment-of-api-and-importer.md` — **satisfied** (owner's own Status edit on main, 2026-12-29, PR #73) — **and** a `/design` pass plus implementation spec merged before implementation starts, which remains the only open gate. Tool mount facts from `docs/product/findings/us-1-tool-log-inspection.md` (bind mount / named volume, copy-before-read).
 
 ## Design needed
 
