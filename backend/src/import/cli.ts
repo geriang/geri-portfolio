@@ -140,17 +140,31 @@ function summaryLine(summary: {
   eventsWritten: number;
   days: string[];
   modelFallbacks?: number;
+  instantsUnresolved?: number;
+  instantsTruncated?: number;
 }): string {
   const line =
     `import:${summary.status} tools=${summary.tools.join(',')} ` +
     `window=${summary.sinceUtc}/${summary.untilUtc} ` +
     `events_seen=${summary.eventsSeen} events_written=${summary.eventsWritten} ` +
     `days=${summary.days.join(',')}`;
+  if (summary.status !== 'success') {
+    return line;
+  }
   // US-23: optional numeric suffix, only when a SUCCESSFUL run had fallback
   // rows; with none the line stays byte-identical to the pre-US-23 contract.
-  return summary.status === 'success' && (summary.modelFallbacks ?? 0) > 0
-    ? `${line} model_fallbacks=${summary.modelFallbacks}`
-    : line;
+  const withFallbacks =
+    (summary.modelFallbacks ?? 0) > 0 ? `${line} model_fallbacks=${summary.modelFallbacks}` : line;
+  // US-24: the two instant signals follow the same pattern — success-only,
+  // numbers-only, printed only when > 0, so adapters without the counters
+  // (opencode) keep their summary line byte-identical.
+  const withUnresolved =
+    (summary.instantsUnresolved ?? 0) > 0
+      ? `${withFallbacks} instants_unresolved=${summary.instantsUnresolved}`
+      : withFallbacks;
+  return (summary.instantsTruncated ?? 0) > 0
+    ? `${withUnresolved} instants_truncated=${summary.instantsTruncated}`
+    : withUnresolved;
 }
 
 /**

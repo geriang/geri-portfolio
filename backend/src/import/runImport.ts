@@ -84,6 +84,17 @@ export interface ImportRunSummary {
    */
   modelFallbacks?: number;
   /**
+   * US-24: summed adapter unresolvedInstantCount (rows read whose preferred
+   * instant was unresolvable and got skipped). Adapters without a counter
+   * contribute 0. Success runs only, numbers only (NFR-5).
+   */
+  instantsUnresolved?: number;
+  /**
+   * US-24: summed adapter instantTruncationCount (yielded rows stored with a
+   * sub-millisecond fraction truncated toward zero). Success runs only.
+   */
+  instantsTruncated?: number;
+  /**
    * Sanitized error text (sanitizeRunError), present only on failed runs —
    * the CLI's stderr line needs it because runImport never throws for
    * run-level errors. Never contains source content (NFR-5).
@@ -169,6 +180,18 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
           total + ((adapter as { modelFallbackCount?: number }).modelFallbackCount ?? 0),
         0,
       );
+      // US-24: the two instant signals, duck-typed exactly like modelFallbacks
+      // above (same success-only, numbers-only contract; opencode has neither).
+      const instantsUnresolved = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { unresolvedInstantCount?: number }).unresolvedInstantCount ?? 0),
+        0,
+      );
+      const instantsTruncated = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { instantTruncationCount?: number }).instantTruncationCount ?? 0),
+        0,
+      );
       const finishedAt = stamp().toISOString();
       db.prepare(
         'UPDATE import_run SET finished_at = ?, status = ?, events_seen = ?, events_written = ? WHERE id = ?',
@@ -183,6 +206,8 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
         eventsWritten: result.written,
         days: [...new Set(events.map((event) => event.dayLocal))].sort(),
         modelFallbacks,
+        instantsUnresolved,
+        instantsTruncated,
       };
     } catch (err) {
       const finishedAt = stamp().toISOString();

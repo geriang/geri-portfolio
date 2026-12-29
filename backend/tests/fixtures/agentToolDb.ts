@@ -11,7 +11,7 @@ import Database from 'better-sqlite3';
  *   session_model_usage(id NULL, session_id, model, provider, task,
  *                       input_tokens, cached_input_tokens, reasoning_input_tokens,
  *                       output_tokens, request_count,
- *                       time_created TEXT|INTEGER, time_updated TEXT|INTEGER,
+ *                       time_created TEXT|INTEGER|REAL, time_updated TEXT|INTEGER|REAL,
  *                       prompt, response, content, summary, note)
  *   sessions(id, working_directory, repository, source, profile, agent, tool_names,
  *            title, note)
@@ -19,6 +19,13 @@ import Database from 'better-sqlite3';
  * `session_model_usage` is the event grain (one aggregate row per session and
  * model); `sessions` is LEFT-JOINed for ADR-4 classifier metadata only and is
  * never an event source, so session totals can never be double counted.
+ *
+ * US-24 widens the instant contract to non-integer REAL values: the two
+ * canonical `ses_real` pins (`u_real_integral`, `u_real_fractional`) pin the
+ * REAL storage class explicitly (`CAST(? AS REAL)` / a non-integer binding),
+ * and the opt-in variants below carry unresolvable instants — including as the
+ * physically first row and as the whole column — for the skip-with-signal and
+ * fail-closed contracts.
  *
  * Marker rule (AC-2): the bait string goes ONLY into the columns that would
  * carry free-text content — title, prompt, response, content, summary, note —
@@ -61,6 +68,12 @@ export interface AgentToolFixtureOptions {
   usageCount?: number;
   /** Append the three drift rows (epoch seconds, REAL token, designator-less text). */
   withBadRows?: boolean;
+  /** US-24: append the three in-window rows with unresolvable preferred instants. */
+  withBadInstants?: boolean;
+  /** US-24: prepend one physically-first row (lowest rowid) with an unresolvable instant. */
+  withFirstBadInstant?: boolean;
+  /** US-24: write every usage row with an unresolvable instant (fail-closed variant). */
+  allInstantsUnusable?: boolean;
   /** Also create opencode's two tables in the same file (one-file coexistence test). */
   withOpencodeTables?: boolean;
 }
@@ -79,6 +92,10 @@ export interface AgentToolFixtureInfo {
   expectedSkipped: number;
   /** usage_event rows expected after the derived-id merge. */
   expectedEvents: number;
+  /** US-24: yielded rows whose instant was stored truncated toward zero. */
+  expectedTruncated: number;
+  /** US-24: rows whose preferred instant is unresolvable, counted at any window. */
+  expectedUnresolved: number;
   /** Rows physically written to the opencode tables when `withOpencodeTables` is on. */
   opencodeMessages: number;
 }
@@ -112,9 +129,15 @@ interface UsageSpec {
   reasoning?: unknown;
   output?: unknown;
   requestCount?: unknown;
-  /** Value physically written to time_created / time_updated (TEXT ISO or epoch millis). */
-  created: string | number;
-  updated: string | number;
+  /**
+   * Value physically written to time_created / time_updated: TEXT ISO, integer
+   * epoch millis (bound as INTEGER), a non-integer number (REAL), a Buffer
+   * (BLOB) or null. US-24 uses the non-number shapes for the bad-instant rows.
+   */
+  created: unknown;
+  updated: unknown;
+  /** True binds time_updated through CAST(? AS REAL): REAL storage for any number. */
+  updatedReal?: boolean;
 }
 
 const SESSIONS: SessionSpec[] = [
@@ -136,6 +159,8 @@ const SESSIONS: SessionSpec[] = [
   mkSession('ses_provider', { workingDirectory: AGENT_FIXTURE_DIRS.delta }),
   mkSession('ses_brace', { workingDirectory: AGENT_FIXTURE_DIRS.delta }),
   mkSession('ses_edges', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
+  // ses_real: the two canonical REAL-instant pins of US-24 (AC-1/AC-2).
+  mkSession('ses_real', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
   mkSession('ses_old', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
   // ses_bulk and the decoy session carry the bulk rows and a real path value.
   mkSession('ses_bulk', { workingDirectory: AGENT_FIXTURE_DIRS.alpha }),
@@ -158,6 +183,18 @@ function mkSession(
 }
 
 const ms = (...utcArgs: Parameters<typeof Date.UTC>) => Date.UTC(...utcArgs);
+
+/** US-24: the two canonical REAL-instant pins, always written (AC-1/AC-2). */
+export const REAL_INSTANT_IDS = {
+  integral: 'u_real_integral',
+  fractional: 'u_real_fractional',
+} as const;
+
+/** Integral REAL: whole millis bound through CAST(? AS REAL). */
+const REAL_INTEGRAL_MS = Date.UTC(2026, 10, 26, 16, 0, 0);
+
+/** Fractional REAL: a non-integer number; truncates toward zero to .400 ms. */
+const REAL_FRACTIONAL_MS = Date.UTC(2026, 10, 26, 15, 59, 59) + 400.75;
 
 const USAGE_ROWS: UsageSpec[] = [
   // --- AC-1: the midnight-crossing session, one row per model per side. -----
@@ -380,6 +417,36 @@ const USAGE_ROWS: UsageSpec[] = [
     created: '2026-11-26T11:00:00Z',
     updated: '2026-11-26T11:00:00Z',
   },
+  // --- US-24 AC-1/AC-2: the two canonical REAL-instant pins (session ses_real).
+  // The integral one is the shape Number.isInteger already accepted; the
+  // fractional one is the exact shape the merged parser threw
+  // "expected integer epoch millis, got number" on.
+  {
+    id: REAL_INSTANT_IDS.integral,
+    sessionId: 'ses_real',
+    model: 'llm-pi',
+    input: 11,
+    output: 22,
+    requestCount: 2,
+    created: '2026-11-26T15:00:00Z',
+    // CAST(? AS REAL) of whole millis -> storage class REAL, integral value.
+    updated: REAL_INTEGRAL_MS,
+    updatedReal: true,
+  },
+  {
+    id: REAL_INSTANT_IDS.fractional,
+    sessionId: 'ses_real',
+    model: 'llm-rho',
+    input: 12,
+    output: 24,
+    requestCount: 1,
+    created: '2026-11-26T15:10:00Z',
+    // Non-integer number -> storage class REAL. Stored truncated toward zero
+    // as 2026-11-26T15:59:59.400Z, 0.6 s before the Asia/Singapore midnight
+    // boundary (NFR-11's +/-1 s case: rounding up would flip day_local).
+    updated: REAL_FRACTIONAL_MS,
+    updatedReal: true,
+  },
 ];
 
 /** Row ids of the three opt-in drift rows, in insertion order. */
@@ -398,7 +465,8 @@ const BAD_ROWS: UsageSpec[] = [
     output: 1,
     requestCount: 1,
     created: '2026-11-26T12:00:00Z',
-    // Epoch seconds, not millis: a run must fail loudly rather than land in 1970.
+    // Epoch seconds, not millis: unresolvable — US-24 skips the row with a
+    // numeric signal rather than landing it in 1970.
     updated: 1_770_000_000,
   },
   {
@@ -426,6 +494,76 @@ const BAD_ROWS: UsageSpec[] = [
 /** Sessions backing the drift rows (they are opt-in, so they are added on demand). */
 const BAD_SESSION_IDS = ['ses_bad_seconds', 'ses_bad_real_token', 'ses_bad_no_designator'];
 
+/**
+ * US-24 AC-3/AC-4: rows whose PREFERRED instant (time_updated) is unresolvable
+ * while time_created is valid. Presence-preference means these are skipped and
+ * tallied, never silently imported on the sibling's value. The designator-less
+ * text carries the marker bait INSIDE the instant value (AC-4 byte scan).
+ */
+export const BAD_INSTANT_IDS = {
+  text: 'u_bad_i_text',
+  seconds: 'u_bad_i_seconds',
+  blob: 'u_bad_i_blob',
+  first: 'u_bad_i_first',
+} as const;
+
+const BAD_INSTANT_SESSION_IDS = ['ses_bad_inst_1', 'ses_bad_inst_2', 'ses_bad_inst_3'];
+
+function badInstantRows(marker: string): UsageSpec[] {
+  return [
+    {
+      id: BAD_INSTANT_IDS.text,
+      sessionId: 'ses_bad_inst_1',
+      model: 'llm-nu',
+      input: 1,
+      output: 1,
+      requestCount: 1,
+      created: '2026-11-26T11:00:00Z',
+      updated: `2026-11-26 11:00:00 ${marker}`,
+    },
+    {
+      id: BAD_INSTANT_IDS.seconds,
+      sessionId: 'ses_bad_inst_2',
+      model: 'llm-xi',
+      input: 2,
+      output: 2,
+      requestCount: 1,
+      created: '2026-11-26T11:10:00Z',
+      // Epoch-seconds magnitude WITH a fraction: below MIN after truncation.
+      updated: 1_770_000_000.5,
+    },
+    {
+      id: BAD_INSTANT_IDS.blob,
+      sessionId: 'ses_bad_inst_3',
+      model: 'llm-omicron',
+      input: 3,
+      output: 3,
+      requestCount: 1,
+      created: '2026-11-26T11:20:00Z',
+      updated: Buffer.from('not-an-instant'),
+    },
+  ];
+}
+
+/** The defect-2 scenario: the physically FIRST row carries an unresolvable instant. */
+function badFirstInstantRow(marker: string): UsageSpec {
+  return {
+    id: BAD_INSTANT_IDS.first,
+    sessionId: 'ses_bad_inst_first',
+    model: 'llm-pi',
+    input: 4,
+    output: 4,
+    requestCount: 1,
+    created: '2026-11-26T11:30:00Z',
+    updated: `2026-11-26 11:30:00 ${marker}`,
+  };
+}
+
+/** The whole-column fail-closed text: designator-less, marker bait inside. */
+function unusableInstantText(marker: string): string {
+  return `2026-11-26 09:00:00 ${marker}`;
+}
+
 const BULK_SESSION_ID = 'ses_bulk';
 const BULK_BASE_MS = Date.parse('2026-11-27T00:00:00Z');
 const BULK_MODELS = ['llm-bulk-a', 'llm-bulk-b', 'llm-bulk-c'];
@@ -444,6 +582,8 @@ export interface ExpectedRow {
   idKind: 'natural' | 'derived';
   /** Whether the row's first and last activity fall on different local days. */
   straddlesMidnight?: boolean;
+  /** Exact stored instant (US-24 pins the REAL rows millisecond-for-millisecond). */
+  occurredAtUtc?: string;
 }
 
 export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
@@ -585,6 +725,27 @@ export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
     taskType: 'Uncategorised',
     idKind: 'natural',
   },
+  // --- US-24 AC-1/AC-2: the two REAL pins with their exact stored instants. --
+  [REAL_INSTANT_IDS.integral]: {
+    dayLocal: '2026-11-27',
+    inputTokens: 11,
+    outputTokens: 22,
+    promptCount: 2,
+    model: 'llm-pi',
+    taskType: 'Uncategorised',
+    idKind: 'natural',
+    occurredAtUtc: '2026-11-26T16:00:00.000Z',
+  },
+  [REAL_INSTANT_IDS.fractional]: {
+    dayLocal: '2026-11-26',
+    inputTokens: 12,
+    outputTokens: 24,
+    promptCount: 1,
+    model: 'llm-rho',
+    taskType: 'Uncategorised',
+    idKind: 'natural',
+    occurredAtUtc: '2026-11-26T15:59:59.400Z',
+  },
 };
 
 /** Rows the canonical window excludes or skips (never written). */
@@ -663,12 +824,45 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
       sessions.push(mkSession(id, { workingDirectory: AGENT_FIXTURE_DIRS.delta }));
     }
   }
+  if (options.withBadInstants === true) {
+    for (const id of BAD_INSTANT_SESSION_IDS) {
+      sessions.push(mkSession(id, { workingDirectory: AGENT_FIXTURE_DIRS.delta }));
+    }
+  }
+  if (options.withFirstBadInstant === true) {
+    sessions.push(mkSession('ses_bad_inst_first', { workingDirectory: AGENT_FIXTURE_DIRS.delta }));
+  }
   const usageRows: UsageSpec[] = USAGE_ROWS.slice();
   if (options.withBadRows === true) {
     usageRows.push(...BAD_ROWS);
   }
+  if (options.withBadInstants === true) {
+    usageRows.push(...badInstantRows(marker));
+  }
+  if (options.withFirstBadInstant === true) {
+    // Physically first: the lowest rowid, so the read loop meets it before any
+    // good row (the US-17 defect-2 scenario, now a skip).
+    usageRows.unshift(badFirstInstantRow(marker));
+  }
   const bulkRowsList = bulkRows(options.usageCount ?? 0);
   usageRows.push(...bulkRowsList);
+
+  // The rows the canonical window maps: the handcrafted set plus the bulk rows,
+  // never the opt-in drift or bad-instant rows. allInstantsUnusable rewrites
+  // every instant (copies — the module-level rows are shared between builds).
+  const unusable = (row: UsageSpec): UsageSpec => ({
+    ...row,
+    created: null,
+    updated: unusableInstantText(marker),
+    updatedReal: undefined,
+  });
+  let countable = USAGE_ROWS.concat(bulkRowsList);
+  if (options.allInstantsUnusable === true) {
+    for (const [index, row] of usageRows.entries()) {
+      usageRows[index] = unusable(row);
+    }
+    countable = USAGE_ROWS.map(unusable).concat(bulkRowsList.map(unusable));
+  }
 
   const db = new Database(dbPath);
   let decoyPath = '';
@@ -731,6 +925,18 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
        VALUES (@id, @sessionId, @model, @provider, @task, @input, @cached, @reasoning, @output,
                @requestCount, @created, @updated, @prompt, @response, @content, @summary, @note)`,
     );
+    // US-24: CAST pins REAL storage even for an integral value (an ordinary
+    // integer binding would store INTEGER, which the widened parser would
+    // accept for the wrong reason).
+    const insertUsageReal = db.prepare(
+      `INSERT INTO session_model_usage (id, session_id, model, provider, task, input_tokens,
+                                        cached_input_tokens, reasoning_input_tokens, output_tokens,
+                                        request_count, time_created, time_updated,
+                                        prompt, response, content, summary, note)
+       VALUES (@id, @sessionId, @model, @provider, @task, @input, @cached, @reasoning, @output,
+               @requestCount, @created, CAST(@updated AS REAL), @prompt, @response, @content,
+               @summary, @note)`,
+    );
 
     const writeAll = db.transaction(() => {
       for (const session of sessions) {
@@ -751,7 +957,7 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
 
       for (const row of usageRows) {
         const model = row.model === '<marker-in-model>' ? badParseModelText(marker) : row.model;
-        insertUsage.run({
+        const params = {
           id: row.id,
           sessionId: row.sessionId,
           model,
@@ -762,14 +968,19 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
           reasoning: idBinding(row.reasoning),
           output: idBinding(row.output),
           requestCount: idBinding(row.requestCount),
-          created: typeof row.created === 'number' ? BigInt(row.created) : row.created,
-          updated: typeof row.updated === 'number' ? BigInt(row.updated) : row.updated,
+          created: idBinding(row.created),
+          updated: idBinding(row.updated),
           prompt: contentText(marker, `prompt text for ${row.id ?? row.sessionId}`),
           response: contentText(marker, `response text for ${row.id ?? row.sessionId}`),
           content: contentText(marker, `content for ${row.id ?? row.sessionId}`),
           summary: contentText(marker, `summary for ${row.id ?? row.sessionId}`),
           note: contentText(marker, `usage note for ${row.id ?? row.sessionId}`),
-        });
+        };
+        if (row.updatedReal === true) {
+          insertUsageReal.run({ ...params, updated: row.updated });
+        } else {
+          insertUsage.run(params);
+        }
       }
 
       if (options.withOpencodeTables === true) {
@@ -778,7 +989,21 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
     });
     writeAll();
 
-    const counts = handcraftedCounts(USAGE_ROWS.concat(bulkRowsList));
+    const counts = handcraftedCounts(countable);
+    // Facts the successful runs must produce: only the fractional REAL pin is
+    // stored truncated; the unresolved tallies name the unresolvable-preferred
+    // rows this build physically wrote (the withBadRows pair included, whose
+    // run still aborts on the REAL-token row before the counters matter).
+    let expectedUnresolved = options.withBadRows === true ? 2 : 0;
+    if (options.withBadInstants === true) {
+      expectedUnresolved += 3;
+    }
+    if (options.withFirstBadInstant === true) {
+      expectedUnresolved += 1;
+    }
+    if (options.allInstantsUnusable === true) {
+      expectedUnresolved = usageRows.length;
+    }
     return {
       dbPath,
       decoyPath,
@@ -787,6 +1012,8 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
       inWindowRows: counts.inWindowRows,
       expectedSkipped: counts.expectedSkipped,
       expectedEvents: counts.expectedEvents,
+      expectedTruncated: options.allInstantsUnusable === true ? 0 : 1,
+      expectedUnresolved,
       opencodeMessages: options.withOpencodeTables === true ? OPENCODE_TABLE_COUNTS.messages : 0,
     };
   } finally {

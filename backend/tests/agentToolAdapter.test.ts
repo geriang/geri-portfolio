@@ -19,7 +19,9 @@ import { initActivitySchema, openActivityDb } from '../src/import/activityDb';
 import { loadTaskRulesConfig } from '../src/import/taskRules';
 import {
   AGENT_FIXTURE_MARKER,
+  BAD_INSTANT_IDS,
   CANONICAL_AGENT_WINDOW,
+  REAL_INSTANT_IDS,
   badParseModelText,
   writeAgentToolFixture,
 } from './fixtures/agentToolDb';
@@ -28,7 +30,10 @@ import { writeOpencodeFixture } from './fixtures/opencodeDb';
 /**
  * US-17 adapter tests: schema resolution and fail-closed errors, the
  * column-list query, copy-before-read (ADR-6) and the read-only guarantee
- * (AC-5), and the drift rows failing loudly (AC-5).
+ * (AC-5). US-24 re-expresses the instant-drift rows of the last section as
+ * skip-with-signal (an unresolvable instant tallies
+ * `unresolvedInstantCount` and the run continues) and adds the whole-column
+ * fail-closed rule; other-column drift (REAL tokens) still fails loudly.
  */
 
 interface MockOpen {
@@ -515,13 +520,15 @@ describe('copy-before-read (ADR-6, AC-9)', () => {
 });
 
 /* ------------------------------------------------------------------ *
- * Drift rows fail loudly (AC-5)
+ * Unresolvable instants skip with a signal; other-column drift fails loudly
+ * (US-24 AC-3/AC-4, US-17 AC-5 for the token/model cases).
  * ------------------------------------------------------------------ */
-describe('malformed rows in the window fail loudly (AC-5)', () => {
+describe('instant and token drift in the window (AC-5 / US-24)', () => {
   /**
-   * One drift row per database: rows are read in rowid order and the first
-   * malformed row aborts the run, so each drift kind needs its own file to be
-   * able to name its own row and column.
+   * One drift row per database: rows are read in rowid order and a drift row in
+   * a non-instant column aborts the run, so those drift kinds need their own
+   * file to name their own row and column. US-24 instant drift does not abort —
+   * it skips and tallies — but keeping one drift per file stays clean.
    */
   function driftDb(name: string, bad: { id: string; column: string; value: unknown }): string {
     const dir = path.join(tmpDir, `drift-${name}`);
@@ -577,6 +584,14 @@ describe('malformed rows in the window fail loudly (AC-5)', () => {
   const run = (dbFile: string) =>
     adapterFor(dbFile).readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
 
+  /** Read through ONE adapter instance so its counters survive the call. */
+  const runWith = (dbFile: string) => {
+    const adapter = adapterFor(dbFile);
+    const read = () =>
+      adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
+    return { adapter, read };
+  };
+
   function messageFrom(dbFile: string): string {
     try {
       run(dbFile);
@@ -586,12 +601,40 @@ describe('malformed rows in the window fail loudly (AC-5)', () => {
     throw new Error(`expected ${dbFile} to fail the run`);
   }
 
-  test('epoch seconds in an instant column aborts the run', () => {
+  test('epoch seconds in an instant column skips the row and tallies (US-24)', () => {
     const dbFile = driftDb('seconds', { id: 'u_bad_seconds', column: 'time_updated', value: 1_770_000_000 });
-    expect(() => run(dbFile)).toThrow(AgentToolAdapterError);
-    expect(messageFrom(dbFile)).toMatch(
-      /usage row u_bad_seconds in "session_model_usage": time_updated: epoch value looks like seconds, not milliseconds/,
-    );
+    const { adapter, read } = runWith(dbFile);
+    const records = read();
+    // The good row imports; the drift row is skipped, never stored.
+    expect(records.map((record) => record.sourceId)).toEqual(['good']);
+    expect(records.some((record) => record.sourceId === 'u_bad_seconds')).toBe(false);
+    expect(adapter.unresolvedInstantCount).toBe(1);
+    expect(adapter.instantTruncationCount).toBe(0);
+    // Reset per call: a second read does not double-count the same row.
+    read();
+    expect(adapter.unresolvedInstantCount).toBe(1);
+  });
+
+  test('an epoch-seconds value WITH a fraction skips too (u_bad_i_seconds shape)', () => {
+    const dbFile = driftDb('seconds-frac', {
+      id: 'u_bad_i_seconds',
+      column: 'time_updated',
+      value: 1_770_000_000.5,
+    });
+    const { adapter, read } = runWith(dbFile);
+    expect(read().map((record) => record.sourceId)).toEqual(['good']);
+    expect(adapter.unresolvedInstantCount).toBe(1);
+  });
+
+  test('a BLOB instant skips the row naming value type object (US-24)', () => {
+    const dbFile = driftDb('blob', {
+      id: 'u_bad_i_blob',
+      column: 'time_updated',
+      value: Buffer.from('not-an-instant'),
+    });
+    const { adapter, read } = runWith(dbFile);
+    expect(read().map((record) => record.sourceId)).toEqual(['good']);
+    expect(adapter.unresolvedInstantCount).toBe(1);
   });
 
   test('a REAL token value aborts the run and names the row and column', () => {
@@ -605,24 +648,30 @@ describe('malformed rows in the window fail loudly (AC-5)', () => {
     expect(message).toContain('input_tokens must be an integer >= 0, got number');
   });
 
-  test('an instant without a UTC designator aborts the run', () => {
+  test('an instant without a UTC designator skips the row and tallies (US-24)', () => {
     const dbFile = driftDb('no-designator', {
       id: 'u_bad_no_designator',
       column: 'time_updated',
       value: '2026-11-26 11:00:00',
     });
-    expect(messageFrom(dbFile)).toMatch(
-      /usage row u_bad_no_designator in "session_model_usage": time_updated: expected an ISO-8601 instant with a UTC designator/,
-    );
+    const { adapter, read } = runWith(dbFile);
+    const records = read();
+    expect(records.map((record) => record.sourceId)).toEqual(['good']);
+    expect(adapter.unresolvedInstantCount).toBe(1);
+    // The unresolvable value is stored nowhere the run can reach: no record,
+    // no thrown error (the run succeeds) — AC-4's skip-path half.
+    expect(JSON.stringify(records)).not.toContain('2026-11-26 11:00:00');
   });
 
-  test('the whole opt-in drift fixture aborts, naming rows only (NFR-5)', () => {
+  test('the whole opt-in drift fixture still aborts — on the REAL-token row (NFR-5)', () => {
     const dir = path.join(tmpDir, 'bad-rows');
     const { dbPath } = writeAgentToolFixture({ dir, withBadRows: true });
     const message = messageFrom(dbPath);
-    // The rows are appended in a fixed order, so the seconds drift is the first
-    // one the run meets; it names the row and never echoes a value.
-    expect(message).toContain('usage row u_bad_seconds');
+    // US-24: the epoch-seconds and designator-less rows are now skipped rows;
+    // the first drift the run still meets is the REAL input_tokens row. It
+    // names the row and never echoes a value.
+    expect(message).toContain('usage row u_bad_real_token');
+    expect(message).toContain('input_tokens must be an integer >= 0, got number');
     expect(message).not.toContain(AGENT_FIXTURE_MARKER);
   });
 
@@ -640,9 +689,10 @@ describe('malformed rows in the window fail loudly (AC-5)', () => {
         'VALUES (?,?,?,?,?,?)',
     );
     insert.run('good', 's1', 'llm-x', 1, 2, '2026-11-26T10:00:00Z');
-    // Rows whose token figures would fail mapping, but whose instant puts them
-    // outside the window: they are window-checked before mapping, so they are
-    // skipped instead of poisoning every later run.
+    // Rows whose token figures would fail mapping, but whose (resolvable)
+    // instant puts them outside the window: the window test runs on the
+    // resolved instant before mapping, so they are skipped instead of
+    // poisoning every later run.
     insert.run('ancient', 's2', 'llm-x', 1.5, 4, '2020-01-01T00:00:00Z');
     insert.run('future', 's3', 'llm-x', 2.5, 6, '2030-01-01T00:00:00Z');
     db.close();
@@ -676,7 +726,7 @@ describe('malformed rows in the window fail loudly (AC-5)', () => {
     expect(message).not.toContain(AGENT_FIXTURE_MARKER);
   });
 
-  test('a malformed instant fails loudly whatever the window (a bad time is drift)', () => {
+  test('an unresolvable instant is skipped whatever the window (US-24 replaces the promise)', () => {
     const dir = path.join(tmpDir, 'bad-instant-out-of-window');
     fs.mkdirSync(dir, { recursive: true });
     const dbFile = path.join(dir, 'out.db');
@@ -693,6 +743,114 @@ describe('malformed rows in the window fail loudly (AC-5)', () => {
     insert.run('ancient', 's2', 'llm-x', 3, 4, '2020-01-01 00:00:00');
     db.close();
 
-    expect(messageFrom(dbFile)).toContain('usage row ancient');
+    // The US-17 promise ("window-checked before mapping") is replaced, not
+    // patched: resolution precedes the window test, and the unresolvable row is
+    // skipped with the same tally at ANY window — it can no longer break a run.
+    for (const window of [
+      CANONICAL_AGENT_WINDOW,
+      { sinceUtc: '2019-01-01T00:00:00Z', untilUtc: '2031-01-01T00:00:00Z' },
+    ]) {
+      const adapter = adapterFor(dbFile);
+      const records = adapter.readEvents(window.sinceUtc, window.untilUtc);
+      expect(records.map((record) => record.sourceId)).toContain('good');
+      expect(records.map((record) => record.sourceId)).not.toContain('ancient');
+      expect(adapter.unresolvedInstantCount).toBe(1);
+    }
+  });
+
+  test('the canonical REAL pins: one truncated yield, zero unresolved (AC-1 yield layer)', () => {
+    const dir = path.join(tmpDir, 'real-pins');
+    const { dbPath } = writeAgentToolFixture({ dir });
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    const ids = records.map((record) => record.sourceId);
+    expect(ids).toContain(REAL_INSTANT_IDS.integral);
+    expect(ids).toContain(REAL_INSTANT_IDS.fractional);
+    expect(adapter.instantTruncationCount).toBe(1); // only the fractional pin
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    // Reset per call for BOTH instant counters (design test-strategy row):
+    // a second read does not accumulate the same truncated row.
+    adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
+    expect(adapter.instantTruncationCount).toBe(1);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+  });
+
+  test('an empty usage table keeps the US-17 success-with-0 behaviour (fail-closed guard)', () => {
+    // The whole-column rule requires unresolvedInstantCount > 0, so a table
+    // with no rows at all stays a success, not a failure (error-table row
+    // "Empty usage table (0 rows)").
+    const dir = path.join(tmpDir, 'empty-table');
+    const { dbPath } = writeAgentToolFixture({ dir });
+    const writer = new Database(dbPath);
+    writer.exec('DELETE FROM session_model_usage;');
+    writer.close();
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toEqual([]);
+    expect(adapter.unresolvedInstantCount).toBe(0);
+    expect(adapter.instantTruncationCount).toBe(0);
+  });
+
+  test('withBadInstants: all three skip, every other row imports (AC-3)', () => {
+    const dir = path.join(tmpDir, 'with-bad-instants');
+    const info = writeAgentToolFixture({ dir, withBadInstants: true });
+    const adapter = adapterFor(info.dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toHaveLength(info.expectedEvents);
+    expect(adapter.unresolvedInstantCount).toBe(info.expectedUnresolved);
+    expect(adapter.instantTruncationCount).toBe(info.expectedTruncated);
+    // Skipped via the instant tally, not the model-skip tally: only u_rollup.
+    expect(adapter.skippedRowCount).toBe(1);
+    const ids = records.map((record) => record.sourceId);
+    for (const bad of Object.values(BAD_INSTANT_IDS)) {
+      expect(ids).not.toContain(bad);
+    }
+  });
+
+  test('withFirstBadInstant: the physically first row cannot block the run (AC-3)', () => {
+    const dir = path.join(tmpDir, 'with-first-bad');
+    const info = writeAgentToolFixture({ dir, withFirstBadInstant: true });
+    const adapter = adapterFor(info.dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toHaveLength(info.expectedEvents);
+    expect(adapter.unresolvedInstantCount).toBe(1);
+    expect(records.map((record) => record.sourceId)).not.toContain(BAD_INSTANT_IDS.first);
+  });
+
+  test('allInstantsUnusable: the whole-column rule fails closed, counts and types only (AC-3)', () => {
+    const dir = path.join(tmpDir, 'all-instants-unusable');
+    const info = writeAgentToolFixture({ dir, allInstantsUnusable: true });
+    let message = '';
+    let thrown: unknown;
+    try {
+      adapterFor(info.dbPath).readEvents(
+        CANONICAL_AGENT_WINDOW.sinceUtc,
+        CANONICAL_AGENT_WINDOW.untilUtc,
+      );
+    } catch (err) {
+      thrown = err;
+      message = (err as Error).message;
+    }
+    expect(thrown).toBeInstanceOf(AgentToolAdapterError);
+    expect(message).toContain(
+      'usage table "session_model_usage": no row carried a resolvable instant',
+    );
+    expect(message).toContain(`(${info.usageRows} of ${info.usageRows} rows had an unusable value`);
+    expect(message).toContain('types: string(len');
+    // Never a value, never the marker the unusable instants carry inside.
+    expect(message).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(message).not.toContain('2026-11-26 09:00:00');
   });
 });

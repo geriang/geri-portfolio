@@ -10,9 +10,10 @@ import {
   SessionRow,
   UsageField,
   UsageRow,
+  describeInstantValue,
   describeRow,
   mapRow,
-  resolveInstant,
+  resolveInstantParts,
 } from './agentToolMap';
 import { AGENT_TOOL } from './agentToolMap';
 
@@ -308,6 +309,18 @@ export class AgentToolAdapter implements ToolAdapter {
   promptCountDefaultCount = 0;
   skippedRowCount = 0;
   straddleRowCount = 0;
+  /**
+   * US-24: rows READ (pre-window) whose preferred instant was unresolvable —
+   * skipped, tallied, stored nowhere. Window-independent, because it powers the
+   * whole-column fail-closed rule at every window width.
+   */
+  unresolvedInstantCount = 0;
+  /**
+   * US-24: yielded rows whose instant was truncated toward zero. Counted from
+   * the merged map, so a row a later row merges away is not counted twice
+   * (US-17 Deviation-4 precedent).
+   */
+  instantTruncationCount = 0;
 
   private readonly options: AgentToolAdapterOptions;
 
@@ -327,6 +340,8 @@ export class AgentToolAdapter implements ToolAdapter {
     this.promptCountDefaultCount = 0;
     this.skippedRowCount = 0;
     this.straddleRowCount = 0;
+    this.unresolvedInstantCount = 0;
+    this.instantTruncationCount = 0;
 
     const copy = copySourceDatabase(this.options.sourceDbPath, {
       tempRootHint: this.options.tempRootHint,
@@ -353,16 +368,25 @@ export class AgentToolAdapter implements ToolAdapter {
       // row merges away is not counted twice.
       const bySourceId = new Map<string, RawUsageRecord>();
       const signalsBySourceId = new Map<string, MappedRow>();
+      let rowsRead = 0;
+      let resolvedRowsRead = 0;
+      const unresolvedTypes = new Set<string>();
       for (const raw of db.prepare(sql).iterate() as Iterable<Record<string, unknown>>) {
+        rowsRead += 1;
         const { row, session } = splitRow(raw);
-        // Window check first: an out-of-window row is never mapped, so one
-        // malformed row outside the window cannot break every future run.
-        let at: number;
+        // Resolve the instant FIRST (US-24): an unresolvable one is a skip with
+        // a numeric tally — nothing is thrown or stored for it, so no malformed
+        // value can be reached by the window check or reach any later artifact.
+        let parts;
         try {
-          at = Date.parse(resolveInstant(row));
-        } catch (err) {
-          throw this.rowError(schema.usageTable, row, err);
+          parts = resolveInstantParts(row);
+        } catch {
+          this.unresolvedInstantCount += 1;
+          unresolvedTypes.add(describeInstantValue(row));
+          continue;
         }
+        resolvedRowsRead += 1;
+        const at = Date.parse(parts.iso);
         if (at < since || at >= until) {
           continue;
         }
@@ -370,6 +394,7 @@ export class AgentToolAdapter implements ToolAdapter {
         try {
           mapped = mapRow(row, session, rulesConfig);
         } catch (err) {
+          // Other-column drift (a REAL token, a bad count) still fails loudly.
           throw this.rowError(schema.usageTable, row, err);
         }
         if (mapped === null) {
@@ -380,6 +405,16 @@ export class AgentToolAdapter implements ToolAdapter {
         // Last row read wins, matching the documented derived-id merge limit.
         bySourceId.set(mapped.record.sourceId, mapped.record);
         signalsBySourceId.set(mapped.record.sourceId, mapped);
+      }
+      // A single bad instant is drift; not ONE resolvable instant in a non-empty
+      // usage table is a broken contract, and stays loud (0 rows, run failed).
+      // The message names the table, the counts and value TYPES only (NFR-5).
+      if (rowsRead > 0 && resolvedRowsRead === 0 && this.unresolvedInstantCount > 0) {
+        throw new AgentToolAdapterError(
+          `usage table "${schema.usageTable}": no row carried a resolvable instant ` +
+            `(${this.unresolvedInstantCount} of ${rowsRead} rows had an unusable value; ` +
+            `types: ${[...unresolvedTypes].join(', ')})`,
+        );
       }
       // The signals describe the rows the run actually yielded, so a row that a
       // later (session, model) row merges away is counted once, not twice.
@@ -392,6 +427,9 @@ export class AgentToolAdapter implements ToolAdapter {
         }
         if (mapped.straddlesMidnight) {
           this.straddleRowCount += 1;
+        }
+        if (mapped.instantTruncated) {
+          this.instantTruncationCount += 1;
         }
       }
       return [...bySourceId.values()];
