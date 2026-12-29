@@ -12,6 +12,7 @@ Status: approved
 - ADR: ADR-3 (accepted — adapter contract, one-line numeric summary + exit code); ADR-6 (**proposed** — copy-before-read unchanged; the AC-7 re-run uses a copy).
 - Supersedes (via the paired update of `docs/design/US-17-agent-tool-adapter.md`): that design's §"Row mapping" instant row (the `TEXT|INTEGER` contract and the "window-checked before mapping" promise), its two instant rows of §"Error handling and edge cases", and its adapter signal set and fixture contract rows named below.
 - **Widened by US-25 (2026-12-29)**: this design's numeric instant contract, its signal set and its fixture contract gain the epoch-seconds band and a third drift signal. Those sections are marked US-25 and are **approved by the owner 2026-12-29** (paired spec: `docs/specs/us-25-agent-tool-epoch-seconds.md`); everything else in this file keeps the approval the owner gave it on 2026-12-28.
+- **Widened by US-26 (2026-12-29)**: this design's step-4 merge (last-read-wins), its adapter signal set and the `ImportRunSummary`/`summaryLine` suffix set gain the widened derived-id basis, the `foldMapped` aggregation fold and a fourth success-only counter. Those sections are marked US-26 and are **approved by the owner 2026-12-29** (normative in `docs/design/US-26-agent-tool-event-grain.md`, paired spec: `docs/specs/us-26-agent-tool-event-grain.md`); everything else in this file keeps the approval it already carries.
 - Defect provenance: `docs/specs/us-17-agent-tool-adapter.md` §Progress log, the 2026-12-28 owner-run entries (defect 1: live `time_updated` is a non-integer number; defect 2: `resolveInstant` runs at `agentToolAdapter.ts:362` before the window comparison at `366-368`, so one malformed instant aborts every run at every window width).
 
 ## Analysis
@@ -203,6 +204,12 @@ export class AgentToolAdapter implements ToolAdapter {
    */
   instantRescaleCount = 0;
 
+  /** US-26 (approved by the owner 2026-12-29; normative in
+   * docs/design/US-26-agent-tool-event-grain.md): rows folded into an
+   * earlier same-basis row this run; reset at the top of readEvents like
+   * the other six counters. */
+  foldedRowCount = 0;
+
   /**
    * readEvents loop, in order per row (rowid ASC):
    *  1. parts = resolveInstantParts(row)
@@ -212,6 +219,10 @@ export class AgentToolAdapter implements ToolAdapter {
    *  3. mapped = mapRow(...)  catch -> throw rowError(...)   // other-column drift still fails loudly
    *     mapped === null (no model) -> skippedRowCount += 1; continue
    *  4. bySourceId/signalsBySourceId merge, last read wins (unchanged)
+   *     US-26 (2026-12-29, approved by the owner; normative in
+   *     docs/design/US-26-agent-tool-event-grain.md): on a key collision the
+   *     held entry becomes foldMapped(held, mapped) (from agentToolMap) and
+   *     foldedRowCount += 1 instead of last-read-wins replacing it
    * after the loop:
    *  5. rowsRead > 0 && resolvedRowsRead === 0 && unresolvedInstantCount > 0
    *     -> throw new AgentToolAdapterError(`usage table "<t>": no row carried a resolvable instant ` +
@@ -234,6 +245,10 @@ export interface ImportRunSummary {
   instantsTruncated: number;
   /** US-25: summed adapter instantRescaleCount (0 for adapters without the counter). */
   instantsRescaled: number;
+  /** US-26 (approved by the owner 2026-12-29; normative in
+   * docs/design/US-26-agent-tool-event-grain.md): summed adapter
+   * foldedRowCount (0 for adapters without the counter). */
+  rowsFolded: number;
 }
 // success path only, alongside the existing modelFallbacks sum.
 
@@ -244,6 +259,10 @@ export interface ImportRunSummary {
 // guard is `(summary.<field> ?? 0) > 0`, so a run with no rescaled row prints no
 // third instant suffix at all). The opencode run carries none of the three and
 // its line stays byte-identical (tests/cli.test.ts unmodified).
+// US-26 (approved by the owner 2026-12-29; normative in
+// docs/design/US-26-agent-tool-event-grain.md) appends a fourth success-only
+// `> 0`-only suffix ` rows_folded=<n>` after all three, same guard shape;
+// pre-US-26 prefixes of the line stay byte-identical.
 ```
 
 ### Fixture contract delta (`backend/tests/fixtures/agentToolDb.ts`)
@@ -469,7 +488,7 @@ No state-diagram delta: `import_run` keeps the US-3 `running → success|failed`
 | Marker inside a skipped/truncated/rescaled row's instant | appears in no DB byte (incl. `-wal`/`-shm`), `import_run.error`, thrown message, stdout or stderr; skip paths store and log nothing; fail-closed error names types only; the rescale path stores only the derived instant | import test byte scan (AC-4, US-25 AC-5) |
 | Re-run / overlapping window over truncated REAL rows or rescaled epoch-seconds rows | `COUNT(*)` and per-day `GROUP BY day_local` `SUM`s change by 0 (truncation and scaling are deterministic, so the derived instant and therefore the merge key are stable) | import snapshot test (AC-5, US-25 AC-6) |
 | opencode runs (no new counters on that adapter) | success summary line byte-identical; `tests/cli.test.ts` unmodified | US-3 suite as regression gate (AC-6, US-25 AC-7) |
-| Instant signal naming consistency | the three counters are reset at the top of `readEvents` like the existing four; the CLI prints them only on success and only when > 0, in the order unresolved, truncated, rescaled | adapter test reset assertion + CLI test |
+| Instant signal naming consistency | the three counters are reset at the top of `readEvents` like the existing four; the CLI prints them only on success and only when > 0, in the order unresolved, truncated, rescaled. **US-26 (approved by the owner 2026-12-29):** the fold counter joins the same reset convention and prints as the fourth suffix, ` rows_folded=<n>`, after all three | adapter test reset assertion + CLI test |
 
 ## Security and privacy
 
@@ -513,4 +532,5 @@ none. The story widens a value contract inside the "Tool adapters" component and
 | Change | Reason |
 |---|---|
 | Initial version | US-24 design from the approved story, the merged US-17 code/tests, the 2026-12-28 owner-run record (defects 1–2), sprint-5's start-gate semantics; owner decisions this design pass: parts-returning parser with a delegating facade, and two optional numeric stdout suffixes for reportability |
+| US-26 update 2026-12-29 (header pointer; adapter signal set gains `foldedRowCount`; `readEvents` step-4 fold note; `ImportRunSummary.rowsFolded` + `summaryLine` fourth-suffix note; risk-table counter-ordering row) | Sprint-6 start gate for `docs/product/stories/US-26-agent-tool-event-grain.md`: the owner's 2026-12-28 record (reproduced in `docs/product/sprints/sprint-6.md`) showed 29/31 source rows collapsing to 9/13 `(session, model)` pairs because this design's derived-id grain merged distinct events and last-read-wins discarded the rest. The owner chose the finer-grain route; the widened basis, the fold rules and the new counter are normative in `docs/design/US-26-agent-tool-event-grain.md`. **These US-26 sections are approved by the owner 2026-12-29**; the paired spec is `docs/specs/us-26-agent-tool-event-grain.md` |
 | US-25 update 2026-12-29 (§Design interfaces: parser contract, `InstantParts`, `MappedRow`, adapter signal set, `ImportRunSummary`/`summaryLine`; new §Decisions fixed by this design pass D-1…D-4; §Fixture contract delta items 2–6; §Patterns two new rows; sequence, activity and class diagrams; §Error handling and §Test strategy rows) | Sprint-5 start gate for `docs/product/stories/US-25-agent-tool-epoch-seconds.md`: the owner's 2026-12-29 AC-7 host pass recorded (in `docs/product/sprints/sprint-5.md` §Manual gate records and `docs/specs/us-24-agent-tool-instant-import.md`) that BOTH live deployments store their instants as fractional epoch **seconds**, a shape this design's contract refuses by design, so every row was skipped and the run failed closed. The owner chose magnitude-based unit detection, a rescale signal of its own and a closing host pass over both copies; the threshold constants, counter names, suffix ordering and the fractional-row tally were delegated to this update. **These US-25 sections are approved by the owner 2026-12-29**; the paired spec is `docs/specs/us-25-agent-tool-epoch-seconds.md`. US-25/AC-9's record (both copies) is the one that moves US-17/AC-8 off FAILED, superseding this design's AC-7 for that purpose |
