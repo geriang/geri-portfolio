@@ -28,9 +28,22 @@ import {
 export interface DayDetailsPanelProps {
   readonly detail: DayDetail | null;
   readonly onUnpin: () => void;
+  /**
+   * US-10 (design Patterns, screen OQ-U10-5): false in the commit a
+   * filter action produced, so the panel never double-announces with
+   * the section's single polite filter region. Optional with the
+   * shipped default — the same owner-adopted optional-parameter posture
+   * as ActivityGrid's measure?/scrollRef? — absent ⇔ the US-7 shipped
+   * aria-live="polite"; the section always passes live={!muted}.
+   */
+  readonly live?: boolean;
 }
 
-export function DayDetailsPanel({ detail, onUnpin }: DayDetailsPanelProps): React.JSX.Element {
+export function DayDetailsPanel({
+  detail,
+  onUnpin,
+  live = true,
+}: DayDetailsPanelProps): React.JSX.Element {
   const stats: Array<{ label: string; value: string }> =
     detail === null
       ? []
@@ -48,7 +61,11 @@ export function DayDetailsPanel({ detail, onUnpin }: DayDetailsPanelProps): Reac
         ];
 
   return (
-    <section className="activity-panel" aria-label={DAY_DETAILS_LABEL} aria-live="polite">
+    <section
+      className="activity-panel"
+      aria-label={DAY_DETAILS_LABEL}
+      aria-live={live ? 'polite' : 'off'}
+    >
       {/* One head in every state (flex row: day/prompt left, close right). */}
       <div className="activity-panel-head">
         {detail === null ? (

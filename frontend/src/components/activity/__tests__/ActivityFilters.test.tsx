@@ -12,6 +12,9 @@ import { render, fireEvent, waitFor } from '@testing-library/react';
 import ActivitySection from '../ActivitySection';
 import { FilterToolbar, MODEL_SELECT_ID, TASK_SELECT_ID } from '../FilterToolbar';
 import { ActiveFilterChips } from '../ActiveFilterChips';
+import { NoMatchNotice } from '../NoMatchNotice';
+import { DayDetailsPanel } from '../DayDetailsPanel';
+import type { DayDetail } from '../dayDetails';
 import { UNFILTERED } from '../activityFilter';
 import type { FilterState } from '../activityFilter';
 import { parseActivityPayload } from '../activityTypes';
@@ -23,8 +26,10 @@ import {
 } from '../__fixtures__/activityFixture';
 import {
   ACTIVE_FILTERS_LIST,
+  CLEAR_FILTERS,
   FILTER_ALL,
   MODEL_FIELD_LABEL,
+  NO_MATCH_MESSAGE,
   TASK_FIELD_LABEL,
 } from '../activityCopy';
 
@@ -273,6 +278,67 @@ describe('AC-7 (UI-8): R-C chips name the active filters and clear one dimension
     expect(suppressed.container.querySelectorAll('button.activity-clear-filters')).toHaveLength(0);
     // the chips still name both filters while the notice owns the Clear
     expect(suppressed.container.querySelectorAll('li.activity-chip')).toHaveLength(2);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 6 (R-M + panel live prop): the mount-pinned live-region
+ * postures. A filter action mounts the notice SILENT (the section's
+ * single region carries the news, §8.7); a US-11 Retry settle mounts
+ * it LIVE; the role never flips afterwards. The day-details panel
+ * takes its aria-live from the section's one-shot muted flag.
+ * ------------------------------------------------------------------ */
+describe('AC-6 / AC-7 (UI-7 posture, UI-9): mount-pinned live regions', () => {
+  test('the notice reads the §9 no-match message with one working Clear filters button', () => {
+    const onClear = jest.fn();
+    const { container } = render(<NoMatchNotice live={false} onClear={onClear} />);
+    const notice = container.querySelector('.activity-notice--info');
+    expect(notice).not.toBeNull();
+    expect(notice?.textContent).toBe('No activity matches these filters.Clear filters');
+    expect(notice?.querySelector('p')?.textContent).toBe(NO_MATCH_MESSAGE);
+    expect(notice?.querySelector('[aria-hidden="true"]')).not.toBeNull(); // decorative icon
+    const clear = notice?.querySelector('button.activity-clear-filters');
+    expect(clear?.textContent).toBe(CLEAR_FILTERS);
+    fireEvent.click(clear as HTMLButtonElement);
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  test('filter-mounted notice carries NO role; Retry-mounted notice carries role="status"', () => {
+    const silent = render(<NoMatchNotice live={false} onClear={jest.fn()} />);
+    expect(silent.container.querySelector('.activity-notice--info')?.getAttribute('role')).toBeNull();
+    const loud = render(<NoMatchNotice live={true} onClear={jest.fn()} />);
+    expect(loud.container.querySelector('.activity-notice--info')?.getAttribute('role')).toBe(
+      'status',
+    );
+  });
+
+  test('the role is pinned at mount — later live changes never flip it', () => {
+    const view = render(<NoMatchNotice live={false} onClear={jest.fn()} />);
+    view.rerender(<NoMatchNotice live={true} onClear={jest.fn()} />);
+    expect(view.container.querySelector('.activity-notice--info')?.getAttribute('role')).toBeNull();
+    const other = render(<NoMatchNotice live={true} onClear={jest.fn()} />);
+    other.rerender(<NoMatchNotice live={false} onClear={jest.fn()} />);
+    expect(other.container.querySelector('.activity-notice--info')?.getAttribute('role')).toBe(
+      'status',
+    );
+  });
+
+  test('the panel renders aria-live="off" on demand and keeps the shipped "polite" default', () => {
+    const detail: DayDetail = {
+      day: '2026-12-21',
+      isEmpty: false,
+      inputTokens: 4000,
+      outputTokens: 6000,
+      prompts: 60,
+      models: ['example/Model-A'],
+      taskTypes: ['Coding/implementation'],
+    };
+    const muted = render(<DayDetailsPanel detail={detail} onUnpin={jest.fn()} live={false} />);
+    expect(muted.container.querySelector('.activity-panel')?.getAttribute('aria-live')).toBe('off');
+    const shipped = render(<DayDetailsPanel detail={detail} onUnpin={jest.fn()} />);
+    expect(shipped.container.querySelector('.activity-panel')?.getAttribute('aria-live')).toBe(
+      'polite',
+    );
   });
 });
 
