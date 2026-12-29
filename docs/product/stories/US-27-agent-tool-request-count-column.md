@@ -1,6 +1,6 @@
 # US-27: Normalise the Agent-tool request-count column (api_call_count)
 
-Status: draft
+Status: approved
 
 ## Story
 

@@ -1,6 +1,6 @@
 # US-26: Review the Agent-tool (session, model) event grain
 
-Status: draft
+Status: approved
 
 ## Story
 
