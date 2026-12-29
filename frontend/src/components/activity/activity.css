@@ -1298,3 +1298,308 @@
     display: none;
   }
 }
+
+/* ================================================================== *
+ * US-10 — R-F filter block, R-C chip band, R-M info notice (US-10
+ * screen Geometry tables; derivations registered in tokenPurity.test).
+ * Reserved heights are identical across every state (loading, ready,
+ * filtered, no-match, zero payload) — the no-shift convention; the
+ * notice's +80/+84/+109/+113 px growth is the one user-initiated
+ * change (US-12 table-open precedent).
+ * ================================================================== */
+
+/* R-F: stacked pair 2 × (label 21 + 4 + select) + row gap 16 + 2 px
+   ring room → 150 px fine / 158 px coarse below 640 px; from 640 px
+   the two fields share one row → 69 px fine / 73 px coarse. Declared
+   coarse-after-narrow so the (min-width × pointer) pairs resolve as
+   the screen's Responsive table states. */
+.activity-filter-block {
+  box-sizing: border-box;
+  width: 100%;
+  height: 150px;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+@media (pointer: coarse) {
+  .activity-filter-block {
+    height: 158px;
+  }
+}
+@media (min-width: 640px) {
+  .activity-filter-block {
+    height: 69px;
+    flex-direction: row;
+  }
+}
+@media (min-width: 640px) and (pointer: coarse) {
+  .activity-filter-block {
+    height: 73px;
+  }
+}
+
+/* Two equal columns from 640 px; min-width 0 lets the native control
+   ellipsise long names instead of pushing the card width. */
+.activity-filter-field {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* §8.6 field label: sm muted on the text line (meter-line precedent). */
+.activity-filter-label {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-muted);
+  margin: 0;
+}
+
+/* §5 Select: 40 px coarse 44 px, 1 px borderStrong, radius.md 6 px,
+   fill surface, padding-inline spacing.3, native arrow kept; dark
+   color-scheme so the native dropdown matches the dark card. */
+.activity-filter-select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 6px;
+  background-color: var(--a-surface);
+  color: var(--a-text);
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color-scheme: dark;
+}
+@media (pointer: coarse) {
+  .activity-filter-select {
+    height: 44px;
+  }
+}
+.activity-filter-select:hover {
+  border-color: var(--a-primary-hover);
+}
+.activity-filter-select:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+/* §5 disabled (empty dimension list, zero payload): text-disabled. */
+.activity-filter-select:disabled {
+  color: var(--a-text-disabled);
+  border-color: var(--a-border);
+  cursor: default;
+}
+
+/* R-C: reserved-but-empty while no filter is active (OQ-U10-2). From
+   768 px chips and Clear share one row → Clear 40 + 2×2 = 44 px fine
+   / 48 px coarse; below, the chips take their own line and Clear
+   wraps under them → 24 + 8 + 40 + 2×2 = 76 px / 100 px coarse. */
+.activity-chip-band {
+  box-sizing: border-box;
+  width: 100%;
+  height: 76px;
+  padding: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+@media (pointer: coarse) {
+  .activity-chip-band {
+    height: 100px;
+  }
+}
+@media (min-width: 768px) {
+  .activity-chip-band {
+    height: 44px;
+    flex-wrap: nowrap;
+  }
+}
+@media (min-width: 768px) and (pointer: coarse) {
+  .activity-chip-band {
+    height: 48px;
+  }
+}
+
+.activity-chip-list {
+  box-sizing: border-box;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* §5 Filter chip: pill 9999 px on the raised surface, 24 px fine
+   (WCAG 2.2 minimum target) / 44 px coarse, one ellipsised line. */
+.activity-chip {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  background-color: var(--a-raised);
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+@media (pointer: coarse) {
+  .activity-chip {
+    height: 44px;
+  }
+}
+.activity-chip-label {
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The x: square 24/44, transparent, no border; §5 hover highlights
+   text and icon in primaryHover; the ring sits on the button. */
+.activity-chip-remove {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--a-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .activity-chip-remove {
+    width: 44px;
+    height: 44px;
+  }
+}
+.activity-chip-remove-icon {
+  width: 16px;
+  height: 16px;
+}
+@media (pointer: coarse) {
+  .activity-chip-remove-icon {
+    width: 20px;
+    height: 20px;
+  }
+}
+.activity-chip-remove:hover {
+  color: var(--a-primary-hover);
+}
+.activity-chip-remove:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+
+/* §5 Button (secondary) — the stock Retry button reused verbatim for
+   Clear filters (band and notice alike). */
+.activity-clear-filters {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--a-border-strong);
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--a-text);
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .activity-clear-filters {
+    height: 44px;
+  }
+}
+.activity-clear-filters:hover {
+  border-color: var(--a-primary-hover);
+  color: var(--a-primary-hover);
+}
+.activity-clear-filters:focus-visible {
+  outline: 2px solid var(--a-focus-ring);
+  outline-offset: 2px;
+}
+/* ≥ 768 px one row: chips at the row start, Clear at the row end. */
+@media (min-width: 768px) {
+  .activity-chip-band > .activity-clear-filters {
+    margin-left: auto;
+  }
+}
+/* < 768 px: the chips own their line (each half-width minus half the
+   gap so two fit side by side) and Clear starts the second line. */
+@media (max-width: 767px) {
+  .activity-chip-band > .activity-chip-list {
+    flex-basis: 100%;
+  }
+  .activity-chip {
+    max-width: calc(50% - 4px);
+  }
+}
+
+/* R-M: the in-flow sibling beneath the grid block (screen position) —
+   NOT the absolute centred UnavailableNotice overlay, so every base
+   .activity-notice positioning property is reset here. Growth (fine,
+   ≥ 640 px): max(21 text, 40 button) + 2×12 padding + 16 margin-top =
+   +80 px (+84 coarse); below 640 px the text keeps its own line:
+   21 + 8 + 40 + 24 + 16 = +109 px (+113). Colours arrive as custom
+   properties only (no hex): --a-status-info fill, --a-status-info-icon. */
+.activity-notice--info {
+  position: static;
+  inset: auto;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  margin: 16px 0 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  border: 0;
+}
+.activity-notice--info .activity-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--a-font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--a-text);
+}
+.activity-notice--info .activity-notice-icon {
+  margin-top: 0;
+  color: var(--a-status-info-icon);
+}
+@media (pointer: coarse) {
+  .activity-notice--info .activity-notice-icon {
+    width: 20px;
+    height: 20px;
+  }
+}
+@media (max-width: 639px) {
+  .activity-notice--info .activity-notice-text {
+    flex-basis: 100%;
+  }
+}

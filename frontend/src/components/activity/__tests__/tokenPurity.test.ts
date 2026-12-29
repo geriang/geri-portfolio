@@ -182,6 +182,46 @@ describe('activity.css px ↔ tokens.json parity', () => {
     expect(93 + 100 + 110 + 65 + 120 * 3).toBe(728); // table min-width ≥768
   });
 
+  // US-10 (US-10 screen Geometry table): the R-F filter block and the R-C
+  // chip band reserve one height per (width, pointer) pair, identical
+  // across every state (UI-13); the R-M info notice rides the US-12
+  // table-open growth precedent instead of reserving. 24 (chip), 16, 12,
+  // 8, 6, 4, 2, 14 and 40/44 are tokens; the six block heights below are
+  // arithmetic derivations, mirroring the screen's derivation lines.
+  {
+    const smLine = 21; // sm 14 × lineHeight normal 1.5 (US-9 meter-line precedent)
+    const ringRoom = 2 * px('size.focusRingWidth'); // 2 px all round (US-9 block rule)
+    allow(px('breakpoints.md') - 1, 'sub-md chip-wrap rule boundary = breakpoints.md − 1 (max-width side of the 768 px tier, US-10 screen Responsive table)');
+    allow(smLine + 4 + closeFine + ringRoom, 'R-F block ≥640 fine = label 21 + 4 + select 40 + 2×2 ring room → 69 (US-10 screen Geometry fixed)');
+    allow(smLine + 4 + closeCoarse + ringRoom, 'R-F block ≥640 coarse = 21 + 4 + 44 + 4 → 73 (US-10 screen Geometry fixed)');
+    allow(2 * (smLine + 4 + closeFine) + 16 + ringRoom, 'R-F block <640 fine = 2 × (21 + 4 + 40) + 16 row gap + 4 → 150 (US-10 screen Geometry fixed)');
+    allow(2 * (smLine + 4 + closeCoarse) + 16 + ringRoom, 'R-F block <640 coarse = 2 × (21 + 4 + 44) + 16 + 4 → 158 (US-10 screen Geometry fixed)');
+    allow(closeFine + ringRoom, 'R-C band ≥768 fine = Clear 40 + 2×2 ring room → 44 (US-10 screen Geometry fixed)');
+    allow(closeCoarse + ringRoom, 'R-C band ≥768 coarse = 44 + 4 → 48 (US-10 screen Geometry fixed)');
+    allow(px('size.minTarget') + 8 + closeFine + ringRoom, 'R-C band <768 fine = chip 24 + 8 + Clear 40 + 2×2 → 76 (US-10 screen Geometry fixed)');
+    allow(closeCoarse + 8 + closeCoarse + ringRoom, 'R-C band <768 coarse = 44 + 8 + 44 + 4 → 100 (US-10 screen Geometry fixed)');
+    allow(px('size.minTarget'), 'chip height fine = size.minTarget 24 (WCAG 2.2 minimum, US-10 screen Geometry)');
+  }
+
+  test('the US-10 screen derivations hold against the tokens', () => {
+    const smLine = 21;
+    const ringRoom = 2 * px('size.focusRingWidth');
+    expect(smLine + 4 + closeFine + ringRoom).toBe(69); // R-F ≥640 fine
+    expect(smLine + 4 + closeCoarse + ringRoom).toBe(73); // R-F ≥640 coarse
+    expect(2 * (smLine + 4 + closeFine) + 16 + ringRoom).toBe(150); // R-F <640 fine
+    expect(2 * (smLine + 4 + closeCoarse) + 16 + ringRoom).toBe(158); // R-F <640 coarse
+    expect(closeFine + ringRoom).toBe(44); // R-C ≥768 fine
+    expect(closeCoarse + ringRoom).toBe(48); // R-C ≥768 coarse
+    expect(px('size.minTarget') + 8 + closeFine + ringRoom).toBe(76); // R-C <768 fine
+    expect(closeCoarse + 8 + closeCoarse + ringRoom).toBe(100); // R-C <768 coarse
+    const css = fs.readFileSync(CSS_FILE, 'utf8');
+    for (const height of [69, 73, 150, 158, 44, 48, 76, 100]) {
+      expect(css).toMatch(new RegExp(`height:\\s*${height}px`));
+    }
+    expect(css).toMatch(/max-width:\s*767px/); // sub-md chip-wrap tier
+    expect(css).toMatch(/color-scheme:\s*dark/); // native dropdown follows the dark card
+  });
+
   const allowedSet = (): Map<number, string> => {
     const map = new Map<number, string>();
     for (const value of tokenPxValues(tokens)) {
