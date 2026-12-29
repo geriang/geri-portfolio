@@ -1,0 +1,177 @@
+/**
+ * US-10 RTL section suite (design Test strategy "RTL section" row): the
+ * filter contract of the composed section, one case per UI criterion,
+ * each title naming the AC/UI it covers. Mocking policy per US-11:
+ * `global.fetch = jest.fn()` (jsdom ships none), the single fixtures
+ * module is the only payload source, and every expected FIGURE is
+ * recomputed IN-TEST from the same fixture rows (AC-3's independence
+ * rule — the suite never calls production helpers to build expected
+ * values). The fetch spy doubles as the AC-5 zero-request witness.
+ */
+import { render, fireEvent, waitFor } from '@testing-library/react';
+import ActivitySection from '../ActivitySection';
+import { parseActivityPayload } from '../activityTypes';
+import type { ActivityGroupRow, ActivityPayload } from '../activityTypes';
+import {
+  adjacencyStreakFixture,
+  filterFixture,
+  hostileFilterFixture,
+} from '../__fixtures__/activityFixture';
+
+process.env.NEXT_PUBLIC_API_URL = 'http://api.test';
+
+/* jsdom has no matchMedia; the shipped focus delegation gates on
+   (pointer: fine) — stub it as the DayDetails/OfflineFallback suites do. */
+beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      matches: query === '(pointer: fine)',
+      media: query,
+      onchange: null,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    }),
+  });
+});
+
+type FetchMock = jest.Mock;
+
+let fetchMock: FetchMock;
+let errorSpy: jest.SpyInstance;
+
+/** Mock a 200 whose json() re-clones the payload (mirrors US-11's suite). */
+function servePayload(payload: ActivityPayload): void {
+  fetchMock.mockImplementation(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => JSON.parse(JSON.stringify(payload)) as ActivityPayload,
+  }));
+}
+
+const cellEls = (container: HTMLElement): HTMLElement[] =>
+  Array.from(container.querySelectorAll<HTMLElement>('[data-day]'));
+
+beforeEach(() => {
+  jest.useRealTimers();
+  window.localStorage.clear();
+  fetchMock = jest.fn();
+  (global as unknown as { fetch: unknown }).fetch = fetchMock;
+  errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  errorSpy.mockRestore();
+  delete (global as unknown as { fetch?: unknown }).fetch;
+});
+
+/** Render the section over one served payload and await the ready grid.
+ *  (Used by the UI-2… UI-10 cases added with tasks 4–8.) */
+async function renderReady(payload: ActivityPayload, expectedCells: number): Promise<HTMLElement> {
+  servePayload(payload);
+  const view = render(<ActivitySection />);
+  await waitFor(() => expect(cellEls(view.container)).toHaveLength(expectedCells));
+  return view.container;
+}
+
+const ADJ_FROM = '2026-12-01';
+const ADJ_TO = '2026-12-23';
+
+/* ------------------------------------------------------------------ *
+ * Task 3: the three US-10 fixtures are valid US-4 payloads — the
+ * allow-list parser round-trips each builder output UNCHANGED (deep
+ * equality), so every consumer sees exactly the designed rows.
+ * ------------------------------------------------------------------ */
+describe('US-10 fixtures round-trip through parseActivityPayload unchanged', () => {
+  const builders: ReadonlyArray<readonly [string, () => ActivityPayload]> = [
+    ['filterFixture', filterFixture],
+    ['hostileFilterFixture', hostileFilterFixture],
+    ['adjacencyStreakFixture', adjacencyStreakFixture],
+  ];
+
+  for (const [name, build] of builders) {
+    test(`${name} parses to a deep-equal payload (and never to null)`, () => {
+      const payload = build();
+      const parsed = parseActivityPayload(JSON.parse(JSON.stringify(payload)));
+      expect(parsed).not.toBeNull();
+      expect(parsed).toEqual(payload);
+    });
+  }
+
+  test('the fixture rows are the values the section tests recompute from', () => {
+    // Guard rails naming the AC-3/AC-4 diff pairs at fixture level: the
+    // hostile AND subset differs from the whole set on every summed
+    // column, and the three adjacency streak reads are pairwise distinct
+    // (computed test-side, US-8 grouping-authority semantics).
+    const hostile = hostileFilterFixture().rows;
+    const andSet = hostile.filter(
+      r => r.model === 'example/Model-X' && r.task_type === 'Coding/implementation',
+    );
+    const sum = (rows: readonly ActivityGroupRow[], pick: (r: ActivityGroupRow) => number): number =>
+      rows.reduce((acc, r) => acc + pick(r), 0);
+    for (const pick of [
+      (r: ActivityGroupRow) => r.input_tokens,
+      (r: ActivityGroupRow) => r.output_tokens,
+      (r: ActivityGroupRow) => r.prompt_count,
+    ]) {
+      expect(sum(andSet, pick)).not.toBe(sum(hostile, pick));
+    }
+    expect(andSet).toHaveLength(3);
+    expect(hostile).toHaveLength(10);
+
+    /** US-8 semantics: used = day with Σ prompt_count > 0; current is the
+     * run ending at the LAST used day at or before asOf. Test-side only. */
+    const streaks = (rows: readonly ActivityGroupRow[], asOf: string): [number, number] => {
+      const prompts = new Map<string, number>();
+      for (const r of rows) {
+        prompts.set(r.day_local, (prompts.get(r.day_local) ?? 0) + r.prompt_count);
+      }
+      const used = new Set([...prompts].filter(([, p]) => p > 0).map(([d]) => d));
+      const all: string[] = [];
+      for (let t = Date.parse(`${ADJ_FROM}T00:00:00Z`); t <= Date.parse(`${ADJ_TO}T00:00:00Z`); t += 86_400_000) {
+        all.push(new Date(t).toISOString().slice(0, 10));
+      }
+      let longest = 0;
+      let run = 0;
+      for (const day of all) {
+        run = used.has(day) ? run + 1 : 0;
+        longest = Math.max(longest, run);
+      }
+      let anchor = all.length - 1;
+      while (anchor >= 0 && (all[anchor] > asOf || !used.has(all[anchor]))) {
+        anchor -= 1;
+      }
+      let current = 0;
+      if (anchor >= 0) {
+        current = 1;
+        for (let e = anchor - 1; e >= 0 && used.has(all[e]); e -= 1) {
+          current += 1;
+        }
+      }
+      return [current, longest];
+    };
+    const adj = adjacencyStreakFixture().rows;
+    const asOf = '2026-12-23';
+    const overall = streaks(adj, asOf);
+    const modelP = streaks(
+      adj.filter(r => r.model === 'example/Model-P'),
+      asOf,
+    );
+    const coding = streaks(
+      adj.filter(r => r.task_type === 'Coding/implementation'),
+      asOf,
+    );
+    expect(overall).toEqual([3, 6]);
+    expect(modelP).toEqual([1, 5]);
+    expect(coding).toEqual([4, 4]);
+    // every overall value differs from both filtered reads (AC-4)
+    for (const filtered of [modelP, coding]) {
+      expect(filtered[0]).not.toBe(overall[0]);
+      expect(filtered[1]).not.toBe(overall[1]);
+    }
+  });
+});
