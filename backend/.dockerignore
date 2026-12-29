@@ -1,0 +1,12 @@
+# Build-context hygiene for the two-stage Dockerfile: the builder starts
+# from package-lock.json + npm ci, so a local install, previous build
+# output, coverage run or scratch data on the host must never be copied
+# over the image's own artifacts (a host-platform better-sqlite3 binary
+# would survive into the runtime stage). Local config stays out too.
+node_modules/
+dist/
+coverage/
+data/
+tests/
+.env*
+*.log

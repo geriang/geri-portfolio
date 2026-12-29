@@ -238,6 +238,10 @@ describe('deploy artifacts: forbidden-literal scan (AC-3)', () => {
         '/root/',
         '/Users/',
         '/var/lib/docker',
+        '/opt/',
+        '/mnt/',
+        '/srv/',
+        '/private/',
       ]) {
         expect({ _name, pattern, found: text.includes(pattern) }).toEqual({
           _name,

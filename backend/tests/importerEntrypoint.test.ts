@@ -123,9 +123,51 @@ function stagedArgv(extraFlags: string[] = []): string[] {
     arg
       .replace('${OPENCODE_DB_FILENAME:-opencode.db}', 'opencode.db')
       .replace('${AGENT_TOOL_DB_FILENAME}', agentDbFileName)
-      .replace(/^\/tool-data\//, `${mountRoot}/tool-data/`)
+      .replace(/^\/tool-data\//, () => `${mountRoot}/tool-data/`)
   );
   return [...substituted, ...extraFlags];
+}
+
+/**
+ * Run main() with the container-equivalent environment and a probe of
+ * fs.mkdtempSync, so a run that never copies (or copies elsewhere than the
+ * pinned temp root) is caught positively, not only by the empty-probe-dir
+ * absence check afterwards. The temp root is pinned twice: TMPDIR for the
+ * real process (the container contract) and an os.tmpdir stub, because
+ * Node caches os.tmpdir() process-wide and jest sandboxes process.env, so
+ * a late TMPDIR assignment alone would not move the adapters' copies.
+ */
+function mainWithTempProbe(
+  dbPath: string,
+  probeDir: string,
+  argv: string[]
+): { code: number; cap: IoCapture; createdDirs: string[] } {
+  const cap = capture();
+  const createdDirs: string[] = [];
+  const original = fs.mkdtempSync.bind(fs);
+  const spy = jest.spyOn(fs, 'mkdtempSync');
+  spy.mockImplementation(((prefix: fs.PathLike, options?: unknown) => {
+    const dir = original(prefix, options);
+    createdDirs.push(String(dir));
+    return dir;
+  }) as typeof fs.mkdtempSync);
+  const tmpdirSpy = jest.spyOn(os, 'tmpdir').mockReturnValue(probeDir);
+  try {
+    const code = withContainerEnv(dbPath, probeDir, () => main(argv, cap.io));
+    return { code, cap, createdDirs };
+  } finally {
+    tmpdirSpy.mockRestore();
+    spy.mockRestore();
+  }
+}
+
+/** Every probed temp dir sits under the pinned temp root and is gone again. */
+function expectTempHygiene(createdDirs: string[], probeDir: string): void {
+  expect(createdDirs.length).toBeGreaterThanOrEqual(1);
+  for (const dir of createdDirs) {
+    expect(dir.startsWith(probeDir + path.sep)).toBe(true);
+  }
+  expect(fs.readdirSync(probeDir)).toEqual([]);
 }
 
 let agentInfo: AgentToolFixtureInfo;
@@ -152,13 +194,14 @@ afterAll(() => {
  * ------------------------------------------------------------------ */
 
 describe('importer entry point: temp lifecycle (AC-4)', () => {
-  test('plain run: exit 0, success row, probe temp dir empty afterwards', () => {
+  test('plain run: exit 0, success row, copies under the probe dir, probe empty afterwards', () => {
     const probeDir = path.join(sessionRoot, 'probe-success');
     fs.mkdirSync(probeDir);
     const dbPath = freshActivityPath('ac4-success');
-    const cap = capture();
-    const code = withContainerEnv(dbPath, probeDir, () =>
-      main(stagedArgv(['--now', NOW_ISO, '--window-days', WINDOW_DAYS]), cap.io)
+    const { code, cap, createdDirs } = mainWithTempProbe(
+      dbPath,
+      probeDir,
+      stagedArgv(['--now', NOW_ISO, '--window-days', WINDOW_DAYS])
     );
     expect(code).toBe(0);
     expect(cap.outLines).toHaveLength(1);
@@ -169,34 +212,29 @@ describe('importer entry point: temp lifecycle (AC-4)', () => {
       { status: 'success', events_written: expect.any(Number) },
     ]);
     expect(fs.existsSync(probeDir)).toBe(true); // removed by the test, not the run
-    expect(fs.readdirSync(probeDir)).toEqual([]); // no usage-src-* leftovers
+    expectTempHygiene(createdDirs, probeDir); // copies happened here, and are gone
   });
 
-  test('injected mid-run failure: exit 1, failed row, probe temp dir empty too', () => {
+  test('injected mid-run failure: exit 1, failed row, copies under the probe dir, probe empty too', () => {
     const probeDir = path.join(sessionRoot, 'probe-failure');
     fs.mkdirSync(probeDir);
     const dbPath = freshActivityPath('ac4-failure');
-    const cap = capture();
-    const code = withContainerEnv(dbPath, probeDir, () =>
-      main(
-        stagedArgv([
-          '--now',
-          NOW_ISO,
-          '--window-days',
-          WINDOW_DAYS,
-          '--fail-after',
-          '3',
-        ]),
-        cap.io
-      )
-    );
+    const { code, cap, createdDirs } = mainWithTempProbe(dbPath, probeDir, [
+      ...stagedArgv([]),
+      '--now',
+      NOW_ISO,
+      '--window-days',
+      WINDOW_DAYS,
+      '--fail-after',
+      '3',
+    ]);
     expect(code).toBe(1);
     expect(cap.outLines).toHaveLength(1);
     expect(cap.outLines[0]).toMatch(/^import:failed /);
     expect(readRunRows(dbPath)).toEqual([
       { status: 'failed', events_written: 0 },
     ]);
-    expect(fs.readdirSync(probeDir)).toEqual([]);
+    expectTempHygiene(createdDirs, probeDir);
   });
 });
 
@@ -207,22 +245,25 @@ describe('importer entry point: temp lifecycle (AC-4)', () => {
 
 describe('importer entry point: merged import + API read (AC-5)', () => {
   const dbPath = freshActivityPath('ac5');
+  const probeDir = path.join(sessionRoot, 'probe-ac5');
+  let runCreatedDirs: string[] = [];
 
   beforeAll(() => {
-    const cap = capture();
-    const code = withContainerEnv(
+    fs.mkdirSync(probeDir);
+    const { code, cap, createdDirs } = mainWithTempProbe(
       dbPath,
-      path.join(sessionRoot, 'probe-ac5'),
-      () =>
-        main(
-          stagedArgv(['--now', NOW_ISO, '--window-days', WINDOW_DAYS]),
-          cap.io
-        )
+      probeDir,
+      stagedArgv(['--now', NOW_ISO, '--window-days', WINDOW_DAYS])
     );
+    runCreatedDirs = createdDirs;
     expect(code).toBe(0);
     expect(cap.outLines[0]).toMatch(
       /^import:success tools=opencode,agent-tool /
     );
+  });
+
+  test('the same run also kept the temp root clean (copies under the probe dir, none left)', () => {
+    expectTempHygiene(runCreatedDirs, probeDir);
   });
 
   test('activity.db holds a merged series carrying both tools with fixture row counts', () => {
