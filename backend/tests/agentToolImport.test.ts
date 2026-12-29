@@ -1198,7 +1198,9 @@ describe('re-running a build with rescaled and skipped rows changes nothing (AC-
   });
 
   test('an overlapping shifted window changes COUNT(*) and every SUM by 0', () => {
-    // Covers exactly the same events (every fixture instant lies inside it).
+    // Covers every stored event of the first run (the skipped and
+    // window-excluded bad-instant rows resolve outside both windows and are
+    // never written, so the snapshot cannot shift either way).
     runAgent(activity, info.dbPath, {
       sinceUtc: '2026-11-23T00:00:00Z',
       untilUtc: '2026-11-27T00:00:00Z',
