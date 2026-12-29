@@ -439,22 +439,149 @@ export function resolveTaskType(
 }
 
 /**
+ * The two extra basis columns of a usage row, by ROLE, carrying raw SQLite
+ * values (US-26). `billing` is the resolved billing-like column (the `provider`
+ * role), `task` the resolved task-like column (the `task` role). Physical name
+ * resolution stays in the adapter's resolveSourceSchema, so an unresolved role
+ * simply arrives as undefined.
+ */
+export interface GrainExtra {
+  billing?: unknown;
+  task?: unknown;
+}
+
+/**
+ * Canonical form of one derived-id basis value, or null when the value cannot
+ * participate (US-26 decision D-G2/D-G3 — AC-1's fate rule for a NULL or
+ * otherwise unusable basis value: the column is EXCLUDED from this row's basis
+ * and the row is still imported, never skipped).
+ *
+ * Usable means a string whose trimmed content is non-empty; the returned
+ * segment is trimmed and lower-cased, so whitespace and case drift keep the
+ * same id. NON-strings (number, bigint, BLOB/Buffer, boolean, object, null,
+ * undefined) are deliberately NOT coerced with String(): hash input must not
+ * depend on a value's accidental formatting (a bigint 7, a number 7 and the
+ * text '7' would otherwise all hash to '7'), and BLOB bytes may never reach a
+ * hash input at all.
+ */
+export function deriveGrainSegment(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed === '') {
+    return null;
+  }
+  return trimmed.toLowerCase();
+}
+
+/**
  * Derive a source id for a row without a natural one: "derived:" plus the first
- * 32 hex chars of sha256("agent-tool|sessionId|model").
+ * 32 hex chars of sha256 over the widened basis (US-26 decision D-G2/D-G3), in
+ * FIXED ORDER:
+ *   parts = ['agent-tool', sessionId, model]
+ *   b = deriveGrainSegment(extra?.billing); b !== null -> parts.push('b=' + b)
+ *   t = deriveGrainSegment(extra?.task);    t !== null -> parts.push('t=' + t)
+ *
+ * The fixed 'b='/'t=' labels keep a billing value and a task value that LOOK
+ * alike apart, and a row with no usable segment hashes the exact 3-part string
+ * `agent-tool|sessionId|model` — byte-identical to the ids the US-17/24/25
+ * contract produces (the AC-6 compatibility pin).
  *
  * The basis deliberately excludes tokens, counters and instants so a session
  * whose aggregate grows between daily runs keeps the SAME id and updates in
  * place (FR-17, NFR-7) instead of adding a second row.
  *
- * MERGE LIMIT (ADR-3, accepted trade-off, same shape as US-3's): two genuinely
- * distinct rows that share a session and a model collapse into ONE row on
- * UNIQUE(tool, source_id); the last one read wins. The fixture pins this with
- * session `ses_dup`.
+ * REMAINING-COLLISION RULE (US-26, superseding the ADR-3 last-read-wins merge
+ * limit): two rows that still share the FULL basis are combined by `foldMapped`
+ * — tokens summed, no row's tokens lost — and tallied in the adapter's
+ * `foldedRowCount`. The fixture pins this with session `ses_dup`.
  */
-export function deriveSourceId(sessionId: string, model: string): string {
-  const basis = [AGENT_TOOL, sessionId, model].join('|');
-  const hex = crypto.createHash('sha256').update(basis, 'utf8').digest('hex').slice(0, 32);
+export function deriveSourceId(
+  sessionId: string,
+  model: string,
+  extra?: GrainExtra,
+): string {
+  const parts = [AGENT_TOOL, sessionId, model];
+  const billing = deriveGrainSegment(extra?.billing);
+  if (billing !== null) {
+    parts.push(`b=${billing}`);
+  }
+  const task = deriveGrainSegment(extra?.task);
+  if (task !== null) {
+    parts.push(`t=${task}`);
+  }
+  const hex = crypto
+    .createHash('sha256')
+    .update(parts.join('|'), 'utf8')
+    .digest('hex')
+    .slice(0, 32);
   return `derived:${hex}`;
+}
+
+/**
+ * The aggregation fold (US-26 decision D-G4): combine a row into another row
+ * that shares its FULL derived basis, so no row's tokens are ever lost again —
+ * this supersedes the merged "last row read wins" merge limit.
+ *
+ * Returns a NEW MappedRow built from a NEW record; neither input (nor either
+ * input's record) is mutated.
+ *   record.sourceId     identical — throws AgentToolMapError, whose message
+ *                                 names NO values, when they differ (defensive:
+ *                                 the adapter's collision branch is the single
+ *                                 call site, so a future second one cannot
+ *                                 silently cross-fold two distinct events)
+ *   record.model        identical; the target's is kept
+ *   record.inputTokens  the two input figures SUMMED
+ *   record.outputTokens the two output figures SUMMED
+ *   record.occurredAtUtc the LATER instant, compared through Date.parse so the
+ *                                 result is order-independent and safe on
+ *                                 mixed-offset ISO text
+ *   record.promptCount  the incoming row's (last row read) — per-row semantics
+ *                                 are kept: token sums are this story's,
+ *                                 prompt counting is US-27's
+ *   record.metadata     the incoming row's (last row read)
+ *   record.taskType     the incoming row's preset when set, else the target's
+ *   straddlesMidnight, instantTruncated, instantRescaled,
+ *   usedPromptCountDefault            logical OR across the two rows
+ *
+ * `target` is the row already stored and `incoming` the row just read, so
+ * "incoming wins" is exactly "last row read wins" (the SELECT is
+ * `ORDER BY u.rowid ASC`, which makes the fold deterministic).
+ */
+export function foldMapped(target: MappedRow, incoming: MappedRow): MappedRow {
+  if (target.record.sourceId !== incoming.record.sourceId) {
+    // The message names no values (NFR-5): it can reach a stored error line.
+    throw new AgentToolMapError(
+      'foldMapped: the two rows do not share a derived source id',
+    );
+  }
+  const record: RawUsageRecord = {
+    sourceId: target.record.sourceId,
+    occurredAtUtc:
+      Date.parse(incoming.record.occurredAtUtc) > Date.parse(target.record.occurredAtUtc)
+        ? incoming.record.occurredAtUtc
+        : target.record.occurredAtUtc,
+    inputTokens: target.record.inputTokens + incoming.record.inputTokens,
+    outputTokens: target.record.outputTokens + incoming.record.outputTokens,
+    promptCount: incoming.record.promptCount,
+    model: target.record.model,
+    metadata: incoming.record.metadata,
+  };
+  // Honoured by toUsageEvent only after it re-checks membership in
+  // config.taskTypes, so nothing outside the configured list can be stored.
+  const taskType = incoming.record.taskType ?? target.record.taskType;
+  if (taskType !== undefined) {
+    record.taskType = taskType;
+  }
+
+  return {
+    record,
+    straddlesMidnight: target.straddlesMidnight || incoming.straddlesMidnight,
+    usedPromptCountDefault: target.usedPromptCountDefault || incoming.usedPromptCountDefault,
+    instantTruncated: target.instantTruncated || incoming.instantTruncated,
+    instantRescaled: target.instantRescaled || incoming.instantRescaled,
+  };
 }
 
 /** Whether first and last activity fall on different local days (informational). */
@@ -504,7 +631,7 @@ export function mapRow(
   const preset = resolveTaskType(metadata, row.task, config);
 
   const record: RawUsageRecord = {
-    sourceId: nonEmpty(row.id) ?? deriveSourceId(sessionId, model),
+    sourceId: nonEmpty(row.id) ?? deriveSourceId(sessionId, model, { billing: row.provider, task: row.task }),
     occurredAtUtc,
     inputTokens: tokens.input,
     outputTokens: tokens.output,
