@@ -11,7 +11,9 @@
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import ActivitySection from '../ActivitySection';
 import { FilterToolbar, MODEL_SELECT_ID, TASK_SELECT_ID } from '../FilterToolbar';
+import { ActiveFilterChips } from '../ActiveFilterChips';
 import { UNFILTERED } from '../activityFilter';
+import type { FilterState } from '../activityFilter';
 import { parseActivityPayload } from '../activityTypes';
 import type { ActivityGroupRow, ActivityPayload } from '../activityTypes';
 import {
@@ -20,6 +22,7 @@ import {
   hostileFilterFixture,
 } from '../__fixtures__/activityFixture';
 import {
+  ACTIVE_FILTERS_LIST,
   FILTER_ALL,
   MODEL_FIELD_LABEL,
   TASK_FIELD_LABEL,
@@ -186,6 +189,90 @@ describe('AC-1 / AC-2 (UI-2): R-F option lists are metadata verbatim', () => {
       ['', FILTER_ALL],
       ['example/Model-{I}', 'example/Model-{I}'],
     ]);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Task 5 (R-C): the chip band. Two chips max (Model first), §8.6
+ * remove names, the untruncated AT sibling, and the one-Clear-at-a-
+ * time suppression while R-M shows (owner decision, OQ-U10-3).
+ * ------------------------------------------------------------------ */
+describe('AC-7 (UI-8): R-C chips name the active filters and clear one dimension', () => {
+  function renderChips(
+    filter: FilterState,
+    showClear: boolean,
+    handlers: Partial<{ onClearModel: jest.Mock; onClearTaskType: jest.Mock; onClearAll: jest.Mock }> = {},
+  ): { container: HTMLElement } {
+    return render(
+      <ActiveFilterChips
+        filter={filter}
+        showClear={showClear}
+        onClearModel={handlers.onClearModel ?? jest.fn()}
+        onClearTaskType={handlers.onClearTaskType ?? jest.fn()}
+        onClearAll={handlers.onClearAll ?? jest.fn()}
+      />,
+    );
+  }
+
+  const both = { model: 'example/Model-A', taskType: 'Coding/implementation' };
+
+  test('UI-8: two chips in order Model then Task type with the §8.6 remove names', () => {
+    const { container } = renderChips(both, true);
+    const list = container.querySelector('ul.activity-chip-list');
+    expect(list?.getAttribute('aria-label')).toBe(ACTIVE_FILTERS_LIST);
+    const chips = Array.from(container.querySelectorAll('li.activity-chip'));
+    expect(chips).toHaveLength(2);
+    const visible = chips.map(c => (c.querySelector('.activity-chip-label')?.textContent ?? ''));
+    expect(visible).toEqual(['Model: example/Model-A', 'Task type: Coding/implementation']);
+    for (const chip of chips) {
+      expect(chip.querySelector('.activity-chip-label')?.getAttribute('aria-hidden')).toBe('true');
+    }
+    const removes = Array.from(container.querySelectorAll('button.activity-chip-remove'));
+    expect(removes.map(b => b.getAttribute('aria-label'))).toEqual([
+      'Remove filter Model: example/Model-A',
+      'Remove filter Task type: Coding/implementation',
+    ]);
+  });
+
+  test('UI-8: every chip carries the UNTRUNCATED full string in a visually-hidden sibling', () => {
+    const { container } = renderChips(both, true);
+    const hidden = Array.from(container.querySelectorAll('li.activity-chip .activity-sr-only'));
+    expect(hidden.map(s => s.textContent)).toEqual([
+      'Model: example/Model-A',
+      'Task type: Coding/implementation',
+    ]);
+  });
+
+  test('UI-8: a chip x clears ONLY its dimension (the other filter and chip stand)', () => {
+    const onClearModel = jest.fn();
+    const onClearTaskType = jest.fn();
+    const { container } = renderChips(both, true, { onClearModel, onClearTaskType });
+    const removes = container.querySelectorAll<HTMLButtonElement>('button.activity-chip-remove');
+    fireEvent.click(removes[0] as HTMLButtonElement);
+    expect(onClearModel).toHaveBeenCalledTimes(1);
+    expect(onClearTaskType).not.toHaveBeenCalled();
+    // the section re-renders with just the task chip — a single chip band
+    // shows one chip and keeps its Clear filters button.
+    const after = renderChips({ model: null, taskType: both.taskType }, true);
+    expect(after.container.querySelectorAll('li.activity-chip')).toHaveLength(1);
+    expect(
+      after.container.querySelector('li.activity-chip .activity-chip-label')?.textContent,
+    ).toBe('Task type: Coding/implementation');
+  });
+
+  test('one Clear at a time: the band hides Clear filters while R-M shows; Clear-all fires once', () => {
+    const onClearAll = jest.fn();
+    const withClear = renderChips(both, true, { onClearAll });
+    expect(withClear.container.querySelectorAll('button.activity-clear-filters')).toHaveLength(1);
+    fireEvent.click(
+      withClear.container.querySelector('button.activity-clear-filters') as HTMLButtonElement,
+    );
+    expect(onClearAll).toHaveBeenCalledTimes(1);
+
+    const suppressed = renderChips(both, false);
+    expect(suppressed.container.querySelectorAll('button.activity-clear-filters')).toHaveLength(0);
+    // the chips still name both filters while the notice owns the Clear
+    expect(suppressed.container.querySelectorAll('li.activity-chip')).toHaveLength(2);
   });
 });
 
