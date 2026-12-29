@@ -193,8 +193,13 @@ test.describe('keyboard walkthrough @1440 fine', () => {
     const cycle1 = collectTabStops(page);
     // guard the cycle actually closed (never walked the full budget)
     expect((await cycle1).length).toBeLessThan(120);
+    // US-10: the two filter selects join the section right after the
+    // measure radio (the design's keyboard-table row: "verify, touch
+    // only if red" — the selects are new legitimate tab stops).
     expect(sectionStops(await cycle1).map(identity)).toEqual([
       'activity-measure-radio', // radiogroup roving stop (checked radio)
+      'activity-filter-model', // US-10 Model select
+      'activity-filter-task', // US-10 Task type select
       'activity-cell', // grid roving stop (the last drawn day)
       'activity-table-toggle', // R-L disclosure
       'activity-split-more', // models split disclosure
@@ -238,6 +243,8 @@ test.describe('keyboard walkthrough @1440 fine', () => {
     const cycle2 = sectionStops(await collectTabStops(page));
     expect(cycle2.map(identity)).toEqual([
       'activity-measure-radio',
+      'activity-filter-model',
+      'activity-filter-task',
       'activity-cell',
       'activity-table-toggle',
       'activity-panel-close', // pinned: the close control is now a tab stop
@@ -262,6 +269,8 @@ test.describe('keyboard walkthrough @1440 fine', () => {
     const cycle3 = sectionStops(await collectTabStops(page));
     expect(cycle3.map(identity)).toEqual([
       'activity-measure-radio',
+      'activity-filter-model',
+      'activity-filter-task',
       'activity-cell',
       'activity-table-toggle',
       DATA_TABLE_ID, // the named scroll container becomes a tab stop
@@ -284,6 +293,8 @@ test.describe('keyboard walkthrough @1440 fine', () => {
     const cycle4 = sectionStops(await collectTabStops(page));
     expect(cycle4.map(identity)).toEqual([
       'activity-measure-radio',
+      'activity-filter-model',
+      'activity-filter-task',
       'activity-cell',
       'activity-table-toggle',
       DATA_TABLE_ID,

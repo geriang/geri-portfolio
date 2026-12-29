@@ -1599,7 +1599,16 @@
   }
 }
 @media (max-width: 639px) {
+  /* text keeps its own line beside the icon: icon 16 + gap 8 + basis
+     calc(100% − 24 px) fill the row exactly, so the button's basis
+     always wraps it to the second line (+109/+113 px growth pairs) */
   .activity-notice--info .activity-notice-text {
-    flex-basis: 100%;
+    flex: 1 1 calc(100% - 24px);
+  }
+}
+@media (max-width: 639px) and (pointer: coarse) {
+  /* coarse pairs the 20 px icon with the text row instead */
+  .activity-notice--info .activity-notice-text {
+    flex-basis: calc(100% - 28px);
   }
 }
