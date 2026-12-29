@@ -1,6 +1,6 @@
 # US-13: Docker packaging for api and importer
 
-Status: draft
+Status: approved
 
 ## Story
 

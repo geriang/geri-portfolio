@@ -1,6 +1,6 @@
 # US-14: Daily schedule and failure reporting
 
-Status: draft
+Status: approved
 
 ## Story
 
