@@ -95,6 +95,12 @@ export interface ImportRunSummary {
    */
   instantsTruncated?: number;
   /**
+   * US-25: summed adapter instantRescaleCount (yielded rows whose instant was
+   * scaled from the epoch-seconds band). Adapters without a counter
+   * contribute 0. Success runs only, numbers only (NFR-5).
+   */
+  instantsRescaled?: number;
+  /**
    * Sanitized error text (sanitizeRunError), present only on failed runs —
    * the CLI's stderr line needs it because runImport never throws for
    * run-level errors. Never contains source content (NFR-5).
@@ -180,8 +186,9 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
           total + ((adapter as { modelFallbackCount?: number }).modelFallbackCount ?? 0),
         0,
       );
-      // US-24: the two instant signals, duck-typed exactly like modelFallbacks
-      // above (same success-only, numbers-only contract; opencode has neither).
+      // US-24/US-25: the three instant signals, duck-typed exactly like
+      // modelFallbacks above (same success-only, numbers-only contract;
+      // opencode has none of them).
       const instantsUnresolved = options.adapters.reduce(
         (total, adapter) =>
           total + ((adapter as { unresolvedInstantCount?: number }).unresolvedInstantCount ?? 0),
@@ -190,6 +197,12 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
       const instantsTruncated = options.adapters.reduce(
         (total, adapter) =>
           total + ((adapter as { instantTruncationCount?: number }).instantTruncationCount ?? 0),
+        0,
+      );
+      // US-25: the rescale signal, duck-typed exactly like the two above.
+      const instantsRescaled = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { instantRescaleCount?: number }).instantRescaleCount ?? 0),
         0,
       );
       const finishedAt = stamp().toISOString();
@@ -208,6 +221,7 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
         modelFallbacks,
         instantsUnresolved,
         instantsTruncated,
+        instantsRescaled,
       };
     } catch (err) {
       const finishedAt = stamp().toISOString();

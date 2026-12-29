@@ -531,13 +531,15 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     expect(lines).toHaveLength(1);
     // The US-23 numeric suffix is part of the contract line and carries no text;
     // the fixture guarantees exactly one fallback row (the unparseable descriptor).
-    // US-24 grows the two OPTIONAL instant suffixes only because the canonical
-    // fixture now stores a truncated REAL row (instant-drift consequence — the
-    // one stdout-regex edit the US-17 suite confinement review flagged).
+    // US-24 grew the two OPTIONAL instant suffixes and US-25 the third
+    // (instants_rescaled) only because the canonical fixture now stores a
+    // truncated REAL row and two rescaled epoch-seconds rows (instant-drift
+    // consequences — the stdout-regex edits the US-17 suite confinement review
+    // flagged, extended per the US-24 OQ-1 classification).
     expect(lines[0]).toMatch(
-      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+( instants_unresolved=\d+)?( instants_truncated=\d+)?$/,
+      /^import:success tools=agent-tool window=\d{4}-\d{2}-\d{2}T[\d:.]+Z\/\d{4}-\d{2}-\d{2}T[\d:.]+Z events_seen=\d+ events_written=\d+ days=[\d,.-]* model_fallbacks=\d+( instants_unresolved=\d+)?( instants_truncated=\d+)?( instants_rescaled=\d+)?$/,
     );
-    expect(lines[0]).toMatch(/ model_fallbacks=1 instants_truncated=1$/);
+    expect(lines[0]).toMatch(/ model_fallbacks=1 instants_truncated=2 instants_rescaled=2$/);
     expect(lines[0]).toContain(`events_seen=${fixture.expectedEvents}`);
     expect(lines[0]).not.toContain(AGENT_FIXTURE_MARKER);
     expect(result.stderr).not.toContain(AGENT_FIXTURE_MARKER);
@@ -579,13 +581,45 @@ describe('spawned npm run --silent import:usage --tool agent-tool', () => {
     }
     expect(code).toBe(0);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain('events_written=17');
+    expect(out[0]).toContain('events_written=19');
     expect(out[0]).toContain('days=2026-11-24,2026-11-26,2026-11-27');
-    // US-24: the REAL-instant run reports its truncation on the line; there is
-    // nothing unresolved, so no instants_unresolved= suffix appears at all.
-    expect(out[0]).toMatch(/ model_fallbacks=1 instants_truncated=1$/);
+    // US-24/US-25: the canonical run reports both instant signals on the
+    // line; there is nothing unresolved, so no instants_unresolved= suffix
+    // appears at all.
+    expect(out[0]).toMatch(/ model_fallbacks=1 instants_truncated=2 instants_rescaled=2$/);
     expect(out[0]).not.toMatch(/ instants_unresolved=/);
     expect(out[0]).not.toContain(AGENT_FIXTURE_MARKER);
+    expect(err).toEqual([]);
+  });
+
+  test('in-process main omits the instants_rescaled= suffix when no row rescales', () => {
+    // Same window, but with the two epoch-seconds pins deleted: the only
+    // signal left is the one REAL truncation.
+    const activity = freshActivityPath();
+    const bare = writeAgentToolFixture({ dir: path.join(tmpRoot, 'no-epoch-pins') });
+    const db = new Database(bare.dbPath);
+    try {
+      db.prepare("DELETE FROM session_model_usage WHERE session_id = 'ses_epoch'").run();
+    } finally {
+      db.close();
+    }
+    const out: string[] = [];
+    const err: string[] = [];
+    process.env.ACTIVITY_DB_PATH = activity;
+    let code: number;
+    try {
+      code = main(
+        ['--tool', AGENT_TOOL, '--db', bare.dbPath, '--now', '2026-11-28T00:00:00Z', '--window-days', '4'],
+        { out: (line) => out.push(line), err: (line) => err.push(line) },
+      );
+    } finally {
+      delete process.env.ACTIVITY_DB_PATH;
+    }
+    expect(code).toBe(0);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('events_written=17');
+    expect(out[0]).toMatch(/ instants_truncated=1$/);
+    expect(out[0]).not.toMatch(/ instants_rescaled=/);
     expect(err).toEqual([]);
   });
 });
@@ -701,11 +735,15 @@ describe('the two REAL instant pins import row-by-row (AC-1, AC-2)', () => {
     });
   });
 
-  test('the truncation signal counts exactly the fractional row (AC-1/AC-2)', () => {
-    expect(adapter.instantTruncationCount).toBe(1);
+  test('the truncation signal counts exactly the fractional rows (AC-1/AC-2)', () => {
+    expect(adapter.instantTruncationCount).toBe(2);
     expect(adapter.unresolvedInstantCount).toBe(0);
-    expect(summary.instantsTruncated).toBe(1);
+    expect(summary.instantsTruncated).toBe(2);
     expect(summary.instantsUnresolved).toBe(0);
+    // US-25: the same canonical run rescales exactly its two epoch-seconds
+    // pins, and no row is both unresolved and rescaled.
+    expect(adapter.instantRescaleCount).toBe(2);
+    expect(summary.instantsRescaled).toBe(2);
   });
 });
 
@@ -743,7 +781,7 @@ describe('unresolvable instants skip and the whole column fails closed (AC-3)', 
       '4',
     ]);
     expect(mainRun.code).toBe(0);
-    expect(mainRun.out[0]).toMatch(/ instants_unresolved=3 instants_truncated=1$/);
+    expect(mainRun.out[0]).toMatch(/ instants_unresolved=3 instants_truncated=2 instants_rescaled=2$/);
   });
 
   test('withFirstBadInstant: the physically-first bad row still yields a success run', () => {
@@ -846,7 +884,7 @@ describe('marker bait carried inside an instant value reaches no artifact (AC-4)
     expect(mainRun.out.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
     expect(mainRun.err.join('\n')).not.toContain(AGENT_FIXTURE_MARKER);
     for (const line of mainRun.out) {
-      expect(line).toMatch(/ instants_unresolved=\d+ instants_truncated=\d+$/);
+      expect(line).toMatch(/ instants_unresolved=\d+ instants_truncated=\d+ instants_rescaled=\d+$/);
     }
   });
 
