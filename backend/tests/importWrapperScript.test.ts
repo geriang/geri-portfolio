@@ -295,7 +295,9 @@ function runWrapper(
     recordDir,
     `record-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
   );
-  const result = spawnSync('bash', [wrapperPath], {
+  // The wrapper's own argv goes to the script, after its path, so the junk it
+  // is started with really does reach it (and is still not forwarded).
+  const result = spawnSync('bash', [wrapperPath, ...wrapperArgs], {
     env: childEnv({ ...env, US14_RECORD_FILE: recordFile }),
     cwd: cwdDir,
     encoding: 'buffer',
