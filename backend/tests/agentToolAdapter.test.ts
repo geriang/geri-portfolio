@@ -425,6 +425,200 @@ describe('resolveSourceSchema (alternative and drifted schemas)', () => {
 });
 
 /* ------------------------------------------------------------------ *
+ * US-27: the extended request-count candidate chain (AC-2, AC-3).
+ * ------------------------------------------------------------------ */
+describe('US-27 request-count candidate chain (AC-2, AC-3)', () => {
+  const baseColumns = ['session_id', 'model', 'input_tokens', 'output_tokens', 'time_updated'];
+  const baseRow = ['s_us27', 'llm-us27', 11, 22, '2026-11-26T05:00:00Z'];
+
+  test('the pinned chain ends with the new request-count candidate (AC-3)', () => {
+    expect([...COLUMN_CANDIDATES.requestCount]).toEqual([
+      'request_count',
+      'message_count',
+      'prompt_count',
+      'turn_count',
+      'api_call_count',
+    ]);
+  });
+
+  test('a table carrying only api_call_count resolves the count role to it', () => {
+    const db = open('session_model_usage', [...baseColumns, 'api_call_count'], [[...baseRow, 9]]);
+    const schema = resolveSourceSchema(db);
+    expect(schema.usageColumns.requestCount).toBe('api_call_count');
+    const dbPath = db.name;
+    db.close();
+    // The resolved candidate feeds the count: prompt_count 9, no default signal.
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records.map((record) => record.promptCount)).toEqual([9]);
+    expect(adapter.promptCountDefaultCount).toBe(0);
+  });
+
+  test('api_call_count beside turn_count: the chain order picks turn_count (AC-3)', () => {
+    // Values differ on the rows (turn_count 3, api_call_count 42), so the
+    // winner is observable in the stored prompt_count, not just the schema.
+    const db = open(
+      'session_model_usage',
+      [...baseColumns, 'api_call_count', 'turn_count'],
+      [[...baseRow, 42, 3]],
+    );
+    const schema = resolveSourceSchema(db);
+    expect(schema.usageColumns.requestCount).toBe('turn_count');
+    const dbPath = db.name;
+    db.close();
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records.map((record) => record.promptCount)).toEqual([3]);
+    expect(adapter.promptCountDefaultCount).toBe(0);
+  });
+
+  test('api_call_count beside request_count: request_count wins, the canonical shape is unchanged (AC-3)', () => {
+    const db = open(
+      'session_model_usage',
+      ['id', ...baseColumns, 'request_count', 'api_call_count'],
+      [['u_canonical_shape', ...baseRow, 3, 42]],
+    );
+    const schema = resolveSourceSchema(db);
+    expect(schema.usageColumns.requestCount).toBe('request_count');
+    const dbPath = db.name;
+    db.close();
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records.map((record) => record.promptCount)).toEqual([3]);
+  });
+
+  test('a hostile count-candidate name is never returned; resolution falls through (AC-3)', () => {
+    // SQLite's own escape for a quote inside an identifier: the physical name
+    // really is  request_count"x  in sqlite_master — not a safe identifier,
+    // so firstPresent skips it and the chain resolves to the next candidate.
+    expect(isSafeIdentifier('request_count"x')).toBe(false);
+    const db = open(
+      'session_model_usage',
+      [...baseColumns, 'request_count""x', 'api_call_count'],
+      [[...baseRow, 999, 9]],
+    );
+    const schema = resolveSourceSchema(db);
+    expect(schema.usageColumns.requestCount).toBe('api_call_count');
+    const sql = buildSourceQuery(schema);
+    db.close();
+    // The hostile name never reaches SQL: the SELECT names the safe candidate only.
+    expect(sql).not.toContain('"x');
+    expect(sql).toContain('"api_call_count" AS "requestCount"');
+  });
+
+  test('a hostile-only count candidate leaves the role unresolved: the run keeps the documented fallback', () => {
+    expect(isSafeIdentifier('api_call_count"x')).toBe(false);
+    const db = open('session_model_usage', [...baseColumns, 'api_call_count""x'], [[...baseRow, 999]]);
+    const schema = resolveSourceSchema(db);
+    expect(schema.usageColumns.requestCount).toBeUndefined();
+    const dbPath = db.name;
+    db.close();
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    // No resolvable count column at all is the AC-2 fallback shape, not a failure.
+    expect(records.map((record) => record.promptCount)).toEqual([1]);
+    expect(adapter.promptCountDefaultCount).toBe(1);
+  });
+
+  test('a whole table with no candidate count column defaults every event to 1 and signals each (AC-2)', () => {
+    // The ses_nocount pin widened to the whole table: no chain member exists,
+    // so every yielded event takes the documented prompt_count = 1 and the
+    // default-count signal counts exactly the yielded events. (Folded NULL-
+    // count rows are pinned separately: each row contributes its documented 1
+    // to the fold sum — see the foldMapped units.)
+    const db = open('session_model_usage', ['id', ...baseColumns], [
+      ['nc_a', 's_nc1', 'llm-a', 1, 2, '2026-11-26T01:00:00Z'],
+      ['nc_b', 's_nc2', 'llm-b', 3, 4, '2026-11-26T02:00:00Z'],
+      ['nc_c', 's_nc3', 'llm-c', 5, 6, '2026-11-26T03:00:00Z'],
+      ['nc_d', 's_nc4', 'llm-d', 7, 8, '2026-11-26T04:00:00Z'],
+    ]);
+    const dbPath = db.name;
+    db.close();
+    const adapter = adapterFor(dbPath);
+    const records = adapter.readEvents(
+      CANONICAL_AGENT_WINDOW.sinceUtc,
+      CANONICAL_AGENT_WINDOW.untilUtc,
+    );
+    expect(records).toHaveLength(4);
+    for (const record of records) {
+      expect(record.promptCount).toBe(1);
+    }
+    expect(adapter.promptCountDefaultCount).toBe(records.length);
+    // Reset-per-call: an identical second read reports the same four, not an
+    // accumulating eight.
+    adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
+    expect(adapter.promptCountDefaultCount).toBe(records.length);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-27: malformed request-count values fail the run loudly (AC-4).
+ * ------------------------------------------------------------------ */
+describe('US-27 malformed count values fail closed (AC-4 adapter half)', () => {
+  const baseColumns = ['id', 'session_id', 'model', 'input_tokens', 'output_tokens', 'time_updated'];
+  const rowValues = ['u_bad_count', 's_us27', 'llm-us27', 11, 22, '2026-11-26T05:00:00Z'];
+  const cases: Array<{ label: string; value: unknown; typeText: string; banned: string[] }> = [
+    {
+      label: 'non-numeric text',
+      value: `text-${AGENT_FIXTURE_MARKER}`,
+      typeText: 'string(len',
+      banned: [AGENT_FIXTURE_MARKER, 'text-'],
+    },
+    {
+      label: 'BLOB',
+      value: Buffer.from(`blob ${AGENT_FIXTURE_MARKER}`),
+      typeText: 'object',
+      banned: [AGENT_FIXTURE_MARKER],
+    },
+    { label: 'negative number', value: -3, typeText: 'number', banned: ['-3'] },
+    { label: 'fractional number', value: 2.5, typeText: 'number', banned: ['2.5'] },
+  ];
+  for (const one of cases) {
+    test(`a ${one.label} in the resolved api_call_count column throws naming table, role label and TYPE only`, () => {
+      const db = open('session_model_usage', [...baseColumns, 'api_call_count'], [
+        [...rowValues, one.value],
+      ]);
+      const dbPath = db.name;
+      db.close();
+      const adapter = adapterFor(dbPath);
+      let message = 'readEvents returned without throwing';
+      expect(() =>
+        adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc),
+      ).toThrow(AgentToolAdapterError);
+      try {
+        adapter.readEvents(CANONICAL_AGENT_WINDOW.sinceUtc, CANONICAL_AGENT_WINDOW.untilUtc);
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      // The merged contract line: table + row label + role label + value TYPE.
+      expect(message).toContain('session_model_usage');
+      expect(message).toContain('request_count must be an integer >= 0');
+      expect(message).toContain(`got ${one.typeText}`);
+      // Only the ROLE label names the column — never the physical candidate
+      // name, never a raw value, never the marker bait.
+      expect(message).not.toContain('api_call_count');
+      for (const banned of one.banned) {
+        expect(message).not.toContain(banned);
+      }
+      // The loud fail never silently defaults: no event was counted at all.
+      expect(adapter.promptCountDefaultCount).toBe(0);
+    });
+  }
+});
+
+/* ------------------------------------------------------------------ *
  * Copy-before-read and read-only guarantees (AC-9)
  * ------------------------------------------------------------------ */
 describe('copy-before-read (ADR-6, AC-9)', () => {
@@ -1044,7 +1238,7 @@ describe('same-basis fold (US-26)', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test('the folded ses_dup record carries the summed tokens, later instant, last prompt_count', () => {
+  test('the folded ses_dup record carries the summed tokens, later instant, summed prompt_count', () => {
     const dir = path.join(tmpDir, 'fold-dup');
     const info = writeAgentToolFixture({ dir });
     const records = adapterFor(info.dbPath).readEvents(
@@ -1061,7 +1255,10 @@ describe('same-basis fold (US-26)', () => {
     expect(folded[0].inputTokens).toBe(90); // 10 + 80
     expect(folded[0].outputTokens).toBe(110); // 20 + 90
     expect(folded[0].occurredAtUtc).toBe('2026-11-26T06:00:00Z'); // later instant
-    expect(folded[0].promptCount).toBe(5); // last row read, never summed
+    // US-27: the count-column values are summed across the folded rows
+    // (1 + 5); last-read was 5. The matching EXPECTED_ROWS fact flips with
+    // the fixture variant work.
+    expect(folded[0].promptCount).toBe(6);
   });
 
   test('two hand-built rows sharing a NATURAL id fold the same way (one identity written twice)', () => {
@@ -1094,7 +1291,8 @@ describe('same-basis fold (US-26)', () => {
     expect(records[0].inputTokens).toBe(12);
     expect(records[0].outputTokens).toBe(14);
     expect(records[0].occurredAtUtc).toBe('2026-11-26T03:00:00Z');
-    expect(records[0].promptCount).toBe(4);
+    // US-27: one identity written twice sums its counts like its tokens (1 + 4).
+    expect(records[0].promptCount).toBe(5);
     expect(adapter.foldedRowCount).toBe(1);
   });
 

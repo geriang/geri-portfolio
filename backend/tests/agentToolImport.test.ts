@@ -8,12 +8,19 @@ import {
   AGENT_TOOL,
   AgentToolAdapter,
 } from '../src/import/adapters/agentToolAdapter';
-import { deriveSourceId } from '../src/import/adapters/agentToolMap';
+import {
+  deriveSourceId,
+  resolveInstantParts,
+  resolveModel,
+  resolvePromptCount,
+} from '../src/import/adapters/agentToolMap';
+import { toDayLocal } from '../src/import/dayLocal';
 import { initActivitySchema, openActivityDb } from '../src/import/activityDb';
 import { runImport } from '../src/import/runImport';
 import { loadTaskRulesConfig } from '../src/import/taskRules';
 import { main } from '../src/import/cli';
 import {
+  AGENT_COUNT_VARIANTS,
   AGENT_FIXTURE_MARKER,
   BAD_INSTANT_IDS,
   CANONICAL_AGENT_WINDOW,
@@ -1498,5 +1505,511 @@ describe('the folded rows task-column bait reaches no artifact (AC-5)', () => {
     } finally {
       db.close();
     }
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-27 integration: the request-count column through the full import
+ * (AC-1 sums, AC-4 loud fails, AC-5 rename replay).
+ * ------------------------------------------------------------------ */
+
+/** One expected event recomputed row-by-row from the fixture's usage table. */
+interface SourcePromptFact {
+  sourceId: string;
+  /** The resolved count values of the rows the settled grain folds together. */
+  values: number[];
+  rowCount: number;
+  promptSum: number;
+  dayLocal: string;
+}
+
+/**
+ * Mirror the adapter's read pipeline with its OWN exported parts — instant,
+ * window, model, derived id, documented count default, day — so the expected
+ * prompt figures are computed row-by-row over the in-window source rows'
+ * column values instead of copied from the builder's fact table. A fold group
+ * (one identity read twice) keeps every row's value for the SUM.
+ */
+function sourcePromptFacts(dbPath: string, countColumn: string): SourcePromptFact[] {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    const sourceRows = db
+      .prepare(
+        `SELECT id, session_id, model, provider, task, "${countColumn}" AS count_value,
+                time_created, time_updated
+         FROM session_model_usage ORDER BY rowid ASC`,
+      )
+      .all() as Array<{
+      id: string | null;
+      session_id: string;
+      model: string | null;
+      provider: string | null;
+      task: string | null;
+      count_value: unknown;
+      time_created: unknown;
+      time_updated: unknown;
+    }>;
+    const since = Date.parse(WINDOW.sinceUtc);
+    const until = Date.parse(WINDOW.untilUtc);
+    const groups = new Map<string, { values: number[]; instants: string[] }>();
+    for (const source of sourceRows) {
+      const usage = {
+        sessionId: source.session_id,
+        model: source.model,
+        provider: source.provider,
+        task: source.task,
+        timeCreated: source.time_created,
+        timeUpdated: source.time_updated,
+      };
+      let parts;
+      try {
+        parts = resolveInstantParts(usage);
+      } catch {
+        continue; // unresolvable instant: skipped with a tally, never yielded
+      }
+      const at = Date.parse(parts.iso);
+      if (at < since || at >= until) {
+        continue;
+      }
+      const model = resolveModel(usage);
+      if (model === null) {
+        continue; // roll-up or drift: skipped, not guessed
+      }
+      const counted = resolvePromptCount({ requestCount: source.count_value }, 'source-probe');
+      const key =
+        typeof source.id === 'string' && source.id.trim() !== ''
+          ? source.id
+          : deriveSourceId(source.session_id, model, {
+              billing: source.provider,
+              task: source.task,
+            });
+      const held = groups.get(key) ?? { values: [], instants: [] };
+      held.values.push(counted.promptCount);
+      held.instants.push(parts.iso);
+      groups.set(key, held);
+    }
+    return [...groups.entries()].map(([sourceId, group]) => {
+      const later = group.instants.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+      return {
+        sourceId,
+        values: group.values,
+        rowCount: group.values.length,
+        promptSum: group.values.reduce((a, b) => a + b, 0),
+        dayLocal: toDayLocal(later, config.timezone),
+      };
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * US-27 (a) AC-1: the api_call_count variant stores request counts.
+ * ------------------------------------------------------------------ */
+describe('the api_call_count variant stores request counts, not row counts (AC-1)', () => {
+  const info = writeAgentToolFixture({
+    dir: path.join(tmpRoot, 'us27-ac1'),
+    fileName: 'request-count.db',
+    countColumns: AGENT_COUNT_VARIANTS.apiCallCount.countColumns,
+  });
+  const facts = sourcePromptFacts(info.dbPath, 'api_call_count');
+  const activity = freshActivityPath();
+  const run = runAgent(activity, info.dbPath);
+  const rows = readEvents(activity);
+
+  test('the run succeeds over the events the source rows yield', () => {
+    expect(run.status).toBe('success');
+    expect(run.eventsWritten).toBe(facts.length);
+    expect(rows).toHaveLength(facts.length);
+    expect(new Set(facts.map((fact) => fact.sourceId)).size).toBe(facts.length);
+  });
+
+  test('every stored event carries its column value — the folded pair the SUM of its rows', () => {
+    const byId = new Map(rows.map((row) => [row.source_id, row]));
+    for (const fact of facts) {
+      const row = byId.get(fact.sourceId);
+      expect(row).toBeDefined();
+      expect(row?.prompt_count).toBe(fact.promptSum);
+      expect(row?.day_local).toBe(fact.dayLocal);
+    }
+    // The settled grain's one fold: two source rows, one event, 1 + 5 —
+    // the value is no longer the silent 1 nor the last row read's 5.
+    const folded = facts.filter((fact) => fact.rowCount > 1);
+    expect(folded).toHaveLength(1);
+    expect(folded[0].values).toEqual([1, 5]);
+    expect(folded[0].promptSum).toBe(6);
+    expect(byId.get(folded[0].sourceId)?.prompt_count).toBe(6);
+    // Every event that is 1 is 1 because its source row says 1, nowhere else.
+    expect(rows.filter((row) => row.prompt_count === 1).length).toBe(
+      facts.filter((fact) => fact.promptSum === 1).length,
+    );
+  });
+
+  test('the yielded side reports the same figures through the adapter', () => {
+    const adapter = agentAdapterFor(info.dbPath);
+    const records = adapter.readEvents(WINDOW.sinceUtc, WINDOW.untilUtc);
+    expect(records).toHaveLength(facts.length);
+    const byId = new Map(records.map((record) => [record.sourceId, record]));
+    for (const fact of facts) {
+      expect(byId.get(fact.sourceId)?.promptCount).toBe(fact.promptSum);
+    }
+    expect(adapter.foldedRowCount).toBe(1);
+  });
+
+  test('per-day SUM(prompt_count) equals the in-test row-by-row total, never the row count', () => {
+    const expected = new Map<string, { prompts: number; events: number }>();
+    for (const fact of facts) {
+      const acc = expected.get(fact.dayLocal) ?? { prompts: 0, events: 0 };
+      acc.prompts += fact.promptSum;
+      acc.events += 1;
+      expected.set(fact.dayLocal, acc);
+    }
+    const db = openActivityDb({ path: activity, readonly: true });
+    let stored: Array<{ day: string; prompts: number; events: number }>;
+    try {
+      stored = db
+        .prepare(
+          `SELECT day_local AS day, SUM(prompt_count) AS prompts, COUNT(*) AS events
+           FROM usage_event GROUP BY day_local ORDER BY day_local`,
+        )
+        .all() as Array<{ day: string; prompts: number; events: number }>;
+    } finally {
+      db.close();
+    }
+    // Side one: every per-day SUM equals the in-test row-by-row total.
+    expect(stored.map((row) => [row.day, row.prompts, row.events])).toEqual(
+      [...expected.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([day, totals]) => [day, totals.prompts, totals.events]),
+    );
+    // Side two: the sums are no longer the event count — anywhere a day's
+    // SUM still equals its COUNT, every contributing value is the honest 1.
+    let totalPrompts = 0;
+    let totalEvents = 0;
+    for (const day of stored) {
+      totalPrompts += day.prompts;
+      totalEvents += day.events;
+      if (day.prompts === day.events) {
+        const dayValues = facts
+          .filter((fact) => fact.dayLocal === day.day)
+          .flatMap((fact) => fact.values);
+        expect(dayValues.every((value) => value === 1)).toBe(true);
+      }
+    }
+    expect(totalPrompts).toBeGreaterThan(totalEvents);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-27 (b) AC-4: a malformed count value fails the WHOLE import run.
+ * ------------------------------------------------------------------ */
+describe('a malformed request-count value fails the whole import loudly (AC-4)', () => {
+  const npmRun = (args: string[], env: Record<string, string | undefined>) => {
+    const merged: Record<string, string | undefined> = { ...process.env, ...env };
+    for (const [key, value] of Object.entries(merged)) {
+      if (value === undefined) delete merged[key];
+    }
+    return spawnSync('npm', ['run', '--silent', 'import:usage', '--', ...args], {
+      cwd: backendRoot,
+      encoding: 'utf8',
+      env: merged,
+      timeout: 120_000,
+    });
+  };
+
+  interface CountClass {
+    label: string;
+    value: unknown;
+    typeText: string;
+    banned: string[];
+  }
+  const classes: CountClass[] = [
+    {
+      label: 'marker-baited text',
+      value: `text-${AGENT_FIXTURE_MARKER}`,
+      typeText: 'string(len',
+      banned: [AGENT_FIXTURE_MARKER, 'text-'],
+    },
+    {
+      label: 'marker-baited BLOB',
+      value: Buffer.from(`blob ${AGENT_FIXTURE_MARKER}`),
+      typeText: 'object',
+      banned: [AGENT_FIXTURE_MARKER],
+    },
+    { label: 'negative number', value: -3, typeText: 'number', banned: ['-3'] },
+    { label: 'fractional number', value: 2.5, typeText: 'number', banned: ['2.5'] },
+  ];
+  const placements: Array<{ label: string; where: string }> = [
+    { label: 'as the physically-first row', where: 'rowid = (SELECT MIN(rowid) FROM session_model_usage)' },
+    { label: 'as a mid-window variant row', where: "id = 'u_count'" },
+  ];
+
+  classes.forEach((one, classIndex) => {
+    placements.forEach((place, placeIndex) => {
+      test(`${one.label} ${place.label}: non-zero exit, nothing written, table + role + TYPE only`, () => {
+        const info = writeAgentToolFixture({
+          dir: path.join(tmpRoot, `us27-ac4-${classIndex}-${placeIndex}`),
+          fileName: 'usage.db',
+          countColumns: AGENT_COUNT_VARIANTS.apiCallCount.countColumns,
+        });
+        // Break the resolved count column in the fixture build and keep the
+        // original value, so "corrected" means the SAME table repaired.
+        const source = new Database(info.dbPath);
+        const original = source
+          .prepare(`SELECT api_call_count AS v FROM session_model_usage WHERE ${place.where}`)
+          .get() as { v: number };
+        source
+          .prepare(`UPDATE session_model_usage SET api_call_count = ? WHERE ${place.where}`)
+          .run(one.value);
+        source.close();
+
+        // (i) the spawned import fails the whole run, loudly and marker-free.
+        const activity = freshActivityPath();
+        const result = npmRun(
+          ['--tool', AGENT_TOOL, '--db', info.dbPath, '--now', '2026-11-28T00:00:00Z', '--window-days', '4'],
+          { ACTIVITY_DB_PATH: activity },
+        );
+        expect(result.status).not.toBe(0);
+        const lines = result.stdout.split('\n').filter((line) => line.trim() !== '');
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatch(/^import:failed tools=agent-tool /);
+        expect(result.stderr).toContain('AgentToolAdapterError');
+        expect(result.stderr).not.toContain(AGENT_FIXTURE_MARKER);
+        expect(readEvents(activity)).toHaveLength(0);
+        // Full byte scan of the failed run's database, -wal and -shm included.
+        expect(scanForMarkers(activity, [AGENT_FIXTURE_MARKER])).toEqual([]);
+        const error = storedErrors(activity).join('\n');
+        expect(error).toContain('session_model_usage');
+        expect(error).toContain('request_count must be an integer >= 0');
+        expect(error).toContain(`got ${one.typeText}`);
+        expect(error).not.toContain('api_call_count');
+        for (const banned of one.banned) {
+          expect(error).not.toContain(banned);
+        }
+
+        // (ii) the thrown adapter error keeps the same types-only contract.
+        let message = 'readEvents returned without throwing';
+        expect(() =>
+          agentAdapterFor(info.dbPath).readEvents(WINDOW.sinceUtc, WINDOW.untilUtc),
+        ).toThrow(/request_count must be an integer >= 0/);
+        try {
+          agentAdapterFor(info.dbPath).readEvents(WINDOW.sinceUtc, WINDOW.untilUtc);
+        } catch (err) {
+          message = (err as Error).message;
+        }
+        expect(message).toContain('session_model_usage');
+        expect(message).toContain('request_count must be an integer >= 0');
+        expect(message).toContain(`got ${one.typeText}`);
+        expect(message).not.toContain('api_call_count');
+        for (const banned of one.banned) {
+          expect(message).not.toContain(banned);
+        }
+
+        // (iii) the in-process run: failed status, zero rows, clean sidecars.
+        const failed = freshActivityPath();
+        const run = runAgent(failed, info.dbPath);
+        expect(run.status).toBe('failed');
+        expect(run.eventsWritten).toBe(0);
+        expect(readEvents(failed)).toHaveLength(0);
+        expect(scanForMarkers(failed, [AGENT_FIXTURE_MARKER])).toEqual([]);
+
+        // (iv) the SAME table with the value corrected imports every row.
+        const repair = new Database(info.dbPath);
+        repair
+          .prepare(`UPDATE session_model_usage SET api_call_count = ? WHERE ${place.where}`)
+          .run(original.v);
+        repair.close();
+        const repaired = freshActivityPath();
+        const again = runAgent(repaired, info.dbPath);
+        expect(again.status).toBe('success');
+        expect(again.eventsWritten).toBe(info.expectedEvents);
+        expect(readEvents(repaired)).toHaveLength(info.expectedEvents);
+        // The exit-code half: main() returns 0 for the repaired source and
+        // prints the full success line.
+        const mainRun = runMain(freshActivityPath(), [
+          '--tool', AGENT_TOOL, '--db', info.dbPath, '--now', '2026-11-28T00:00:00Z', '--window-days', '4',
+        ]);
+        expect(mainRun.code).toBe(0);
+        expect(mainRun.out).toHaveLength(1);
+        expect(mainRun.out[0]).toContain(`events_written=${info.expectedEvents}`);
+        expect(mainRun.err).toEqual([]);
+        if (classIndex === 0 && placeIndex === 0) {
+          // One literal spawned exit-0 too, for the repaired table.
+          const spawned = npmRun(
+            ['--tool', AGENT_TOOL, '--db', info.dbPath, '--now', '2026-11-28T00:00:00Z', '--window-days', '4'],
+            { ACTIVITY_DB_PATH: freshActivityPath() },
+          );
+          expect(spawned.status).toBe(0);
+          expect(spawned.stdout).toContain(`events_written=${info.expectedEvents}`);
+          expect(spawned.stdout).not.toContain(AGENT_FIXTURE_MARKER);
+        }
+      }, 180_000);
+    });
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * US-27 (c) AC-5: the rename replay repairs defaulted rows in place.
+ * ------------------------------------------------------------------ */
+describe('the rename replay corrects the defaulted rows through the upsert (AC-5)', () => {
+  const DECOY = 'call_count_v1';
+  const info = writeAgentToolFixture({
+    dir: path.join(tmpRoot, 'us27-ac5-replay'),
+    fileName: 'replay.db',
+    countColumns: AGENT_COUNT_VARIANTS.decoy.countColumns,
+  });
+  // The replay build's pre-fix shape must be literal: with the fold pair
+  // still present, the fold would store the SUM of the two defaulted 1s —
+  // 2 — and break the "prompt_count 1 everywhere" signature the pre-fix
+  // deployments showed. Dropping the pair's first row keeps the identity a
+  // single row: the visible 1 -> 5 correction once the rename lands.
+  const trim = new Database(info.dbPath);
+  const removed = trim
+    .prepare(
+      "DELETE FROM session_model_usage WHERE session_id = 'ses_dup' AND model = 'llm-epsilon' AND input_tokens = 10",
+    )
+    .run();
+  trim.close();
+  if (removed.changes !== 1) {
+    throw new Error('the replay build must remove exactly the fold pair first row');
+  }
+  const activity = freshActivityPath();
+
+  function fullRows(activityPath: string): Array<Record<string, unknown>> {
+    const db = openActivityDb({ path: activityPath, readonly: true });
+    try {
+      return db
+        .prepare(
+          `SELECT id, tool, source_id, occurred_at_utc, day_local, input_tokens, output_tokens,
+                  prompt_count, model, task_type
+           FROM usage_event ORDER BY tool, source_id`,
+        )
+        .all() as Array<Record<string, unknown>>;
+    } finally {
+      db.close();
+    }
+  }
+
+  function daySums(activityPath: string): Array<{ day: string; prompts: number; events: number }> {
+    const db = openActivityDb({ path: activityPath, readonly: true });
+    try {
+      return db
+        .prepare(
+          `SELECT day_local AS day, SUM(prompt_count) AS prompts, COUNT(*) AS events
+           FROM usage_event GROUP BY day_local ORDER BY day_local`,
+        )
+        .all() as Array<{ day: string; prompts: number; events: number }>;
+    } finally {
+      db.close();
+    }
+  }
+
+  // The pre-fix state: the count column carries a chain-unknown decoy name,
+  // so every stored event takes the documented silent 1 (both live
+  // deployments' today-shape, simulated per the approved replay mechanics).
+  const firstRun = runAgent(activity, info.dbPath);
+
+  test('the decoy build stores prompt_count 1 everywhere and signals at full tilt', () => {
+    expect(firstRun.status).toBe('success');
+    expect(firstRun.eventsWritten).toBeGreaterThan(0);
+    const adapter = agentAdapterFor(info.dbPath);
+    const records = adapter.readEvents(WINDOW.sinceUtc, WINDOW.untilUtc);
+    expect(records.length).toBeGreaterThan(0);
+    for (const record of records) {
+      expect(record.promptCount).toBe(1);
+    }
+    // The default-count signal at full tilt: every yielded row fell back.
+    expect(adapter.promptCountDefaultCount).toBe(records.length);
+    for (const day of daySums(activity)) {
+      expect(day.prompts).toBe(day.events); // the SUM = row-count signature
+    }
+  });
+
+  /**
+   * The replay step: RENAME the decoy column to a chain member ON THIS
+   * FIXTURE BUILD ONLY (its own directory — the shared canonical fixture is
+   * never mutated), making the count resolvable through the extended chain.
+   * Idempotent, so every dependent test reaches the same corrected state.
+   */
+  function renameDecoyColumn(): SourcePromptFact[] {
+    const source = new Database(info.dbPath);
+    const columns = source
+      .prepare('PRAGMA table_info(session_model_usage)')
+      .all() as Array<{ name: string }>;
+    if (columns.some((column) => column.name === DECOY)) {
+      source.exec(`ALTER TABLE session_model_usage RENAME COLUMN "${DECOY}" TO api_call_count;`);
+    }
+    source.close();
+    return sourcePromptFacts(info.dbPath, 'api_call_count');
+  }
+
+  const NON_PROMPT_COLUMNS = [
+    'id',
+    'tool',
+    'source_id',
+    'occurred_at_utc',
+    'day_local',
+    'input_tokens',
+    'output_tokens',
+    'model',
+    'task_type',
+  ] as const;
+  const withoutPrompt = (entry: Record<string, unknown>) =>
+    Object.fromEntries(NON_PROMPT_COLUMNS.map((key) => [key, entry[key]]));
+
+  test('the re-run corrects in place: COUNT(*) and every row id unchanged', () => {
+    // Snapshot the defaulted state BEFORE the replay, then re-run the same
+    // window: the existing upsert must correct every row in place.
+    const before = fullRows(activity);
+    expect(before.length).toBeGreaterThan(0);
+    const facts = renameDecoyColumn();
+    const rerun = runAgent(activity, info.dbPath);
+    expect(rerun.status).toBe('success');
+    const after = fullRows(activity);
+    expect(after).toHaveLength(before.length);
+    const sums = new Map(facts.map((fact) => [fact.sourceId, fact]));
+    for (const [index, row] of after.entries()) {
+      // Same row identity, same non-prompt columns, corrected prompt figure.
+      expect(row.id).toBe(before[index].id);
+      expect(withoutPrompt(row)).toEqual(withoutPrompt(before[index]));
+      const expected = sums.get(String(row.source_id));
+      expect(expected).toBeDefined();
+      expect(row.prompt_count).toBe(expected?.promptSum);
+      // The correction is real: it moved from the defaulted 1 everywhere.
+      expect(before[index].prompt_count).toBe(1);
+    }
+  });
+
+  test('per-day SUM(prompt_count) no longer equals the row count', () => {
+    const facts = renameDecoyColumn();
+    // The correcting re-run of the same window (a no-op once a sibling test
+    // already replayed — the upsert changes nothing twice).
+    expect(runAgent(activity, info.dbPath).status).toBe('success');
+    const totals = daySums(activity);
+    expect(totals.length).toBeGreaterThan(0);
+    const sum = totals.reduce((acc, day) => acc + day.prompts, 0);
+    const events = totals.reduce((acc, day) => acc + day.events, 0);
+    expect(sum).toBeGreaterThan(events);
+    // Any day still equal is equal honestly: every contributing value is 1.
+    for (const day of totals) {
+      if (day.prompts === day.events) {
+        const dayValues = facts
+          .filter((fact) => fact.dayLocal === day.day)
+          .flatMap((fact) => fact.values);
+        expect(dayValues.every((value) => value === 1)).toBe(true);
+      }
+    }
+  });
+
+  test('a second re-run changes every figure by 0', () => {
+    renameDecoyColumn();
+    // Reach the corrected state first (a no-op once a sibling test replayed),
+    // snapshot every figure, then prove the next re-run moves nothing.
+    expect(runAgent(activity, info.dbPath).status).toBe('success');
+    const settled = { rows: fullRows(activity), days: daySums(activity) };
+    const again = runAgent(activity, info.dbPath);
+    expect(again.status).toBe('success');
+    expect(fullRows(activity)).toEqual(settled.rows);
+    expect(daySums(activity)).toEqual(settled.days);
   });
 });

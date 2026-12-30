@@ -348,9 +348,13 @@ export function resolveTokens(
 }
 
 /**
- * prompt_count for a row: the count column's value, else 1 with `defaulted`
- * set (the adapter keeps the numeric signal; see the design's prompt_count
- * decision — user-message-derived events were rejected).
+ * prompt_count for a row: the resolved count column's value, else 1 with
+ * `defaulted` set (the adapter keeps the numeric signal; see the design's
+ * prompt_count decision — user-message-derived events were rejected). The
+ * count column resolves through the adapter's extended candidate chain
+ * (US-27), so the 1 is reserved for a table with no candidate count column
+ * at all and for NULL values in the resolved one; a malformed value never
+ * reaches this default — `readNonNegativeInt` fails the run on it.
  */
 export function resolvePromptCount(
   row: UsageRow,
@@ -537,9 +541,10 @@ export function deriveSourceId(
  *   record.occurredAtUtc the LATER instant, compared through Date.parse so the
  *                                 result is order-independent and safe on
  *                                 mixed-offset ISO text
- *   record.promptCount  the incoming row's (last row read) — per-row semantics
- *                                 are kept: token sums are this story's,
- *                                 prompt counting is US-27's
+ *   record.promptCount  the two prompt figures SUMMED, like the tokens
+ *                                 (US-27's prompt counting: a NULL-count row
+ *                                 contributes its documented 1, so the prompts
+ *                                 measure requests, not yielded rows)
  *   record.metadata     the incoming row's (last row read)
  *   record.taskType     the incoming row's preset when set, else the target's
  *   straddlesMidnight, instantTruncated, instantRescaled,
@@ -564,7 +569,11 @@ export function foldMapped(target: MappedRow, incoming: MappedRow): MappedRow {
         : target.record.occurredAtUtc,
     inputTokens: target.record.inputTokens + incoming.record.inputTokens,
     outputTokens: target.record.outputTokens + incoming.record.outputTokens,
-    promptCount: incoming.record.promptCount,
+    // US-27: prompt counting rides the same fold as the tokens — the settled
+    // grain folds several source rows into one event, so its prompt_count is
+    // the SUM of their count-column values (a NULL-count row contributes its
+    // documented 1), not the last row read's.
+    promptCount: target.record.promptCount + incoming.record.promptCount,
     model: target.record.model,
     metadata: incoming.record.metadata,
   };

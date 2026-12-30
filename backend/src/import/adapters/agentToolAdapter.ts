@@ -87,7 +87,11 @@ export const COLUMN_CANDIDATES: Readonly<Record<UsageField | SessionField, reado
   cachedInput: ['cached_input_tokens', 'cache_read_tokens'],
   reasoningInput: ['reasoning_input_tokens', 'reasoning_tokens'],
   outputTokens: ['output_tokens', 'outputTokens', 'completion_tokens'],
-  requestCount: ['request_count', 'message_count', 'prompt_count', 'turn_count'],
+  // US-27: the deployments' request-count column joins the chain LAST, so the
+  // four merged members keep priority — first present in this order wins
+  // (resolveSourceSchema resolves the count role once per run; there is no
+  // per-row "fall to the next candidate").
+  requestCount: ['request_count', 'message_count', 'prompt_count', 'turn_count', 'api_call_count'],
   timeCreated: ['time_created', 'created_at', 'first_seen', 'started_at'],
   timeUpdated: ['time_updated', 'updated_at', 'last_seen', 'finished_at'],
   directory: ['working_directory', 'directory', 'cwd'],
@@ -418,9 +422,10 @@ export class AgentToolAdapter implements ToolAdapter {
           continue;
         }
         // US-26: same basis = one event, folded, not merged away. The fold
-        // sums the tokens, keeps the later instant and last-read metadata,
-        // and ORs the drift flags, so the post-loop signal tally below stays
-        // honest (a folded entry carries every flag its inputs carried).
+        // sums the tokens and the prompt counts (US-27), keeps the later
+        // instant and last-read metadata, and ORs the drift flags, so the
+        // post-loop signal tally below stays honest (a folded entry carries
+        // every flag its inputs carried).
         const id = mapped.record.sourceId;
         const held = signalsBySourceId.get(id);
         if (held === undefined) {

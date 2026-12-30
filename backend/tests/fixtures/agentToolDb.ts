@@ -41,6 +41,12 @@ import {
  * mirror of `allInstantsUnusable` (a wholly rescaled column must never trip
  * the fail-closed rule).
  *
+ * US-27 adds the `countColumns` option: the canonical build still creates
+ * exactly `request_count INTEGER` (byte-identical DDL and bindings); a
+ * variant gains exactly the listed count columns instead — the request-count
+ * candidate, none at all, a two-candidate chain-order shape, or a
+ * chain-unknown decoy name for the rename replay (see AGENT_COUNT_VARIANTS).
+ *
  * Marker rule (AC-2): the bait string goes ONLY into the columns that would
  * carry free-text content — title, prompt, response, content, summary, note —
  * none of which belongs to a role the adapter resolves, so none of them is
@@ -96,7 +102,40 @@ export interface AgentToolFixtureOptions {
   allEpochSeconds?: boolean;
   /** Also create opencode's two tables in the same file (one-file coexistence test). */
   withOpencodeTables?: boolean;
+  /**
+   * US-27: the EXACT physical count columns the usage-table DDL gains, in
+   * table order (default `['request_count']` — the canonical build, byte-
+   * identical to the merged contract). Each row's `requestCount` value lands
+   * in the FIRST listed column; a second listed column receives
+   * `requestCount + 100` (a distinct, deterministic value so the chain winner
+   * is observable); `[]` creates none — the AC-2 whole-table fallback shape.
+   * A chain-unknown decoy name creates the AC-5 replay pre-state. Every name
+   * must be a plain SQL identifier.
+   */
+  countColumns?: readonly string[];
 }
+
+/**
+ * US-27 count-column variants: the shapes the request-count story pins.
+ * `name` is a test-visible label only; `countColumns` are the exact physical
+ * count columns the usage-table DDL gains, in table order (see
+ * `AgentToolFixtureOptions.countColumns`). All names are plain SQL
+ * identifiers the builder accepts; which of them resolves to the count role
+ * is the adapter's once-per-run `resolveSourceSchema` decision.
+ */
+export const AGENT_COUNT_VARIANTS = {
+  /** The deployments' request-count column, resolved through the extended chain. */
+  apiCallCount: { name: 'api_call_count', countColumns: ['api_call_count'] },
+  /** No count column at all: the documented whole-table fallback shape. */
+  none: { name: 'none', countColumns: [] },
+  /** The new candidate beside a merged chain member (chain-order shape). */
+  apiCallPlusTurn: { name: 'api_call_count+turn_count', countColumns: ['api_call_count', 'turn_count'] },
+  /** Chain-unknown decoy name: the pre-fix state before the rename replay. */
+  decoy: { name: 'decoy', countColumns: ['call_count_v1'] },
+} as const;
+
+/** Plain SQL identifier guard for builder-supplied count column names. */
+const COUNT_COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 export interface AgentToolFixtureInfo {
   dbPath: string;
@@ -998,14 +1037,16 @@ export const EXPECTED_ROWS: Record<string, ExpectedRow> = {
   },
   // the folded ses_dup row: both rows share the full widened basis (the same
   // task-column value, no billing value), so the single derived: row is the
-  // foldMapped combination — tokens SUMMED, later instant kept, prompt_count
-  // and metadata from the last row read (US-26, superseding the merged
-  // last-read-wins values 80/90).
+  // foldMapped combination — tokens and prompt_count SUMMED, later
+  // instant kept, metadata from the last row read (US-26, superseding the
+  // merged last-read-wins values 80/90; US-27 turns the prompt figure into
+  // the two rows' sum).
   'ses_dup|llm-epsilon': {
     dayLocal: '2026-11-26',
     inputTokens: 90,
     outputTokens: 110,
-    promptCount: 5,
+    // US-27: the fold sums the count-column values (1 + 5); last-read was 5.
+    promptCount: 6,
     model: 'llm-epsilon',
     taskType: 'Uncategorised',
     idKind: 'derived',
@@ -1262,6 +1303,35 @@ function handcraftedCounts(rows: readonly UsageSpec[]): {
  */
 export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentToolFixtureInfo {
   const marker = options.marker ?? AGENT_FIXTURE_MARKER;
+  // US-27: the exact physical count columns this build gains, in table order.
+  // The canonical default keeps the merged DDL and bindings byte-identical.
+  const countColumns = options.countColumns ?? ['request_count'];
+  for (const name of countColumns) {
+    if (!COUNT_COLUMN_NAME.test(name)) {
+      throw new Error('count column is not a plain SQL name');
+    }
+  }
+  if (new Set(countColumns.map((name) => name.toLowerCase())).size !== countColumns.length) {
+    throw new Error('count columns must be distinct');
+  }
+  // The @count<n> bindings match the DDL exactly: the row's requestCount value
+  // lands in the FIRST listed column, and a later column receives
+  // requestCount + 100 x its position (a second column therefore carries
+  // requestCount + 100 — a distinct, deterministic value so the chain winner
+  // is observable). Non-numeric values pass through unchanged.
+  const countBindings = (requestCount: unknown): Record<string, unknown> => {
+    const bindings: Record<string, unknown> = {};
+    countColumns.forEach((_, index) => {
+      const value =
+        index === 0 || typeof requestCount !== 'number' || !Number.isFinite(requestCount)
+          ? requestCount
+          : requestCount + 100 * index;
+      bindings[`count${index}`] = idBinding(value);
+    });
+    return bindings;
+  };
+  const countColumnSql = countColumns.map((name) => `${name}, `).join('');
+  const countParamSql = countColumns.map((_, index) => `@count${index}, `).join('');
   const dir = options.dir;
   fs.mkdirSync(dir, { recursive: true });
   const dbPath = path.join(dir, options.fileName ?? 'agent-tool.db');
@@ -1374,7 +1444,7 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
         cached_input_tokens INTEGER,
         reasoning_input_tokens INTEGER,
         output_tokens INTEGER,
-        request_count INTEGER,
+        ${countColumns.map((name) => `${name} INTEGER,`).join('\n        ')}
         time_created,
         time_updated,
         prompt TEXT,
@@ -1405,10 +1475,10 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
     const insertUsage = db.prepare(
       `INSERT INTO session_model_usage (id, session_id, model, provider, task, input_tokens,
                                         cached_input_tokens, reasoning_input_tokens, output_tokens,
-                                        request_count, time_created, time_updated,
+                                        ${countColumnSql}time_created, time_updated,
                                         prompt, response, content, summary, note)
        VALUES (@id, @sessionId, @model, @provider, @task, @input, @cached, @reasoning, @output,
-               @requestCount, @created, @updated, @prompt, @response, @content, @summary, @note)`,
+               ${countParamSql}@created, @updated, @prompt, @response, @content, @summary, @note)`,
     );
     // US-24: CAST pins REAL storage even for an integral value (an ordinary
     // integer binding would store INTEGER, which the widened parser would
@@ -1416,10 +1486,10 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
     const insertUsageReal = db.prepare(
       `INSERT INTO session_model_usage (id, session_id, model, provider, task, input_tokens,
                                         cached_input_tokens, reasoning_input_tokens, output_tokens,
-                                        request_count, time_created, time_updated,
+                                        ${countColumnSql}time_created, time_updated,
                                         prompt, response, content, summary, note)
        VALUES (@id, @sessionId, @model, @provider, @task, @input, @cached, @reasoning, @output,
-               @requestCount, @created, CAST(@updated AS REAL), @prompt, @response, @content,
+               ${countParamSql}@created, CAST(@updated AS REAL), @prompt, @response, @content,
                @summary, @note)`,
     );
 
@@ -1452,7 +1522,7 @@ export function writeAgentToolFixture(options: AgentToolFixtureOptions): AgentTo
           cached: idBinding(row.cached),
           reasoning: idBinding(row.reasoning),
           output: idBinding(row.output),
-          requestCount: idBinding(row.requestCount),
+          ...countBindings(row.requestCount),
           created: idBinding(row.created),
           updated: idBinding(row.updated),
           prompt: contentText(marker, `prompt text for ${row.id ?? row.sessionId}`),
