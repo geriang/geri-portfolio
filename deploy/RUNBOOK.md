@@ -51,6 +51,41 @@ profile (compose v2). It exits 0 with a one-line summary of counts and
 dates, or 1 after a failed run (zero partial rows; the next run's sliding
 window recovers). It opens no listener and publishes no port.
 
+## Daily schedule (Agent-tool registration)
+
+Nothing in this repository keeps time: the schedule belongs entirely to the
+owner's Agent-tool (ADR-6). Register one job there that runs the wrapper
+script in this directory — and only that script:
+
+```sh
+deploy/run-import.sh
+```
+
+- **When:** once daily, shortly after midnight `Asia/Singapore` — the site's
+  zone, not the host's. The minute is the owner's choice (`00:15 SGT` is the
+  worked example here). The script does no time arithmetic of its own, so any
+  minute works.
+- **What the agent receives:** the command's exit code and the importer's one
+  already-sanitised summary line (counts and dates only), plus a single
+  `wrapper:exit=<code>` line on stderr when the run failed. No database path,
+  no row content and no container detail — that is the whole report.
+- **What the script may do:** nothing else. It cds to its own directory, runs
+  the single importer command of the section above exactly once, never
+  forwards its own arguments and names no other executable, so the scheduler
+  that calls it gains no general Docker access. That narrowness is the reason
+  the wrapper exists.
+- **A failed day:** the run leaves an `import_run` row with status `failed`
+  and a sanitised error while the `activity.db` already in the volume keeps
+  being served. The next day's run reads back at least seven days, so one
+  missed night re-imports itself; no manual step is needed.
+- **Daily budget:** the run's wall time belongs inside NFR-3's one minute. A
+  run that takes clearly longer is worth a look at the tool databases it reads.
+
+The script changes into its own directory before it runs anything, so compose
+finds its file and `.env` whatever working directory the scheduler starts it
+from; register it by the repo-relative path above (or its absolute equivalent
+on the owner's host).
+
 ## Environment variables
 
 Every machine-specific value comes from `.env`; compose documents the
