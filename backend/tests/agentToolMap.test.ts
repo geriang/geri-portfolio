@@ -1175,7 +1175,7 @@ describe('foldMapped (US-26 aggregation fold, decision D-G4)', () => {
     expect(foldMapped(early, late).record.occurredAtUtc).toBe(late.record.occurredAtUtc);
   });
 
-  test('prompt_count, metadata and the preset task type come from the last row read', () => {
+  test('metadata and the preset task type come from the last row read, prompt_count is SUMMED', () => {
     const target = mapped({
       record: {
         promptCount: 1,
@@ -1191,15 +1191,59 @@ describe('foldMapped (US-26 aggregation fold, decision D-G4)', () => {
       },
     });
     const folded = foldMapped(target, incoming);
-    // Per-row semantics: prompt_count is never summed here (that is US-27).
-    expect(folded.record.promptCount).toBe(5);
+    // US-27: prompt_count is summed across the folded rows, like the tokens.
+    expect(folded.record.promptCount).toBe(6); // 1 + 5
     expect(folded.record.metadata).toEqual({ task: 'mode-b', directory: AGENT_FIXTURE_DIRS.beta });
     expect(folded.record.taskType).toBe('Planning/design');
-    // Reversed: the other row's last-read values win.
+    // Reversed: metadata and the preset still come from the other row, and the
+    // prompt sum is order-independent (5 + 1).
     const reversed = foldMapped(incoming, target);
-    expect(reversed.record.promptCount).toBe(1);
+    expect(reversed.record.promptCount).toBe(6); // 5 + 1
     expect(reversed.record.metadata).toEqual({ task: 'mode-a' });
     expect(reversed.record.taskType).toBe('Uncategorised');
+  });
+
+  test('a NULL-count row contributes its documented 1 to the summed prompt_count (US-27)', () => {
+    // Both rows go through the real mapper so the default 1 comes from
+    // resolvePromptCount's documented NULL rule, not from a hand-set override.
+    const probe = (requestCount: unknown): MappedRow => {
+      const base = mapRow(
+        {
+          id: null,
+          sessionId: 'ses_fold_probe',
+          model: 'acme/llm-omega',
+          inputTokens: 10,
+          cachedInput: null,
+          reasoningInput: null,
+          outputTokens: 20,
+          requestCount,
+          timeCreated: '2026-11-26T05:00:00Z',
+          timeUpdated: '2026-11-26T05:30:00Z',
+        },
+        { directory: AGENT_FIXTURE_DIRS.delta },
+        config,
+      );
+      if (base === null) {
+        throw new Error('expected the probe row to map');
+      }
+      return base;
+    };
+    const nullCount = probe(null);
+    const valued = probe(4);
+    expect(nullCount.usedPromptCountDefault).toBe(true);
+    expect(valued.usedPromptCountDefault).toBe(false);
+    // One full basis (same session and model, no segments): the fold is legal.
+    expect(nullCount.record.sourceId).toBe(valued.record.sourceId);
+    const folded = foldMapped(nullCount, valued);
+    expect(folded.record.promptCount).toBe(5); // 1 (documented NULL default) + 4
+    expect(folded.usedPromptCountDefault).toBe(true); // OR-ed across the two rows
+    // The sum is order-independent and the flag ORs in both directions.
+    const reversed = foldMapped(valued, nullCount);
+    expect(reversed.record.promptCount).toBe(5); // 4 + 1
+    expect(reversed.usedPromptCountDefault).toBe(true);
+    // Neither input record was mutated by the fold.
+    expect(nullCount.record.promptCount).toBe(1);
+    expect(valued.record.promptCount).toBe(4);
   });
 
   test('an unset preset on the last row falls back to the target\'s own task type', () => {
@@ -1267,7 +1311,8 @@ describe('foldMapped (US-26 aggregation fold, decision D-G4)', () => {
     }).toEqual({
       inputTokens: 90,
       outputTokens: 110,
-      promptCount: 5,
+      // US-27: the fold sums the count-column values (1 + 5); last-read was 5.
+      promptCount: 6,
       model: 'llm-epsilon',
       occurredAtUtc: '2026-11-26T06:00:00Z',
       sourceId: deriveSourceId('ses_dup', 'llm-epsilon'),
