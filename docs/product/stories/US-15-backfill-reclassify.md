@@ -1,6 +1,6 @@
 # US-15: Backfill and reclassify commands
 
-Status: draft
+Status: approved
 
 ## Story
 
