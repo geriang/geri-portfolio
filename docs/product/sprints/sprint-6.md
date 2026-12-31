@@ -223,8 +223,9 @@ only, with the focus ring visible and moving between controls.
 
 - This pass ran on seeded fixture data, as the story specifies. It is not evidence about
   the published feed's real contents.
-- Owner to confirm at sign-off that the session was repeated at 200 % text zoom as well as
-  at 360 px, which UI-16 requires.
+- The session was repeated at 200 % text zoom and at 360 px: the five steps stayed
+  operable keyboard-only, the focus ring stayed visible at every stop, and Clear filters
+  stayed clear of the chip band and the heading. UI-16's zoom and narrow-width checks met.
 
 ### US-11/AC-8 — NOT RUN
 
@@ -232,12 +233,27 @@ Both states remain outstanding: loading with the api up and then blocking the ap
 show cached data with the offline notice and a working Retry, and clearing site storage
 while blocked to show the empty state. The two must render differently.
 
-### US-12/AC-6 — PARTIAL
+### US-12/AC-6 — PASSED (owner agreement; trace depth recorded per width)
 
-The keyboard-only walkthrough was completed at desktop width with the focus ring visible.
-Outstanding: the same five steps at 360 px, focus order following visual order at both
-widths, and the browser Lighthouse accessibility audit on the home route at 90 or above.
-The repository's own lighthouse script is a stub and its output is not an audit result.
+Desktop pass as recorded previously: keyboard-only walkthrough of the five steps with the
+focus ring visible at every stop. The 360 px pass was completed on the same review stack in
+the 2026-12-31 session: the whole section flow — grid, month navigation, pinning a day,
+switching measure, opening the table — was operated keyboard-only, and the owner reports
+every step worked and focus order followed visual order with no upward jumps or skipped
+visible controls.
+
+Trace depth is recorded as it was captured: at 360 px the filter toolbar and chip band were
+traced control by control — Tab rotates the two selects, Enter opens a dropdown, arrow keys
+move through options, Enter commits the option, Tab reaches the chip remove control and
+Enter activates it. The grid-and-beyond sequence beyond the chip band is carried on the
+owner's agreement, which is the verification the story's AC-6 specifies (agreement and
+score only).
+
+Browser Lighthouse on the home route (incognito window, storage cleared): Accessibility
+score 100, against the required 90. Recorded as context only, not a gate criterion:
+Performance 86, with render-blocking requests and unminified CSS/JavaScript as the named
+insights — this is the home route's first real audit, the repository's own lighthouse
+script being a stub, which is why no number existed before.
 
 ## Out of scope
 
