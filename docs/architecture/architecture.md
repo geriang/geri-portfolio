@@ -2,7 +2,7 @@
 
 Status: approved
 
-Input: docs/requirements/requirements.md (Status: approved).
+Input: docs/requirements/requirements.md (Status: approved). Host profile: generated 2026-11-27 on the host. The system runs in a memory-limited container VM on the owner's machine shared with the owner's other workloads (including large local model loads); the project's budget is recorded as NFR-3, NFR-14, NFR-15, NFR-16 and NFR-17 — see Resource feasibility.
 
 ## Context and constraints
 - The portfolio front end is a Next.js static export (`output: 'export'`, Tailwind, Heroicons) intended for Netlify. The home page is `frontend/src/app/page.tsx`, with a hero section followed by nothing else. The new section goes directly below the hero (FR-1).
@@ -18,7 +18,7 @@ Input: docs/requirements/requirements.md (Status: approved).
 - The first tools are opencode, the Hermes agent and Open WebUI. They mostly keep their logs in SQLite (owner's answer).
 - The importer runs in Docker (owner's answer, ADR-6).
 - The owner wants earlier periods (FR-21) and the tool name (FR-22) in the first release (owner's answer), so both are treated as in scope.
-- There is no Cloudflare domain yet; the owner will create one.
+- There is no Cloudflare domain in the repo's own configuration; the owner confirmed on 2026-12-31 that the tunnel hostname exists on their host, and its values live only in the git-ignored env files.
 - Team of one; keep the number of moving parts small.
 
 ## Non-functional requirements
@@ -36,8 +36,11 @@ Input: docs/requirements/requirements.md (Status: approved).
 | NFR-10 | Maintainability | Adding a new AI tool needs one new adapter file and no schema change. Changing the task type list or rules is a config edit with no code change. Line coverage of the aggregation, classification and importer modules is at least 80%. | FR-13, FR-15 | Review of the change for a sample adapter; Jest coverage report |
 | NFR-11 | Time zone correctness | 100% of test events around local midnight (23:59:59 and 00:00:00 in `Asia/Singapore`, including a UTC date that differs from the local date) land on the correct day. | BR-4 | Jest boundary tests |
 | NFR-12 | Import reliability | A failed import leaves 0 partial rows (each run is atomic) and is recorded with status and error text in `import_run`. The next successful run recovers any days missed, up to 7 days back. The existing data keeps being served after a failed run. | FR-16, FR-19 | Test that injects a failure mid-run; test that a gap is filled by the next run |
-| NFR-13 | Data durability | A copy of `activity.db` is made after each successful import and the last 7 copies are kept, outside the live data volume. The destination is not yet chosen. | FR-12 | Owner checks that the backup file exists and opens; documented restore step |
+| NFR-13 | Data durability | A copy of `activity.db` is made after each successful import and the last 7 copies are kept, outside the live data volume. Destination: a host directory outside the live volume, named by the owner on 2026-12-31, carried in the git-ignored env file (US-21). Reclassify runs never trigger the backup step (ADR-7). | FR-12 | Owner checks that the backup file exists and opens; documented restore step |
 | NFR-14 | Import resource use | The importer's copy-and-read step uses at most 2 GB of temporary disk and finishes a daily run in at most 1 minute, measured against the real size of the three tool databases. Needs target if the databases turn out larger. | FR-16 | Run on copies of the real databases; record time and disk use |
+| NFR-15 | Backup storage footprint | The destination holds at most 7 dated copies of `activity.db` at any time; estimated total below 200 MB at 12 months × 3 tools (estimate — follows the activity.db size, see Resource feasibility). | FR-12 | Owner lists the backup directory on the host: copy count ≤ 7 and total size, reported as counts and sizes only |
+| NFR-16 | Reclassify correctness and budget | A reclassify run changes only `task_type` (a before/after deep-compare snapshot shows every other column unchanged on every row); rows whose source record no longer exists keep their stored `task_type` and are counted in a numeric skip signal; the run finishes in at most 5 minutes at 12-month fixture scale (same condition as NFR-3). | FR-13, FR-14 | Jest snapshot deep-compare and skip-signal tests; wall time and timing metadata of the 12-month fixture run |
+| NFR-17 | Importer peak memory | During a 12-month backfill or reclassify run the importer container's peak resident memory is at most 512 MB (estimate — Node process with batched prepared-statement upserts; unmeasured). | FR-13, FR-16 | `docker stats` on the host during a full-window run |
 
 Visual fit with GitHub's contribution graph and the existing site (requirements, quality expectations) has no measurable target here. It is for the UX designer to define in the UX files and tokens.
 
@@ -57,16 +60,16 @@ Visual fit with GitHub's contribution graph and the existing site (requirements,
 
 ## Architecture overview
 ### Components
-| Component | Where | Responsibility |
-|---|---|---|
-| Tool adapters | Owner's machine, backend package | Read one tool's local logs or database; emit normalised usage events; drop any prompt or response text before returning |
-| Classifier | Backend package (config + module) | Map event metadata to one task type from the fixed list; fall back to "Uncategorised" |
-| Importer | Backend package (CLI) | Run the adapters over a sliding window; convert timestamps to `Asia/Singapore` days; upsert events; write an `import_run` row |
-| Activity database | `activity.db` on the owner's machine | Store `usage_event` and `import_run`; the only copy of the data |
-| Activity API | Existing Express service | Serve the grouped dataset for a date range, read-only, with cache headers, rate limit and its own CORS policy |
-| Tunnel | `cloudflared` on the owner's machine | Publish the API over HTTPS; forward only `/activity` |
-| Activity section | Front end, client component below the hero | Fetch, cache, aggregate, filter and render the heatmap, details, totals, streaks and splits |
-| Browser cache | Visitor's `localStorage` | Hold the last successful payload for the offline fallback |
+| ID | Component | Where | Responsibility (one sentence) | Dependencies | Related requirements |
+|---|---|---|---|---|---|
+| CMP-1 | Tool adapters | Owner's machine, backend package | Read one tool's local logs or database, emit normalised usage events, and drop any prompt or response text before returning. | Tool databases (read-only copies) | FR-12, FR-15, BR-1, BR-3 |
+| CMP-2 | Classifier | Backend package (config + module) | Map event metadata to one task type from the fixed list, falling back to "Uncategorised". | Task rules config | FR-13, FR-14, BR-6 |
+| CMP-3 | Importer | Backend package (CLI) | Run the adapters over a window; convert timestamps to `Asia/Singapore` days; upsert events; write the run record; also hosts the backfill and the ADR-7 task_type-only reclassify commands. | CMP-1, CMP-2, CMP-4 | FR-13, FR-16, FR-17, FR-18 |
+| CMP-4 | Activity database | `activity.db` on the owner's machine | Store `usage_event` and `import_run`; the only copy of the data. | — | FR-12, FR-17, BR-4 |
+| CMP-5 | Activity API | Existing Express service | Serve the grouped dataset for a date range, read-only, with cache headers, rate limit and its own CORS policy. | CMP-4 (read-only) | FR-18, FR-20, BR-2 |
+| CMP-6 | Tunnel | `cloudflared` on the owner's machine | Publish the API over HTTPS; forward only `/activity`. | CMP-5 | BR-2, NFR-6 |
+| CMP-7 | Activity section | Front end, client component below the hero | Fetch, cache, aggregate, filter and render the heatmap, details, totals, streaks and splits. | CMP-5 via CMP-6 | FR-1…FR-11, FR-19 |
+| CMP-8 | Browser cache | Visitor's `localStorage` | Hold the last successful payload for the offline fallback. | CMP-7 | FR-19 |
 
 ### Context and data flow
 ```mermaid
@@ -178,7 +181,7 @@ erDiagram
         string error
     }
 ```
-`usage_event` has a unique key on (`tool`, `source_id`). `day_local` is the `Asia/Singapore` calendar day. `import_run.status` is one of running, success, failed. The detailed schema, API response shape and component design belong to the tech lead.
+`usage_event` has a unique key on (`tool`, `source_id`). `day_local` is the `Asia/Singapore` calendar day. `import_run.status` is one of running, success, failed. The table deliberately holds **no classifier-input column**: metadata is classifier input only, never stored (NFR-5's structural guarantee — an adapter bug cannot persist prompt text). A reclassify run therefore re-derives `task_type` by re-reading the tools' logs through the adapters and the rule engine and updating `task_type` only (ADR-7) — not from stored metadata. The detailed schema, API response shape and component design belong to the tech lead.
 
 ## Deployment and environment
 - **Front end:** the existing static export on Netlify. The build needs `NEXT_PUBLIC_API_URL` set to the public tunnel hostname. The current `.env.example` value `http://localhost:8080` is for development only.
@@ -186,10 +189,39 @@ erDiagram
 - **Containers (ADR-6):** a long-running `api` container serves `GET /activity`. A short-lived `importer` container is run once a day. Both share a data volume holding `activity.db`. Only the importer sees the tool data, mounted read-only. The importer copies each tool's SQLite file (with its WAL file) and reads the copy, so it never interferes with the running tool.
 - **Configuration:** `ACTIVITY_DB_PATH`, `CORS_ORIGINS`, the time zone, and the tool data paths come from environment variables. The current `portfolio.db` path logic is not reused, because it resolves differently from `src/` and `dist/`.
 - **Daily job:** the Hermes agent runs a wrapper script that runs only the importer container, once a day shortly after midnight `Asia/Singapore`, so the previous day is complete. The agent gets only the exit code and a one-line summary, never log content. The agent does not receive general Docker access.
-- **Tunnel hostname:** the owner has no Cloudflare domain yet and will create one. Until it exists, there is no production API URL, so the production front end build cannot be configured and the section cannot go live. Development uses the local API.
-- **Allowed origins:** not yet decided. The list is configuration (`CORS_ORIGINS`) and must contain every origin the portfolio is served from: the Netlify URL, and the custom domain if one is used. A wrong or missing origin hides the section in production only.
+- **Backfill and reclassify (ADR-7):** both are explicit, on-demand importer container runs by the owner, outside the scheduled import window (the US-15 spec extends the US-14 runbook section with this operator-timing note), so a reclassify never interleaves with the daily import. Reclassify updates `task_type` only and never triggers the backup step (NFR-13, ADR-7).
+- **Tunnel hostname:** the owner confirmed on 2026-12-31 that the tunnel hostname exists; the value lives only in the git-ignored host-specific env files (US-16's config spec wires it). Production front-end builds take it as a build-time variable; development uses the local API.
+- **Allowed origins:** configuration (`CORS_ORIGINS`), supplied per environment through host-specific, git-ignored env profiles (US-16's dual-profile rule) so internal verification and the production flip coexist: every origin the portfolio is served from — the Netlify URL, and the custom domain if one is used. A wrong or missing origin hides the section in production only.
 - **CI:** no deployment changes. Tests use generated fixtures, never real logs.
 - **Environments:** development uses generated sample data and the local API; production uses the tunnel hostname.
+
+### Deployment diagram
+```mermaid
+flowchart TB
+    subgraph Host["Owner's machine (single host)"]
+        subgraph VM["Container VM (shared with the owner's other workloads)"]
+            subgraph Img["One image (ADR-6)"]
+                API["api container — GET /activity"]
+                IMP["importer container — on-demand import, backfill, reclassify (ADR-7)"]
+            end
+            VOL[("activity-data volume: activity.db + WAL")]
+            TOOLS[("tools' data volumes, mounted read-only into the importer only")]
+        end
+        BK[("backup host directory, outside the live volume (NFR-13, NFR-15)")]
+        CF["cloudflared tunnel daemon"]
+        AGENT["owner's agent (daily trigger, wrapper script only)"]
+    end
+    NET["Netlify: static portfolio site"]
+    VIS(["Visitor browser"])
+    AGENT -->|"runs daily"| IMP
+    TOOLS -->|"copy-and-read"| IMP
+    IMP -->|"upsert / task_type-only update (ADR-7)"| VOL
+    IMP -->|"online-backup copy after each successful import"| BK
+    API -->|"read-only"| VOL
+    CF -->|"only /activity"| API
+    VIS -->|"loads page"| NET
+    VIS -->|"GET /activity over the tunnel"| CF
+```
 
 ## Security and privacy
 - **Data handled:** counts, dates, model names, task type names and tool names only (BR-1). The source logs may hold prompt text. Adapters read them on the owner's machine and discard the text inside the adapter. Nothing derived from prompt text is stored, so the importer, the database, the API and the browser cache never hold it (NFR-5).
@@ -200,6 +232,20 @@ erDiagram
 - **Retention:** event rows are kept indefinitely, because the dataset is small and holds no sensitive content. Importer error text must not echo source content.
 - **Public availability:** the endpoint is deliberately public (BR-2), so anyone can read the totals. This is accepted by the requirements.
 - **Existing endpoints:** `/chat`, `/entity`, `/static-data` and `/health` stay reachable only on the local network, as the tunnel forwards nothing else. If the owner later wants chat public, it needs its own hardening: the existing `cors()` is open and the per-IP limiter would see the proxy address.
+
+## Resource feasibility
+Budget basis: the host profile (generated 2026-11-27) shows a single owner machine running this system inside a memory-limited container VM shared with the owner's other workloads, including large local model loads. The owner's 2026-12-31 answers keep the NFR-3/NFR-14 numbers and cap the new footprints (NFR-15, NFR-17). There is no LLM runtime in this system, so the memory figures below do not vary with context length or quantization; they depend only on the row-count assumption stated in each basis. Every unmeasured figure is an estimate with its verification method named.
+
+| Component or technology | Expected footprint | Basis | Budget | Headroom |
+|---|---|---|---|---|
+| api container (Express + better-sqlite3, read-only) | < 200 MB resident | Estimate: Node + Express serving cached prepared queries over a small dataset; verify with `docker stats` | slice of the container VM | ample |
+| importer container — daily run | < 300 MB resident, ≤ 1 min wall | Estimate over a day × 3 tools; NFR-3's daily budget; verify `docker stats` | NFR-3, NFR-17 | ample |
+| importer container — 12-month backfill or reclassify (ADR-7) | ≤ 512 MB peak RSS, ≤ 5 min wall | Estimate: batched prepared-statement upserts over ~110,000 rows (assumption: ~100 events/day/tool average × 365 days × 3 tools); unmeasured | NFR-3 (5 min), NFR-17 (512 MB) | may fall below 20 % while large local model loads are resident — see the MUST risk in Risks |
+| activity.db + indexes | < 20 MB at 12 months × 3 tools | Estimate: ~110,000 rows × ~150 B + two indexes; unmeasured; verify: file size on the host | grows with months, no cap needed (retention: indefinite) | ample |
+| Backup copies (NFR-15) | < 200 MB total (7 × activity.db) | Estimate: follows activity.db size; verify: `du` of the backup directory | host directory outside the volume | ample |
+| Copy-and-read temp disk (NFR-14) | Needs target — depends on the real tool database sizes | Not measured as of 2026-12-31; the profile predates any measurement | 2 GB (interim) | unknown until measured |
+
+**NFR-14 measurement recipe (owner runs on the host):** for each tool's live database, take a copy with its `-wal` (and `-shm` if present) sidecars, then record (1) each copy's file size, (2) `SELECT COUNT(*)` over the event/message table the adapter reads, and (3) the wall time of the importer's copy-and-read step against the copies. Report sizes, counts and timings only. Feed the figures back; set NFR-14's target to the observed temp-disk peak rounded up to the next gigabyte (or confirm 2 GB).
 
 ## Requirements coverage
 | Requirement ID | Addressed by (NFR, component or ADR) | Notes |
@@ -216,8 +262,8 @@ erDiagram
 | FR-10 | ADR-5 | Single-model filter, client-side |
 | FR-11 | ADR-5 | Single-task-type filter, client-side |
 | FR-12 | ADR-3; NFR-5 | `usage_event` table |
-| FR-13 | ADR-4 | Fixed list in config |
-| FR-14 | ADR-4 | "Uncategorised" is always in the list |
+| FR-13 | ADR-4; ADR-7 | Fixed list in config; history re-labelled by reclassify (bounded re-import, task_type only) |
+| FR-14 | ADR-4; ADR-7 | "Uncategorised" is always in the list; rows with no rule match keep it honestly |
 | FR-15 | ADR-3; NFR-10 | One adapter per tool, one schema |
 | FR-16 | ADR-3; NFR-3, NFR-12 | Hermes agent runs the importer daily |
 | FR-17 | ADR-3; NFR-7 | Unique key and upsert, sliding window |
@@ -255,6 +301,7 @@ erDiagram
 | FR-21, FR-22 | The owner now wants both in the first release, but they are listed as Could. | Raise both to Should or Must. |
 | Open question: first tools | The owner named opencode, the Hermes agent and Open WebUI. | Record them in scope. |
 | FR-16, BR-7 | The importer runs in Docker, and the agent triggers a container. | Note this in BR-7. |
+| US-15 story (product doc) — FR-13/FR-14 mechanics | The merged US-15 story's reclassify ACs assume a stored classifier-metadata column (`usage_event.metadata_json`) that does not exist and that the merged schema allow-list test forbids (it is NFR-5's structural no-prompt-text guarantee). AC-3/AC-7 as written are untestable. | Resolved architecturally by ADR-7: reclassify = bounded re-import through the adapters and the rule engine, updating `task_type` only, with a numeric skip signal for rows whose source is gone. The product owner should amend US-15's AC-3/AC-7 and Notes ("no re-read of the tools' databases" → task_type-only re-import). FR-13/FR-14 themselves need no change. |
 
 ## Risks
 - **Tool logs lack tokens, models or task context.** Some figures may be missing or approximate, and many days may fall under "Uncategorised". Mitigation: look at each tool's real log format first, and keep the classifier as config.
@@ -266,19 +313,24 @@ erDiagram
 - **Agent with Docker access.** The Hermes agent has to start a container, which on most hosts is close to root access. Mitigation: ADR-6 wrapper script that runs only the importer.
 - **Reading live tool databases.** Copying a SQLite file while its tool writes to it can capture an inconsistent state. Mitigation: copy the database with its WAL file, or use SQLite's backup API; the next daily run re-reads the window and fixes any gap (NFR-7, NFR-12).
 - **Open WebUI and Hermes logs are unchecked, and live inside other containers.** Token counts may be missing for one or both, and the importer may not be able to reach the files without a volume change or Docker socket access. Mitigation: run `docker inspect` on both containers to find their data mounts, then inspect the database structure before designing those adapters (ADR-6).
-- **No production hostname yet.** The section cannot go live until the owner creates a Cloudflare domain and the tunnel.
+- **No production hostname yet.** Closed 2026-12-31: the owner confirmed the tunnel hostname exists; the section goes live when US-16's env-only wiring lands and the production build is cut with it.
 - **Tool log formats change.** An adapter breaks. Mitigation: one adapter per tool, with fixture tests and visible error text in `import_run`.
 - **Duplicate or merged records** where a tool has no stable record id. Mitigation: derive the id in the adapter and document the limit (ADR-3).
 - **Cross-origin and build-time URL.** A wrong `NEXT_PUBLIC_API_URL` or CORS origin hides the section in production only. Mitigation: a production-like Playwright check against the tunnel hostname.
 - **Sparse early data.** The tools' logs only go back about 1 month, so about 11 of the 12 months will be empty at launch and the heatmap will look sparse. Mitigation: the backfill gets the 1 month that exists; the empty state and intro text (UX designer) should make clear that tracking started recently; the grid fills as time passes.
 - **Third-party dependency.** Cloudflare outages or terms changes affect reach. Accepted; a different tunnel can replace it without changing the app.
+- **Reclassify needs tool history that may have aged out (ADR-7).** A stored row whose source record is no longer in the tool's logs cannot be re-labelled. Mitigation: the numeric skip signal makes the count visible, the row keeps its stored `task_type`, and NFR-13's backups are the pre-change safety net; run reclassify while the tools' retention still covers the window you care about.
+- **Reclassify writes while the api serves.** A reclassify run is a writer, like the import. Mitigation: the merged single-writer Unit of Work, and operator timing — run it outside the daily import window (the US-15 spec extends the US-14 runbook section with this note); reclassify never triggers the backup step.
+- **MUST — importer headroom is unverified under concurrent workloads.** The container VM is shared with the owner's other workloads, including large local model loads; with those resident, the 12-month backfill/reclassify run (≤ 512 MB, estimated) may have below ~20 % memory headroom. Before the first full-window run, check `docker stats` on the host; if headroom is tight, run the backfill/reclassify while the models are unloaded, or split the window into quarterly runs (the twice-run invariance is already pinned by NFR-7). Confirm by reporting the observed peak; tighten NFR-17 if it is far below 512 MB.
 
 ## Open questions
 - Are the Hermes agent and Open WebUI data directories mounted as Docker volumes or bind mounts, or do they sit in the containers' own writable layer? (Check with `docker inspect <container>` and look at `Mounts`.) This decides whether the importer can mount them read-only or needs Docker socket access (ADR-6).
 - Do the Hermes agent and Open WebUI databases record tokens, model names and enough metadata to tell task types apart? This decides their adapters and the final task type list.
 - Which origins go on the CORS allowlist? To find out: open the deployed portfolio and copy the address in the browser bar, without the path (for example `https://<site>.netlify.app`). If a custom domain is used, add it too. Local development (`http://localhost:3000`) can be added for testing only.
 - How should the owner learn that the daily import failed? Suggested default: the wrapper script exits non-zero and the Hermes agent, which already runs the schedule, reports the failure to the owner in whatever channel it uses. Please confirm or pick another.
-- Backup (NFR-13): the owner's idea was to fall back to the last data in the database. That already happens, because a failed import leaves the old rows in place and the page shows the old last-updated date (NFR-12). It does not help if the file is lost or corrupted. Where should a second copy go (another folder or disk on the machine, cloud storage), or is losing the history acceptable because it can be rebuilt from the tools' logs?
+- Backup (NFR-13): closed 2026-12-31 — the owner settled the destination as a host directory outside the live volume, carried in the git-ignored env file; NFR-15 sizes the footprint and US-21 implements the copies and the documented restore step.
+- US-15 story amendment (ADR-7): the product owner to amend US-15's AC-3/AC-7 and Notes to the task_type-only bounded-re-import semantics (see Requirement feedback) before the story's implementation resumes.
+- NFR-14 figure: owed by the owner's run of the measurement recipe in Resource feasibility; the 2 GB interim stays until the observed peak is reported.
 - Exact heading, intro text and empty-state wording: the owner asked to benchmark against GitHub's contribution graph, so the UX designer should propose text in that style (for example a short title, a one-line intro, a legend, and a plain note when no data exists). The owner approves the wording.
 
 ## Change log
@@ -287,3 +339,4 @@ erDiagram
 | Initial version | Created from the approved requirements and the architecture interview (public data path, exposure, offline behaviour, ingestion, task classification, time zone and backfill) |
 | Recorded that tool data is inside other containers, logs go back about 1 month, and the heading and empty state follow GitHub's graph | Owner's answers to the open questions |
 | Added ADR-6, NFR-14, the first tools table, Docker deployment, and updated risks, feedback and open questions | Owner's answers: first tools are opencode, Hermes agent and Open WebUI; importer runs in Docker; no Cloudflare domain yet; FR-21 and FR-22 in the first release; backup question raised |
+| Added ADR-7 (reclassify by bounded re-import), NFR-15/NFR-16/NFR-17, the Resource feasibility section (host profile 2026-11-27), the CMP-id Components table and the deployment diagram; recorded ADR-7 on FR-13/FR-14 coverage; added the US-15 story feedback and the reclassify/headroom risks; closed the NFR-13 destination and tunnel-hostname lines against the owner's 2026-12-31 confirmations | US-15 spec-gate finding: ADR-4's reclassify command had no stored source for classifier inputs (verified against merged schema, types and the allow-list test); owner interview 2026-12-31 — decide as bounded re-import, keep resource budgets, NFR-14 measurement recipe pending |
