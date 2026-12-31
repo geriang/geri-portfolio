@@ -4,14 +4,20 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
+import request from 'supertest';
 import { ADAPTER_FACTORIES } from '../src/import/cli';
 import { openActivityDb, initActivitySchema } from '../src/import/activityDb';
+import { RECLASSIFY_RUN_MARKER } from '../src/import/runImport';
+import { createHardenedActivityApp } from '../src/hardening/publicActivityApp';
 import { main } from '../src/import/reclassifyCli';
 import {
   SPANNING_FIXTURE_MARKER,
   SPANNING_UNTIL_UTC,
+  SPANNING_BULK_ROWS_PER_SESSION,
+  SPANNING_SESSIONS,
   SpanningFixtureInfo,
   spanningRulesV1,
+  spanningRulesV2,
   spanningBuilderFor,
 } from './fixtures/spanningFixtures';
 
@@ -457,5 +463,254 @@ describe('reclassify CLI flag contract (exit codes 0 / 1 / 2)', () => {
 });
 
 /* ------------------------------------------------------------------ *
- * AC-3 / AC-8 (task 6) land below.
+ * AC-3 / AC-8 (task 6).
  * ------------------------------------------------------------------ */
+
+/** Spawned backfill run (seeding): the merged CLI with a rules-config env. */
+function spawnBackfill(
+  sources: Record<string, string>,
+  dbPath: string,
+  extra: string[] = [],
+  envOverrides: Partial<Record<(typeof ENV_KEYS)[number], string>> = {},
+): IoCapture & { code: number } {
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const key of ENV_KEYS) delete env[key];
+  env.ACTIVITY_DB_PATH = dbPath;
+  env.ACTIVITY_TIMEZONE = 'Asia/Singapore';
+  for (const [key, value] of Object.entries(envOverrides)) env[key] = value;
+  const result = spawnSync(
+    'npm',
+    ['run', '--silent', 'import:backfill', '--', ...reclassifyArgv(sources, extra)],
+    { cwd: backendRoot, encoding: 'utf8', env, timeout: 290_000 },
+  );
+  return {
+    code: result.status ?? -1,
+    outLines: (result.stdout ?? '').split('\n').filter((line) => line.trim() !== ''),
+    errLines: (result.stderr ?? '').split('\n').filter((line) => line.trim() !== ''),
+    io: { out: () => undefined, err: () => undefined },
+  };
+}
+
+describe('reclassify: AC-3 task-type-only update over the spanning fixture', () => {
+  const rulesV1File = writeJson(tmpRoot, 'ac3-rules-v1.json', spanningRulesV1());
+  const rulesV2File = writeJson(tmpRoot, 'ac3-rules-v2.json', spanningRulesV2());
+  const rulesV2 = spanningRulesV2();
+
+  let bulk: ReturnType<typeof buildSources>;
+  let dbPath: string;
+  let rowsAfterImport: UsageRow[];
+  /** The registered tool whose fixture carries physical row ids (agent-shaped). */
+  let agentTool: string;
+
+  beforeAll(() => {
+    bulk = buildSources('ac3-bulk', SPANNING_BULK_ROWS_PER_SESSION);
+    agentTool = TOOLS.find((tool) => bulk.fixtures[tool].rowIdsBySession !== undefined);
+    if (agentTool === undefined) {
+      throw new Error('no agent-shaped spanning fixture was generated');
+    }
+    dbPath = freshActivityPath();
+    // Seed the stored rows through the merged import path, classified under
+    // rules-v1: the same backfill the operator would run first.
+    const seed = spawnBackfill(bulk.sources, dbPath, [], {
+      TASK_RULES_CONFIG_PATH: rulesV1File,
+    });
+    expect(seed.code).toBe(0);
+    rowsAfterImport = usageRows(dbPath);
+    expect(rowsAfterImport.length).toBeGreaterThan(2_000);
+  }, 300_000);
+
+  test(
+    'AC-3: reclassify under rules-v2 changes task_type and nothing else, ' +
+      'keeps every id, and records the tagged run row',
+    () => {
+      const runsBefore = importRunRows(dbPath);
+      expect(runsBefore).toHaveLength(1);
+      expect(runsBefore[0].status).toBe('success');
+
+      const wallStart = Date.now();
+      const run = spawnReclassify(bulk.sources, dbPath, ['--rules-config', rulesV2File]);
+      const elapsed = Date.now() - wallStart;
+      expect(run.code).toBe(0);
+      expect(run.outLines).toHaveLength(1);
+      // First reclassify: nothing aged, so no sources_aged suffix at all.
+      expect(run.outLines[0]).not.toContain('sources_aged');
+      const printed = / wall_ms=(\d+)$/.exec(run.outLines[0]);
+      expect(printed).not.toBeNull();
+      expect(Number(printed?.[1])).toBeLessThan(300_000);
+      expect(elapsed).toBeLessThan(300_000);
+
+      const rowsAfter = usageRows(dbPath);
+      // FR-17: the same (tool, source_id) rows, never twins.
+      expect(rowsAfter.map((row) => row.id)).toEqual(rowsAfterImport.map((row) => row.id));
+      expect(rowsAfter).toHaveLength(rowsAfterImport.length);
+
+      // Only task_type may differ anywhere.
+      let changed = 0;
+      for (const [index, before] of rowsAfterImport.entries()) {
+        const after = rowsAfter[index];
+        expect({ ...after, task_type: before.task_type }).toEqual(before);
+        if (after.task_type !== before.task_type) changed += 1;
+      }
+      expect(changed).toBeGreaterThan(0);
+
+      // The rules-v2 flip landed: a previously-unmatched row of the
+      // 'general' session moved from Uncategorised to the extra rule's task
+      // type, and a row of the session that matches nothing under BOTH
+      // configs stayed Uncategorised. (rowIdsBySession lists ALL physical
+      // rows, incl. pre-window ones, so the probes run over stored ids.)
+      const generalIds = new Set(bulk.fixtures[agentTool].rowIdsBySession?.[1] ?? []);
+      const scribeIds = new Set(bulk.fixtures[agentTool].rowIdsBySession?.[2] ?? []);
+      expect(generalIds.size).toBeGreaterThan(0);
+      expect(scribeIds.size).toBeGreaterThan(0);
+      const generalRow = rowsAfterImport.find((row) => generalIds.has(row.source_id));
+      expect(generalRow).toBeDefined();
+      const flipped = rowsAfter.find((row) => row.id === generalRow?.id);
+      expect(flipped?.task_type).toBe(SPANNING_SESSIONS[1].taskTypeV2);
+      expect(generalRow?.task_type).toBe(SPANNING_SESSIONS[1].taskTypeV1);
+      const scribeRow = rowsAfterImport.find((row) => scribeIds.has(row.source_id));
+      expect(rowsAfter.find((row) => row.id === scribeRow?.id)?.task_type).toBe('Uncategorised');
+
+      // Nothing outside the settled config's taskTypes, and the "Uncategorised"
+      // bucket is still reachable (FR-14).
+      for (const row of rowsAfter) {
+        expect(rulesV2.taskTypes).toContain(row.task_type);
+      }
+      expect(rowsAfter.some((row) => row.task_type === 'Uncategorised')).toBe(true);
+
+      // The reclassify run row: merged timing metadata + the settled marker.
+      const runs = importRunRows(dbPath);
+      expect(runs).toHaveLength(2);
+      expect(runs[1].status).toBe('success');
+      expect(runs[1].error).toBe(RECLASSIFY_RUN_MARKER);
+      expect(typeof runs[1].started_at).toBe('string');
+      expect(typeof runs[1].finished_at).toBe('string');
+      expect(runs[1].events_seen).toBe(rowsAfter.length);
+      expect(runs[1].events_written).toBe(rowsAfter.length);
+    },
+    300_000,
+  );
+
+  test(
+    'AC-3: a second reclassify run under the same rules changes 0 rows (NFR-7)',
+    () => {
+      // Bring the stored rows to the rules-v2 state (idempotent: a no-op
+      // when the flip above already ran), snapshot, then reclassify again.
+      const apply = spawnReclassify(bulk.sources, dbPath, ['--rules-config', rulesV2File]);
+      expect(apply.code).toBe(0);
+      const runsBefore = importRunRows(dbPath).length;
+      const before = usageRows(dbPath);
+      const run = spawnReclassify(bulk.sources, dbPath, ['--rules-config', rulesV2File]);
+      expect(run.code).toBe(0);
+      expect(run.outLines[0]).not.toContain('sources_aged');
+      expect(usageRows(dbPath)).toEqual(before);
+      const runs = importRunRows(dbPath);
+      expect(runs).toHaveLength(runsBefore + 1);
+      expect(runs[runs.length - 1].error).toBe(RECLASSIFY_RUN_MARKER);
+    },
+    300_000,
+  );
+
+  test(
+    'AC-3: a deleted source row keeps its stored task_type and is counted, ' +
+      'as a number only, by sources_aged',
+    () => {
+      // Idempotent rules-v2 apply first, so the aged row is one whose stored
+      // task_type the v2 rules had flipped.
+      const apply = spawnReclassify(bulk.sources, dbPath, ['--rules-config', rulesV2File]);
+      expect(apply.code).toBe(0);
+      const ids = bulk.fixtures[agentTool].rowIdsBySession?.[1];
+      expect(ids).toBeDefined();
+      const deletedId = ids?.[ids.length - 1];
+      expect(deletedId).toBeDefined();
+      const storedBefore = usageRows(dbPath).find((row) => row.source_id === deletedId);
+      expect(storedBefore).toBeDefined();
+      // It is one of the rows the rules-v2 reclassify flipped, so "keeps its
+      // stored task_type" is a real assertion about the aged row.
+      expect(storedBefore?.task_type).toBe(SPANNING_SESSIONS[1].taskTypeV2);
+
+      const sourceDb = new Database(bulk.fixtures[agentTool].dbPath);
+      sourceDb.prepare('DELETE FROM session_model_usage WHERE id = ?').run(deletedId);
+      sourceDb.close();
+
+      const run = spawnReclassify(bulk.sources, dbPath, ['--rules-config', rulesV2File]);
+      expect(run.code).toBe(0);
+      // A bare number and nothing else: no id list, no names.
+      expect(run.outLines[0]).toMatch(/ sources_aged=\d+$/);
+      expect(run.outLines[0]).toMatch(/ sources_aged=1$/);
+      expect(run.outLines[0]).not.toContain(deletedId as string);
+
+      const storedAfter = usageRows(dbPath).find((row) => row.source_id === deletedId);
+      expect(storedAfter).toEqual(storedBefore);
+    },
+    300_000,
+  );
+});
+
+describe('reclassify: AC-8 the run marker never surfaces as lastUpdated', () => {
+  const rulesV1File = writeJson(tmpRoot, 'ac8-rules-v1.json', spanningRulesV1());
+  const rulesV2File = writeJson(tmpRoot, 'ac8-rules-v2.json', spanningRulesV2());
+
+  let seed: ReturnType<typeof buildSources>;
+  let dbPath: string;
+  let seedFinishedAt: string | null;
+
+  beforeAll(() => {
+    // Own small fixture: AC-8 pins the handler's exclusion predicate, not
+    // the fixture scale (AC-2 covers scale).
+    seed = buildSources('ac8', 1);
+    dbPath = freshActivityPath();
+    const seedRun = spawnBackfill(seed.sources, dbPath, [], {
+      TASK_RULES_CONFIG_PATH: rulesV1File,
+    });
+    expect(seedRun.code).toBe(0);
+    const runs = importRunRows(dbPath);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].status).toBe('success');
+    seedFinishedAt = runs[0].finished_at;
+    expect(typeof seedFinishedAt).toBe('string');
+  }, 300_000);
+
+  test(
+    'AC-8: GET /activity metadata.lastUpdated is identical across a ' +
+      'successful reclassify, and the summary line stays counts-only',
+    async () => {
+      const app = createHardenedActivityApp({ dbPath });
+      const first = await request(app).get('/activity');
+      expect(first.status).toBe(200);
+      const lastUpdated = first.body.metadata.lastUpdated;
+      // It is the plain SUCCESSFUL import run's finish, not anything else.
+      expect(lastUpdated).toBe(seedFinishedAt);
+
+      const run = spawnReclassify(seed.sources, dbPath, ['--rules-config', rulesV2File]);
+      expect(run.code).toBe(0);
+      const runs = importRunRows(dbPath);
+      expect(runs).toHaveLength(2);
+      // The precondition for the exclusion: the newest row is the tagged
+      // reclassify, and it still does not surface.
+      expect(runs[1].error).toBe(RECLASSIFY_RUN_MARKER);
+
+      const second = await request(app).get('/activity');
+      expect(second.status).toBe(200);
+      expect(second.body.metadata.lastUpdated).toBe(lastUpdated);
+
+      // The printed line names counts only: every trailing suffix after the
+      // merged contract line is name=number, and no metadata field name or
+      // metadata value (a model name, a task-type name, a run timestamp)
+      // appears in the line or its suffixes.
+      const merged = /^import:success tools=\S+ window=\S+ events_seen=\d+ events_written=\d+ days=\S*/.exec(
+        run.outLines[0],
+      );
+      expect(merged).not.toBeNull();
+      const suffix = run.outLines[0].slice(merged?.[0].length);
+      expect(suffix).toMatch(
+        /^(?: (?:model_fallbacks|instants_unresolved|instants_truncated|instants_rescaled|wall_ms|sources_aged)=\d+)*$/,
+      );
+      for (const forbidden of ['lastUpdated', 'asOfDate', 'timeZone', 'taskTypes', 'models=']) {
+        expect(run.outLines[0]).not.toContain(forbidden);
+      }
+      expect(suffix).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+      expect(run.outLines[0]).not.toMatch(/Uncategorised|Planning\/design/);
+    },
+    300_000,
+  );
+});
