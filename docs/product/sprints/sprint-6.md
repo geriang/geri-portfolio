@@ -37,6 +37,209 @@ All of the following, verified by review of the merged diffs and by the owner's 
 - US-13/AC-8 and US-14/AC-6 host observations are recorded in this file, in the same owner session or a follow-up one before the sprint review: build succeeds, `docker compose run --rm importer` exits 0 with `events_written > 0`, the api serves `GET /activity` from the volume, non-zero uid, no tool mount visible in the api container, importer with no published port (US-13/AC-8); and the registered daily job completing untouched past one `Asia/Singapore` midnight within the NFR-3 one-minute daily budget, plus the one deliberately-failed run reporting only the sanitised line and exit code (US-14/AC-6).
 - A review of every merged diff finds no real personal data, hostnames, real account-bearing host paths, real model names from live logs, real tool names (aliasing rule) or prompt/response marker text in code, tests, fixtures, runbooks or commits.
 
+## Manual gate records
+
+Executed on the owner's host 2026-12-31. Counts and shapes only; no raw values, host paths
+or unaliased tool names. Both source databases were read only via online `.backup` copies
+(ADR-6 copy-before-read); every scratch output database was fresh per run.
+
+### Agent-tool deployment one (internal stack) — US-26/AC-7, US-27/AC-7 — PASSED
+
+Copy-before-read: online `.backup` of the live database; `PRAGMA integrity_check` = `ok`;
+copy byte-identical in size to its source; source unmodified since 2026-12-29.
+
+Pre-import probe on the copy, before any import: 29 rows; 9 distinct
+`(session_id, model)` pairs; `typeof(api_call_count)` = `integer` for 29/29;
+`typeof(first_seen)` and `typeof(last_seen)` both `real`, 0 NULL, all rows inside the
+epoch-seconds band; `billing_base_url` 2 distinct values, `billing_mode` 1 distinct value;
+full six-column key groups equal to basis groups (29 = 29).
+
+| day | rows | input tokens | output tokens | prompts (column sum) |
+|---|---|---|---|---|
+| 2026-11-22 | 5 | 96,770 | 14,757 | 36 |
+| 2026-11-23 | 1 | 20,381 | 4,098 | 1 |
+| 2026-11-24 | 3 | 660,843 | 70,559 | 113 |
+| 2026-11-25 | 13 | 2,670,829 | 208,144 | 308 |
+| 2026-11-27 | 7 | 115,975 | 79,637 | 120 |
+| **total** | **29** | **3,564,798** | **377,195** | **578** |
+
+Import: exit 0, `events_seen=29 events_written=29`, `days=` the five days above,
+`instants_truncated=29 instants_rescaled=29`, no ` rows_folded=` suffix, wall clock 0.87 s
+against NFR-3's 60 s daily budget. Idempotency re-run into the same scratch database
+changed every figure by 0, held `COUNT(*) = COUNT(DISTINCT tool || source_id)` at 29, and
+left two `success` rows in `import_run`.
+
+Reconciliation: `events_seen + rows_folded` = 29, equal to the probe's usable row count.
+The merged grain published 9 events and 68,256/30,400 tokens for this same deployment on
+2026-12-29, with 2026-11-24 absent entirely; prompt totals equalled the row count (9)
+against an actual request-count column sum of 578.
+
+### Agent-tool deployment two (public stack) — US-26/AC-7, US-27/AC-7 — PASSED
+
+Same chain. Probe: 31 rows; 13 distinct `(session_id, model)` pairs; `api_call_count`
+`integer` for 31/31; both instant columns `real`, 0 NULL, epoch-seconds band;
+`billing_base_url` 2 distinct, `billing_mode` 1; full key groups equal to basis groups
+(31 = 31).
+
+| day | rows | input tokens | output tokens | prompts (column sum) |
+|---|---|---|---|---|
+| 2026-11-16 | 4 | 36,858 | 1,111 | 6 |
+| 2026-11-19 | 4 | 39,623 | 999 | 11 |
+| 2026-11-20 | 7 | 37,397 | 1,406 | 15 |
+| 2026-11-21 | 5 | 444,709 | 41,417 | 101 |
+| 2026-12-25 | 11 | 724,546 | 89,863 | 296 |
+| **total** | **31** | **1,283,133** | **134,796** | **429** |
+
+Import: exit 0, `events_seen=31 events_written=31`, the five days above,
+`instants_truncated=31 instants_rescaled=31`, no ` rows_folded=` suffix, wall clock 0.92 s.
+Idempotency re-run: every figure changed by 0, distinct ids 31, two `success` rows.
+Reconciliation: 31 + 0 = 31. The prior merged grain published 13 events and
+417,120/20,190 tokens here, with prompts equal to the row count (13) against an actual
+column sum of 429.
+
+**Design OQ-1 answered.** `PRAGMA table_info` on the usage table is identical on both
+deployments. The billing-like column is `billing_provider`, resolved by the `provider`
+role's third candidate, and the task-like column is `task`, resolved by the `task` role's
+first candidate — both inside the adapter's candidate chains, so both derived-id basis
+segments carry genuine values. The source table's own primary key is the six columns
+`session_id, model, billing_provider, billing_base_url, billing_mode, task`; the derived-id
+basis covers four of them. `billing_base_url` is not invariant (2 distinct values), yet
+basis groups equal full key groups on both deployments, so the provider and task columns
+alone separate every row and no fold occurs. Because that column stays outside the basis,
+an endpoint rewrite between runs cannot mint a new id and strand a stale twin, so the
+omission is protective for design OQ-2. Recorded as a design observation: two primary-key
+columns sit outside the basis, and candidate-chain extension is not triggered by these
+deployments because both roles resolve.
+
+### Notes applying to both deployment passes
+
+- `rows_folded` was absent on both runs (no folds). Correct, because the widened basis
+  hashed the formerly-colliding rows apart — but it means `foldMapped`'s prompt-count
+  summation was exercised only by fixtures, never by live data.
+- Deployment one's 2026-11-23 row shows one event and one prompt, so
+  `SUM(prompt_count) == COUNT(*)` there is true data from a single request, not the defect.
+  AC-7's "no longer equals the row count" is satisfied by the other nine day-rows and by
+  both grand totals.
+- The prompt totals could not have come from the fallback path: `api_call_count` is a real
+  `integer` column, so the default-to-one path never fired. Had it fired, prompts would
+  have equalled the row counts (29 and 31) rather than 578 and 429.
+- Scratch databases are WAL-mode with no `-wal` or `-shm` sidecars after a clean close, so
+  a read-only URI fails with `SQLITE_CANTOPEN` (14); read-back used a guarded plain path.
+- Spec defect found: the probe SQL printed in both specs' manual task,
+  `date(col, '+8 hours')` against epoch-seconds columns, returns NULL for every row and
+  silently groups the whole table under one NULL key, and `strftime('%s', now)` returns
+  TEXT that compares false against numerics. Corrected probes add `'unixepoch'` and cast to
+  integer. Design feedback.
+- The cost columns are in no column role and are never selected, and the usage table
+  carries no prompt-content column, so NFR-5 holds by construction.
+
+### US-13/AC-8 — compose stack on the owner's host — PASSED
+
+Built from the merged main commit. `docker compose build` exit 0; image 410 MB; `id -u`
+inside the image returned 1000; both `dist/index.js` and `dist/import/cli.js` present.
+Resolved config shows `importer` with four `--tool`/`--db` pairs, no `ports:` key, three
+read-only mounts plus the shared activity-data volume, and no tool mount on `api`.
+
+`docker compose run --rm importer` exited 0 with `events_seen=11 events_written=11`,
+`instants_truncated=11 instants_rescaled=11` and a wall clock of about 0.3 s. The baseline
+was taken from the deployment-two copy's seven-day window probe before the run — 11 events,
+724,546 input, 89,863 output, 296 prompts — and matched exactly. `GET /activity` on the
+loopback port served the volume's data; the run-as check returned a non-zero uid; the
+tool-data listing inside `api` failed; the container listing showed the api published on
+loopback only with no importer entry. The importer's temporary directory was empty after
+runs, which is AC-4's temp hygiene observed on the real bind-mount path.
+
+`import_run` after the session held success 11/11, failed 0/0, success 11/11, while
+`usage_event` still held 11 events, so the recovery run re-upserted rather than
+duplicated. US-17/AC-8's read-only bind-mount half, recorded as unexercised since
+2026-12-28, was exercised by this pass.
+
+- `events_written=11` is Agent-tool only. The opencode adapter ran and yielded nothing: its
+  three candidate messages all fall on 2026-11-01, outside the shipped seven-day default
+  window. This figure must not be read as both tools flowing.
+- NFR-14 remains unmet, not met. The one-minute half is observed at about 0.3 s; the
+  two-gigabyte temporary-disk half was not measured, because the copy directory could not
+  be caught mid-run at this speed, as in the 2026-12-28 attempt. Image size is not a
+  temp-disk figure and was not compared to that budget.
+- Origin posture observed on the live container: a request with no `Origin` header and one
+  with an unallowlisted `Origin` both return 200 without an access-control-allow-origin
+  header, while the allowlisted origin returns 200 with it. Enforcement is the header's
+  absence, not a blocked status code.
+- Environment substitution: host port 7000 was used instead of the documented default
+  because another service on the owner's host already holds 8080. The binding remains
+  loopback-only.
+- Mount-minimisation finding. All three tool mounts are directory- or volume-level where a
+  single file is required. The Agent-tool data directory holds authentication material and
+  private history beside its database; the opencode directory holds log and shell
+  directories; the Chat-tool volume holds uploaded files and a cache. Nothing is read — the
+  image runs one command, publishes no ports, the api carries no tool mount, and no
+  non-role column is ever selected — but each mount grants more than the importer needs.
+  File-level binds are the fix. Design feedback, not a story change.
+- The Chat-tool mount was satisfied by that tool's real named volume, identified by WAL
+  sidecars beside its database together with the vector-store directory, per the US-1
+  findings. No placeholder volume was created. Nothing reads it: the importer command
+  imports opencode and the Agent-tool only, and the Chat-tool adapter remains unstarted.
+
+### US-14/AC-6 — deliberately-failed run — PARTIAL, scheduled day pending
+
+The wrapper was invoked directly and with standard input detached. Observed: a successful
+run exits 0, prints one summary line and adds no wrapper tag; a failed run, with the
+database path present but not a usable database, exits 1, prints the wrapper tag on standard
+error and a sanitised error naming candidate table names and `tables present: 0` — no host
+path, no row value and no unaliased tool name — while `import_run` records that run as
+`failed` with zero events written and the earlier successful run's data keeps being served;
+a bad argument exits 2. Recovery restored 11 events with no duplication.
+
+Pending: one registered daily run completing untouched past an `Asia/Singapore` midnight
+within NFR-3's one-minute budget. The sprint does not close without it.
+
+### US-10/AC-8 and UI-16 — PASSED
+
+Reviewed on the review stack's seeded fixture database (two tools, three task types, 300
+activity days) in a production build rather than the dev server, on a substituted host port
+because 8080 and 3000 were both occupied on the owner's host.
+
+Figures were compared independently of the page's own JavaScript, by reading the same api
+the page calls and recomputing the sums in the terminal.
+
+| view | heatmap and totals as shown | api recomputation | result |
+|---|---|---|---|
+| unfiltered | 149.7k / 41.7k / 1,200, streaks 300 and 300 | 149,700 / 41,700 / 1,200; 300 distinct days, longest run 300 | agreed |
+| one model plus one task type | 24.9k / 6,850 / 100, streaks 1 and 1 | 24,850 / 6,850 / 100; 100 distinct days, longest run 1 | agreed |
+| model only | — | 49,900 / 13,900 / 400 | agreed |
+| task type only | — | 49,800 / 13,800 / 300 | agreed |
+
+Metadata agreed as well: the `from` and `to` dates, `lastUpdated` rendered in
+`Asia/Singapore`, and the task-type and model lists driving both selects. Legend quantile
+bands rescale between the unfiltered and filtered views, which matches the wireframe.
+
+The no-match view was tested on three model and task-type pairs the api confirmed empty.
+Wireframe frames matched: desktop unfiltered, both filters active, no match, pinned day
+where the filter matches nothing, first load, zero payload, control states, phone 360 px
+active and no match, and the tablet 700 px band. The zero-payload distinction the wireframe
+requires was confirmed — an empty payload shows the no-data state with both selects
+disabled and not the filter no-match notice. The whole session completed with keyboard
+only, with the focus ring visible and moving between controls.
+
+- This pass ran on seeded fixture data, as the story specifies. It is not evidence about
+  the published feed's real contents.
+- Owner to confirm at sign-off that the session was repeated at 200 % text zoom as well as
+  at 360 px, which UI-16 requires.
+
+### US-11/AC-8 — NOT RUN
+
+Both states remain outstanding: loading with the api up and then blocking the api port to
+show cached data with the offline notice and a working Retry, and clearing site storage
+while blocked to show the empty state. The two must render differently.
+
+### US-12/AC-6 — PARTIAL
+
+The keyboard-only walkthrough was completed at desktop width with the focus ring visible.
+Outstanding: the same five steps at 360 px, focus order following visual order at both
+widths, and the browser Lighthouse accessibility audit on the home route at 90 or above.
+The repository's own lighthouse script is a stub and its output is not an audit result.
+MD
+
 ## Out of scope
 
 - US-21 (backup copies of `activity.db`) — depends on US-13 and US-14 landing; the NFR-13 destination open question still stands. Next candidate.
