@@ -238,7 +238,6 @@ The keyboard-only walkthrough was completed at desktop width with the focus ring
 Outstanding: the same five steps at 360 px, focus order following visual order at both
 widths, and the browser Lighthouse accessibility audit on the home route at 90 or above.
 The repository's own lighthouse script is a stub and its output is not an audit result.
-MD
 
 ## Out of scope
 
