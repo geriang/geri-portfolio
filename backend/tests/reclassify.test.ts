@@ -714,3 +714,88 @@ describe('reclassify: AC-8 the run marker never surfaces as lastUpdated', () => 
     300_000,
   );
 });
+
+/* ------------------------------------------------------------------ *
+ * AC-5 (task 7): marker scans over printed lines, run errors and bytes.
+ * ------------------------------------------------------------------ */
+
+/** The fixture marker must appear nowhere the command leaves a trace. */
+function assertNoMarkerTrace(
+  run: { outLines: string[]; errLines: string[] },
+  dbPath: string,
+): void {
+  const joined = [...run.outLines, ...run.errLines].join('\n');
+  expect(joined).not.toContain(SPANNING_FIXTURE_MARKER);
+  for (const row of importRunRows(dbPath)) {
+    expect(row.error ?? '').not.toContain(SPANNING_FIXTURE_MARKER);
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    const file = `${dbPath}${suffix}`;
+    if (fs.existsSync(file)) {
+      expect(fs.readFileSync(file).includes(Buffer.from(SPANNING_FIXTURE_MARKER))).toBe(false);
+    }
+  }
+}
+
+describe('reclassify AC-5: the marker reaches no printed line, no run error, no stored byte', () => {
+  const rulesV1File = writeJson(tmpRoot, 'ac5-rules-v1.json', spanningRulesV1());
+  const rulesV2File = writeJson(tmpRoot, 'ac5-rules-v2.json', spanningRulesV2());
+
+  let seed: ReturnType<typeof buildSources>;
+
+  beforeAll(() => {
+    seed = buildSources('ac5', 1);
+  }, 300_000);
+
+  test(
+    'success: seeded rows, reclassified run — stdout, stderr, every ' +
+      'import_run.error and the whole activity.db footprint stay marker-free',
+    () => {
+      const dbPath = freshActivityPath();
+      const seedRun = spawnBackfill(seed.sources, dbPath, [], {
+        TASK_RULES_CONFIG_PATH: rulesV1File,
+      });
+      expect(seedRun.code).toBe(0);
+      assertNoMarkerTrace(seedRun, dbPath);
+
+      const run = spawnReclassify(seed.sources, dbPath, ['--rules-config', rulesV2File]);
+      expect(run.code).toBe(0);
+      assertNoMarkerTrace(run, dbPath);
+      // The skip signal is a bare number when present: name=number shape.
+      const aged = / sources_aged=(\d+)$/.exec(run.outLines[0]);
+      if (aged !== null) expect(Number(aged[1])).toBeGreaterThanOrEqual(0);
+      // And the tagged success row is recorded (marker value, not content).
+      const runs = importRunRows(dbPath);
+      expect(runs[runs.length - 1].error).toBe(RECLASSIFY_RUN_MARKER);
+    },
+    300_000,
+  );
+
+  test(
+    'injected failure (--fail-after): the failed line, the failed run row ' +
+      'error (reclassify-prefixed) and the db footprint stay marker-free',
+    () => {
+      const dbPath = freshActivityPath();
+      expect(
+        spawnBackfill(seed.sources, dbPath, [], { TASK_RULES_CONFIG_PATH: rulesV1File }).code,
+      ).toBe(0);
+      const run = spawnReclassify(seed.sources, dbPath, [
+        '--rules-config',
+        rulesV2File,
+        '--fail-after',
+        '3',
+      ]);
+      expect(run.code).toBe(1);
+      assertNoMarkerTrace(run, dbPath);
+      const runs = importRunRows(dbPath);
+      expect(runs).toHaveLength(2);
+      expect(runs[1].status).toBe('failed');
+      // The runKind prefix is on the sanitized failure error (AC-4 pairing),
+      // still carrying no fixture content.
+      expect(runs[1].error ?? '').toContain('reclassify: ');
+      expect(runs[1].error ?? '').toContain('ImportFailureInjectedError');
+      expect(run.outLines[0]).toMatch(/^import:failed tools=/);
+    },
+    300_000,
+  );
+});

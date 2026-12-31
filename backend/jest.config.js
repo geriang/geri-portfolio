@@ -13,6 +13,8 @@ module.exports = {
     './src/import/dayLocal.ts': { lines: 80 },
     './src/import/runImport.ts': { lines: 80 },
     './src/import/cli.ts': { lines: 80 },
+    './src/import/backfillCli.ts': { lines: 80 },
+    './src/import/reclassifyCli.ts': { lines: 80 },
     './src/import/sourceCopy.ts': { lines: 80 },
     './src/import/adapters/opencodeAdapter.ts': { lines: 80 },
     './src/import/adapters/agentToolMap.ts': { lines: 80 },

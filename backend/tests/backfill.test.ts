@@ -359,6 +359,56 @@ describe('AC-2: twelve-month backfill at the full fixture scale', () => {
 });
 
 /* ------------------------------------------------------------------ *
+ * AC-5 (task 7): marker scans over printed lines, run errors and bytes.
+ * ------------------------------------------------------------------ */
+
+/** The fixture marker must appear nowhere the command leaves a trace. */
+function assertNoMarkerTrace(run: { outLines: string[]; errLines: string[] }, dbPath: string): void {
+  const joined = [...run.outLines, ...run.errLines].join('\n');
+  expect(joined).not.toContain(SPANNING_FIXTURE_MARKER);
+  for (const row of importRunRows(dbPath)) {
+    expect(row.error ?? '').not.toContain(SPANNING_FIXTURE_MARKER);
+  }
+  for (const suffix of ['', '-wal', '-shm']) {
+    const file = `${dbPath}${suffix}`;
+    if (fs.existsSync(file)) {
+      expect(fs.readFileSync(file).includes(Buffer.from(SPANNING_FIXTURE_MARKER))).toBe(false);
+    }
+  }
+}
+
+describe('backfill AC-5: the marker reaches no printed line, no run error, no stored byte', () => {
+  test(
+    'success run: stdout, stderr, every import_run.error and the whole ' +
+      'activity.db footprint stay marker-free',
+    () => {
+      const dbPath = freshActivityPath();
+      const run = runBackfill(spanning.sources, dbPath);
+      expect(run.code).toBe(0);
+      assertNoMarkerTrace(run, dbPath);
+    },
+    180_000,
+  );
+
+  test(
+    'injected failure (--fail-after): the failed summary line, the failed ' +
+      'run row error and the db footprint stay marker-free',
+    () => {
+      const dbPath = freshActivityPath();
+      const run = runBackfill(spanning.sources, dbPath, ['--fail-after', '3']);
+      expect(run.code).toBe(1);
+      assertNoMarkerTrace(run, dbPath);
+      // The failure itself is recorded — sanitized, and still marker-free.
+      const runs = importRunRows(dbPath);
+      expect(runs).toHaveLength(1);
+      expect(runs[0].status).toBe('failed');
+      expect(runs[0].error ?? '').toContain('ImportFailureInjectedError');
+    },
+    180_000,
+  );
+});
+
+/* ------------------------------------------------------------------ *
  * The CLI surface: same flag vocabulary and exit-code contract (AC-6).
  * ------------------------------------------------------------------ */
 
