@@ -40,13 +40,13 @@ export const ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
   [AGENT_TOOL]: (options) => new AgentToolAdapter(options),
 };
 
-const USAGE =
+export const USAGE =
   'usage: import:usage --tool <name> --db <path> [--tool <name> --db <path> ...] ' +
   '[--window-days <n>] [--now <iso>] [--fail-after <n>]' +
   ` | known tools: ${Object.keys(ADAPTER_FACTORIES).join(', ')}` +
   ' | ACTIVITY_DB_PATH locates activity.db';
 
-interface FlagState {
+export interface FlagState {
   tools: string[];
   dbs: Array<string | undefined>;
   windowDays: number;
@@ -55,10 +55,20 @@ interface FlagState {
 }
 
 /** argv parse result: flags, or an exit code once usage/error was printed. */
-type Parsed = { ok: true; flags: FlagState } | { ok: false; exitCode: number };
+export type Parsed = { ok: true; flags: FlagState } | { ok: false; exitCode: number };
 
-function parseFlags(argv: readonly string[], err: (line: string) => void): Parsed {
-  const flags: FlagState = { tools: [], dbs: [], windowDays: DEFAULT_WINDOW_DAYS };
+/**
+ * US-15: exported for the backfill/reclassify CLIs (reused, not copied).
+ * `defaultWindowDays` is the only widening: this CLI keeps calling it with
+ * the merged DEFAULT_WINDOW_DAYS, so behavior is unchanged; the new
+ * commands pass their own default to seed the parsed flags.
+ */
+export function parseFlags(
+  argv: readonly string[],
+  err: (line: string) => void,
+  defaultWindowDays: number = DEFAULT_WINDOW_DAYS,
+): Parsed {
+  const flags: FlagState = { tools: [], dbs: [], windowDays: defaultWindowDays };
   const missingValue = (flag: string): Parsed => {
     err(`import:error ${flag} requires a value`);
     err(USAGE);
@@ -130,8 +140,12 @@ function parseFlags(argv: readonly string[], err: (line: string) => void): Parse
   return { ok: true, flags };
 }
 
-/** The single stdout summary line: counts and dates only (AC-6). */
-function summaryLine(summary: {
+/**
+ * The single stdout summary line: counts and dates only (AC-6). US-15:
+ * exported for the backfill/reclassify CLIs to reuse verbatim (the
+ * success-only suffixes those commands append come after this fixed text).
+ */
+export function summaryLine(summary: {
   status: 'success' | 'failed';
   tools: string[];
   sinceUtc: string;

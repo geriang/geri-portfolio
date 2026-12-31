@@ -16,10 +16,21 @@ import { ActivityRange, Ymd } from './timeRange';
 /** AC-5: the single open-mode constant; deep-equals { readonly: true }. */
 export const ACTIVITY_READ_OPTIONS = Object.freeze({ readonly: true });
 
-/** Newest successful run (import_run is tiny: roughly one row per day). */
+/**
+ * Newest successful run (import_run is tiny: roughly one row per day).
+ *
+ * US-15 (FR-18, ADR-7): a reclassify run is not an import, so the visitor-
+ * visible freshness fact must stay the finish time of the latest successful
+ * daily import. The command's own row is the only success row that ever
+ * carries the fixed reclassify marker in the free-text error column; this
+ * one `error IS NULL` predicate keeps such rows out. The merged daily path
+ * never fills that column on a success row, so the predicate changes no
+ * pre-existing answer — and the abandoned-run sweep rows the importer marks
+ * are failed rows, which this query already ignores.
+ */
 export const LAST_SUCCESS_RUN_SQL = `
 SELECT finished_at FROM import_run
- WHERE status = 'success' AND finished_at IS NOT NULL
+ WHERE status = 'success' AND finished_at IS NOT NULL AND error IS NULL
  ORDER BY finished_at DESC, id DESC
  LIMIT 1;
 `;
