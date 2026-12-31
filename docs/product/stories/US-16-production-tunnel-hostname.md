@@ -1,6 +1,6 @@
 # US-16: Production tunnel hostname and build
 
-Status: draft
+Status: approved
 
 ## Story
 

@@ -1,6 +1,6 @@
 # US-21: Backup copies of activity.db
 
-Status: draft
+Status: approved
 
 ## Story
 

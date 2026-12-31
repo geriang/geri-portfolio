@@ -1,6 +1,6 @@
 # US-18: Chat-tool adapter
 
-Status: draft
+Status: approved
 
 ## Story
 
