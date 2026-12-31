@@ -18,7 +18,7 @@ Input: docs/requirements/requirements.md (Status: approved). Host profile: gener
 - The first tools are opencode, the Hermes agent and Open WebUI. They mostly keep their logs in SQLite (owner's answer).
 - The importer runs in Docker (owner's answer, ADR-6).
 - The owner wants earlier periods (FR-21) and the tool name (FR-22) in the first release (owner's answer), so both are treated as in scope.
-- There is no Cloudflare domain yet; the owner will create one.
+- There is no Cloudflare domain in the repo's own configuration; the owner confirmed on 2026-12-31 that the tunnel hostname exists on their host, and its values live only in the git-ignored env files.
 - Team of one; keep the number of moving parts small.
 
 ## Non-functional requirements
@@ -189,7 +189,7 @@ erDiagram
 - **Containers (ADR-6):** a long-running `api` container serves `GET /activity`. A short-lived `importer` container is run once a day. Both share a data volume holding `activity.db`. Only the importer sees the tool data, mounted read-only. The importer copies each tool's SQLite file (with its WAL file) and reads the copy, so it never interferes with the running tool.
 - **Configuration:** `ACTIVITY_DB_PATH`, `CORS_ORIGINS`, the time zone, and the tool data paths come from environment variables. The current `portfolio.db` path logic is not reused, because it resolves differently from `src/` and `dist/`.
 - **Daily job:** the Hermes agent runs a wrapper script that runs only the importer container, once a day shortly after midnight `Asia/Singapore`, so the previous day is complete. The agent gets only the exit code and a one-line summary, never log content. The agent does not receive general Docker access.
-- **Backfill and reclassify (ADR-7):** both are explicit, on-demand importer container runs by the owner, outside the daily window (US-14's runbook timing), so a reclassify never interleaves with the scheduled import. Reclassify updates `task_type` only and never triggers the backup step (NFR-13, ADR-7).
+- **Backfill and reclassify (ADR-7):** both are explicit, on-demand importer container runs by the owner, outside the scheduled import window (the US-15 spec extends the US-14 runbook section with this operator-timing note), so a reclassify never interleaves with the daily import. Reclassify updates `task_type` only and never triggers the backup step (NFR-13, ADR-7).
 - **Tunnel hostname:** the owner confirmed on 2026-12-31 that the tunnel hostname exists; the value lives only in the git-ignored host-specific env files (US-16's config spec wires it). Production front-end builds take it as a build-time variable; development uses the local API.
 - **Allowed origins:** configuration (`CORS_ORIGINS`), supplied per environment through host-specific, git-ignored env profiles (US-16's dual-profile rule) so internal verification and the production flip coexist: every origin the portfolio is served from — the Netlify URL, and the custom domain if one is used. A wrong or missing origin hides the section in production only.
 - **CI:** no deployment changes. Tests use generated fixtures, never real logs.
@@ -205,9 +205,9 @@ flowchart TB
                 IMP["importer container — on-demand import, backfill, reclassify (ADR-7)"]
             end
             VOL[("activity-data volume: activity.db + WAL")]
-            BK[("backup host directory, outside the live volume (NFR-13, NFR-15)")]
             TOOLS[("tools' data volumes, mounted read-only into the importer only")]
         end
+        BK[("backup host directory, outside the live volume (NFR-13, NFR-15)")]
         CF["cloudflared tunnel daemon"]
         AGENT["owner's agent (daily trigger, wrapper script only)"]
     end
@@ -320,7 +320,7 @@ Budget basis: the host profile (generated 2026-11-27) shows a single owner machi
 - **Sparse early data.** The tools' logs only go back about 1 month, so about 11 of the 12 months will be empty at launch and the heatmap will look sparse. Mitigation: the backfill gets the 1 month that exists; the empty state and intro text (UX designer) should make clear that tracking started recently; the grid fills as time passes.
 - **Third-party dependency.** Cloudflare outages or terms changes affect reach. Accepted; a different tunnel can replace it without changing the app.
 - **Reclassify needs tool history that may have aged out (ADR-7).** A stored row whose source record is no longer in the tool's logs cannot be re-labelled. Mitigation: the numeric skip signal makes the count visible, the row keeps its stored `task_type`, and NFR-13's backups are the pre-change safety net; run reclassify while the tools' retention still covers the window you care about.
-- **Reclassify writes while the api serves.** A reclassify run is a writer, like the import. Mitigation: the merged single-writer Unit of Work, and the US-14 runbook timing — run it outside the daily import window; reclassify never triggers the backup step.
+- **Reclassify writes while the api serves.** A reclassify run is a writer, like the import. Mitigation: the merged single-writer Unit of Work, and operator timing — run it outside the daily import window (the US-15 spec extends the US-14 runbook section with this note); reclassify never triggers the backup step.
 - **MUST — importer headroom is unverified under concurrent workloads.** The container VM is shared with the owner's other workloads, including large local model loads; with those resident, the 12-month backfill/reclassify run (≤ 512 MB, estimated) may have below ~20 % memory headroom. Before the first full-window run, check `docker stats` on the host; if headroom is tight, run the backfill/reclassify while the models are unloaded, or split the window into quarterly runs (the twice-run invariance is already pinned by NFR-7). Confirm by reporting the observed peak; tighten NFR-17 if it is far below 512 MB.
 
 ## Open questions
