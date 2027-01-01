@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site wireframe: baseline, v1, v2</title>
+<!--
+  Review artifact only. Not application code. No scripts, no external resources.
+  One file, iterated version by version. Older versions stay as they were; new work is appended.
+  baseline: current frontend (green accent). v1: Traverser, red accent, Home/Logs nav.
+  v2: adds About page and Home/About/Logs nav. Red accent is color.primary in docs/ux/tokens.json.
+  Fonts unchanged (Raleway headings, Poppins nav, Roboto body). Bracketed text = placeholder copy.
+-->
+<style>
+  
+  * { box-sizing: border-box; }
+  body { margin:0; background:#222; color:var(--fg); font-family:"Roboto",system-ui,Arial,sans-serif; line-height:1.5; }
+  h1,h2,h3,h4 { font-family:"Raleway",sans-serif; margin:0; color:#fff; }
+  .doc { max-width:1240px; margin:0 auto; padding:24px 16px 64px; }
+  .doc > h1 { font-size:28px; } .lede { color:var(--muted); font-size:14px; margin:8px 0 32px; }
+  .frame { margin:0 0 40px; } .frame > h2 { font-size:18px; } .meta { color:var(--muted); font-size:12px; margin:2px 0 12px; }
+  .note { color:#ffd479; font-size:12px; margin:8px 0 0; }
+  .site { background:var(--page); border:1px dashed #555; overflow:hidden; } .desktop { max-width:1200px; } .phone { max-width:360px; }
+  .wrap { max-width:1140px; margin:0 auto; padding:0 16px; }
+
+  .hdr { padding:15px 0; border-bottom:1px solid var(--line); } .hdr .wrap { display:flex; justify-content:space-between; align-items:center; }
+  .brand { font:700 30px "Raleway",sans-serif; color:#fff; }
+  .nav { display:flex; gap:28px; font:400 15px "Poppins",sans-serif; position:relative; }
+  .nav > span { padding-bottom:6px; position:relative; }
+  .nav .on { color:var(--accent); } .nav .on::after { content:""; position:absolute; left:0; bottom:0; width:25px; height:2px; background:var(--accent); }
+  .caret { font-size:10px; margin-left:4px; color:var(--muted); }
+  .burger { font-size:28px; line-height:1; }
+
+  .hero { background:var(--hero); min-height:420px; display:flex; align-items:center; padding:80px 0; }
+  .hero h1 { font-size:64px; } .hero .role { font-size:26px; margin:5px 0 0; } .hero .typed { border-bottom:2px solid var(--accent); }
+  .hero .note2 { font-size:18px; margin:20px 0 0; }
+  .icons { margin-top:25px; display:flex; gap:20px; } .icon { width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.1); display:grid; place-items:center; font-size:11px; }
+  .phone .hero { min-height:320px; padding:80px 0 40px; } .phone .hero h1 { font-size:32px; } .phone .hero .role { font-size:20px; } .phone .hero .note2 { font-size:15px; }
+
+  .act { padding:48px 0; } .card { background:var(--surface); border:1px solid #3d3d3d; border-radius:8px; padding:24px; }
+  .act h2 { font-size:28px; } .act p { color:var(--muted); font-size:14px; margin:8px 0 16px; }
+  .ctl { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  .pill, .sel { border:1px solid #8a8a8a; border-radius:6px; padding:8px 14px; font-size:14px; } .pill b { background:var(--accent); color:var(--onaccent); padding:2px 8px; border-radius:4px; font-weight:500; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:12px; margin-bottom:16px; }
+  .tile { background:#262626; border-radius:8px; padding:12px; font-size:12px; color:var(--muted); } .tile b { display:block; font:700 22px "Raleway",sans-serif; color:#fff; }
+  .grid { height:122px; border-radius:4px; background:repeating-linear-gradient(90deg,#2e2e2e 0 12px,transparent 12px 15px); }
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; } .phone .split { grid-template-columns:1fr; }
+  .box { border:1px dashed #666; border-radius:6px; padding:12px; font-size:12px; color:var(--muted); min-height:64px; }
+
+  .ptitle { border-top:1px solid var(--line); padding:90px 0 50px; text-align:center; } .ptitle h1 { font-size:38px; } .ptitle p { max-width:760px; margin:8px auto 0; font-size:14px; }
+  .crumb { background:rgba(255,255,255,.1); padding:14px 0; font:600 15px "Roboto",sans-serif; } .crumb .wrap { display:flex; gap:10px; } .crumb i { color:rgba(255,255,255,.3); font-style:normal; }
+  .body { padding:48px 0; }
+  .placeholder { border:1px dashed #666; border-radius:8px; padding:40px 16px; text-align:center; color:var(--muted); font-size:14px; }
+
+  .menu { position:absolute; top:34px; left:-8px; min-width:180px; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:6px 0; z-index:2; font-size:14px; }
+  .menu span { display:block; padding:8px 16px; color:var(--fg); } .menu span + span { border-top:1px solid var(--line); }
+  .future { outline:1px dashed #ffd479; outline-offset:4px; }
+  .ftr { background:var(--hero); padding:30px 0; text-align:center; font-size:14px; }
+  .ftr .icons { justify-content:center; margin:24px 0 30px; gap:8px; } .ftr .icon { background:var(--accent); color:var(--onaccent); width:36px; height:36px; }
+  .ftr .copy { border-top:1px solid var(--line); padding-top:25px; }
+  .floaters { display:flex; justify-content:flex-end; gap:8px; padding:8px 16px; background:var(--page); font-size:11px; color:var(--muted); }
+  .chip { border-radius:999px; padding:6px 12px; } .chat { background:#2563eb; color:#fff; } .top { background:var(--accent); color:var(--onaccent); }
+  .chg { display:grid; grid-template-columns:auto 1fr 1fr; gap:0; font-size:13px; border:1px solid #555; max-width:900px; } .chg div { padding:8px 12px; border-bottom:1px solid #444; } .chg .h { font-weight:700; background:#333; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:50%; vertical-align:middle; margin-right:6px; }
+
+  .ptitle { border-top:1px solid var(--line); padding:90px 0 50px; text-align:center; } .ptitle h1 { font-size:38px; } .ptitle p { max-width:760px; margin:8px auto 0; font-size:14px; }
+  .crumb { background:rgba(255,255,255,.1); padding:14px 0; font:600 15px "Roboto",sans-serif; } .crumb .wrap { display:flex; gap:10px; } .crumb i { color:rgba(255,255,255,.3); font-style:normal; }
+  .body { padding:48px 0; }
+  .eyebrow { font:500 13px "Roboto",sans-serif; letter-spacing:1.5px; text-transform:uppercase; color:rgba(255,255,255,.5); display:flex; align-items:center; gap:10px; } .eyebrow::after { content:""; width:120px; height:1px; background:var(--accent); }
+  .stitle { font:700 24px "Raleway",sans-serif; text-transform:uppercase; margin:4px 0 24px; } .stitle em { color:var(--accent); font-style:normal; }
+  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:28px; } .cards.three { grid-template-columns:repeat(3,1fr); } .cards.two { grid-template-columns:1fr 1fr; gap:32px; }
+  .phone .cards, .phone .cards.three, .phone .cards.two { grid-template-columns:1fr; }
+  .skill { background:var(--surface); border:1px solid var(--line); padding:16px; font:700 14px "Raleway",sans-serif; display:flex; gap:10px; align-items:center; } .skill::before { content:""; width:24px; height:24px; background:#555; border-radius:4px; }
+  .fw { background:var(--surface); padding:40px 16px; text-align:center; } .fw .sq { width:48px; height:48px; background:var(--accent); color:#000; font:700 22px "Raleway",sans-serif; display:grid; place-items:center; margin:0 auto 14px; } .fw h3 { font-size:18px; } .fw p { font-size:13px; margin:8px 0 0; color:var(--muted); }
+  .tl { border-left:2px solid var(--accent); padding:0 0 16px 18px; position:relative; margin-left:6px; } .tl::before { content:""; position:absolute; left:-9px; top:0; width:16px; height:16px; border:2px solid var(--accent); border-radius:50%; background:var(--page); } .tl h4 { font-size:15px; text-transform:uppercase; color:rgba(255,255,255,.8); } .tl .per { display:inline-block; background:rgba(255,255,255,.1); padding:2px 12px; font-size:13px; margin:6px 0; } .tl p { font-size:13px; margin:4px 0; color:var(--muted); }
+  .h3r { font:700 22px "Raleway",sans-serif; margin:0 0 16px; }
+  .filters { display:flex; justify-content:center; gap:20px; margin-bottom:24px; font-size:16px; } .filters .on { color:var(--accent); }
+  .proj { height:180px; position:relative; display:flex; align-items:flex-end; padding:12px; font:600 14px "Roboto",sans-serif; }
+
+
+  :root { --page:#000; --surface:#1a1a1a; --hero:#0f0f0f; --fg:#fafafa; --muted:#a3a3a3; --line:rgba(255,255,255,.1); }
+  .ver { margin:0 0 56px; padding-top:8px; }
+  .ver.v0 { --accent:#18d26e; --onaccent:#000; }
+  .ver.v1, .ver.v2 { --accent:#ff5c5c; --onaccent:#0a0a0a; }
+  .vhead { border-top:3px solid var(--accent); padding-top:12px; margin-bottom:20px; } .vhead h2 { font-size:22px; display:inline; } .vhead p { color:var(--muted); font-size:13px; margin:6px 0 0; }
+  .vtag { display:inline-block; background:var(--accent); color:var(--onaccent); font:700 13px "Poppins",sans-serif; padding:2px 10px; border-radius:999px; margin-right:10px; vertical-align:middle; }
+  .toc { font-size:14px; } .toc a { color:#fff; }
+  .about { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:48px; align-items:start; } .phone .about { grid-template-columns:1fr; }
+  .prose { font-size:17px; line-height:1.7; color:#e5e5e5; max-width:62ch; margin:12px 0 0; } .phone .prose { font-size:15px; }
+  .topics { list-style:none; padding:0; margin:12px 0 0; } .topics li { padding:12px 0; border-bottom:1px solid var(--line); } .topics b { display:block; font:600 16px "Raleway",sans-serif; } .topics span { font-size:14px; color:var(--muted); }
+  .latest { margin-top:20px; font-size:14px; color:var(--muted); } .lnk { color:var(--accent); }
+  .side { position:sticky; top:16px; } .phone .side { position:static; }
+  .sbox { background:var(--surface); border:1px solid #3d3d3d; border-radius:8px; padding:16px; margin-top:16px; } .sbox h3 { font-size:16px; margin-bottom:8px; } .sbox p { font-size:14px; color:var(--muted); margin:0; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; font-size:13px; } .kv dt { color:var(--muted); } .kv dd { margin:0; }
+</style>
+</head>
+<body>
+<div class="doc">
+<h1>Site wireframe</h1>
+<p class="lede toc">One file, three versions, newest last. Jump to: <a href="#v0">baseline (current site)</a> &middot; <a href="#v1">v1 (Traverser, red, Home/Logs)</a> &middot; <a href="#v2">v2 (About page)</a></p>
+<div class="ver v0" id="v0"><div class="vhead"><span class="vtag">baseline</span><h2>Baseline: current site</h2><p>Frontend as built today, live-site style with green accent. Kept for comparison.</p></div>
+
+
+<section class="frame">
+  <h2>1. Home, desktop</h2>
+  <p class="meta">Route / . Layout.tsx header + hero + AI usage activity section + footer.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap">
+      <span class="brand">Tech Portfolio</span>
+      <div class="nav"><span class="on">Home</span><span>Technical Skill</span><span>Framework</span><span>Resume</span><span>Portfolio</span></div>
+    </div></div>
+    <div class="hero"><div class="wrap">
+      <h1>Alex Morgan</h1>
+      <p class="role">Data &amp; Product <span class="typed">Explorer|</span></p>
+      <p class="note2">Sample portfolio generated for demonstration purposes.</p>
+      <div class="icons"><span class="icon">in</span><span class="icon">GH</span></div>
+    </div></div>
+    <div class="act"><div class="wrap"><div class="card">
+      <h2>AI usage activity</h2>
+      <p>A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+      <div class="ctl"><span class="pill">Tokens | Prompts</span><span class="sel">Period</span><span class="sel">Tool</span><span class="sel">Model</span><span class="sel">Task type</span></div>
+      <div class="tiles"><div class="tile"><b>0</b>Total</div><div class="tile"><b>0</b>Active days</div><div class="tile"><b>0</b>Longest streak</div><div class="tile"><b>0</b>Current streak</div></div>
+      <div class="grid"></div>
+      <div class="split"><div class="box">Split by model</div><div class="box">Split by task type</div></div>
+      <div class="box" style="margin-top:16px">Day details panel: "Select a day to see its details."</div>
+    </div></div></div>
+    <div class="ftr"><div class="wrap">
+      <div class="icons"><span class="icon">in</span><span class="icon">GH</span></div>
+      <div class="copy">Copyright 2027 <b>Personal</b> All Rights Reserved</div>
+    </div></div>
+    <div class="floaters"><span class="chip chat">Chat button (fixed, bottom right)</span><span class="chip top">Scroll to top (after 100px)</span></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>2. Home, phone (360 px)</h2>
+  <p class="meta">Nav collapses to a menu button below 1280 px.</p>
+  <div class="site phone">
+    <div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Tech Portfolio</span><span class="burger">&#9776;</span></div></div>
+    <div class="hero"><div class="wrap">
+      <h1>Alex Morgan</h1>
+      <p class="role">Data &amp; Product <span class="typed">Explorer|</span></p>
+      <p class="note2">Sample portfolio generated for demonstration purposes.</p>
+      <div class="icons"><span class="icon">in</span><span class="icon">GH</span></div>
+    </div></div>
+    <div class="act"><div class="wrap"><div class="card" style="padding:16px">
+      <h2 style="font-size:24px">AI usage activity</h2>
+      <p>Intro text</p>
+      <div class="ctl"><span class="pill">Tokens | Prompts</span><span class="sel">Filters</span></div>
+      <div class="tiles"><div class="tile"><b>0</b>Total</div><div class="tile"><b>0</b>Active days</div></div>
+      <div class="grid"></div>
+      <div class="split"><div class="box">Split by model</div><div class="box">Split by task type</div></div>
+    </div></div></div>
+    <div class="ftr"><div class="wrap"><div class="icons"><span class="icon">in</span><span class="icon">GH</span></div><div class="copy">Copyright 2027</div></div></div>
+  </div>
+</section>
+<section class="frame">
+  <h2>3. Technical Skill (/skill)</h2>
+  <p class="meta">Page title + breadcrumb, then three sections (Tech Stack, Tools, Certifications &amp; Languages), each with groups of skill cards. 4 columns on desktop, 3 on tablet, 1 on phone.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Tech Portfolio</span><div class="nav"><span>Home</span><span class="on">Technical Skill</span><span>Framework</span><span>Resume</span><span>Portfolio</span></div></div></div>
+    <div class="ptitle"><div class="wrap"><h1>Technical Skill</h1><p>A list of technical skills and tools applied in personal projects, coursework, and professional work.</p></div></div>
+    <div class="crumb"><div class="wrap"><span>Home</span><i>/</i><span>Technical Skill</span></div></div>
+    <div class="body"><div class="wrap">
+      <div class="eyebrow">Tech Stack</div><div class="stitle">I'm <em>Familiar with</em></div>
+      <h3 class="h3r">Frontend</h3><div class="cards"><div class="skill">CSS Framework</div><div class="skill">VanillaJS</div><div class="skill">ReactJS</div><div class="skill">VueJS</div></div>
+      <h3 class="h3r">Backend</h3><div class="cards"><div class="skill">NodeJS</div><div class="skill">ExpressJS</div></div>
+      <div class="note">Also: Database, Cloud, Machine Learning groups; Tools section (Product Development); Certifications &amp; Languages section (Certifications, Courses, Languages).</div>
+    </div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>4. Framework (/framework)</h2>
+  <p class="meta">Three sections of framework cards (3 columns on desktop, 2 on tablet, 1 on phone). Card turns green on hover.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Tech Portfolio</span><div class="nav"><span>Home</span><span>Technical Skill</span><span class="on">Framework</span><span>Resume</span><span>Portfolio</span></div></div></div>
+    <div class="ptitle"><div class="wrap"><h1>Framework</h1><p>Business, product management and product development frameworks applied in coursework and professional work.</p></div></div>
+    <div class="crumb"><div class="wrap"><span>Home</span><i>/</i><span>Framework</span></div></div>
+    <div class="body"><div class="wrap">
+      <div class="eyebrow">Business Framework</div><div class="stitle">I'm <em>Familiar with</em></div>
+      <div class="cards three">
+        <div class="fw"><div class="sq">S</div><h3>SWOT Analysis</h3><p>Short description text.</p></div>
+        <div class="fw"><div class="sq">F</div><h3>Five Forces</h3><p>Short description text.</p></div>
+        <div class="fw"><div class="sq">B</div><h3>Business Model Canvas</h3><p>Short description text.</p></div>
+      </div>
+      <div class="note">Also: Blue Ocean Strategy, STP &amp; 4Ps; Product Management Framework (Lean Startup, Design Thinking, JTBD, Value Proposition Canvas); Product Development Framework (Agile - Scrum).</div>
+    </div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>5. Resume (/resume)</h2>
+  <p class="meta">Two columns on desktop (left: Summary and Education; right: Professional Experience), one column below 1024 px. Timeline style.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Tech Portfolio</span><div class="nav"><span>Home</span><span>Technical Skill</span><span>Framework</span><span class="on">Resume</span><span>Portfolio</span></div></div></div>
+    <div class="ptitle"><div class="wrap"><h1>Resume</h1><p>Relevant work experience and education (sample content).</p></div></div>
+    <div class="crumb"><div class="wrap"><span>Home</span><i>/</i><span>Resume</span></div></div>
+    <div class="body"><div class="wrap"><div class="cards two">
+      <div>
+        <h3 class="h3r">Summary</h3><div class="tl"><h4>Alex Morgan</h4><p>Profile paragraph.</p></div>
+        <h3 class="h3r">Education</h3>
+        <div class="tl"><h4>MSc in Computer Science</h4><p><em>University, City</em></p></div>
+        <div class="tl"><h4>Certificate in Interaction Design</h4><p><em>Institute, City</em></p></div>
+        <div class="tl"><h4>BSc in Applied Mathematics</h4><p><em>College, City</em></p></div>
+      </div>
+      <div>
+        <h3 class="h3r">Professional Experience</h3>
+        <div class="tl"><h4>Senior Product Analyst</h4><span class="per">2023 Jan - Present</span><p><em>Company, City</em></p><p>&bull; Bullet<br>&bull; Bullet</p></div>
+        <div class="tl"><h4>Software Developer</h4><span class="per">2020 Feb - 2022 Dec</span><p><em>Company, City</em></p><p>&bull; Bullet<br>&bull; Bullet</p></div>
+        <div class="tl"><h4>Operations Associate</h4><span class="per">2018 Aug - 2020 Jan</span><p><em>Company, City</em></p><p>&bull; Bullet</p></div>
+      </div>
+    </div></div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>6. Portfolio (/portfolio)</h2>
+  <p class="meta">Filter row (All, Application, Management) above a grid of 8 project tiles (3 columns desktop). Title and details link appear on hover.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Tech Portfolio</span><div class="nav"><span>Home</span><span>Technical Skill</span><span>Framework</span><span>Resume</span><span class="on">Portfolio</span></div></div></div>
+    <div class="ptitle"><div class="wrap"><h1>Portfolio</h1><p>A selection of sample projects across AI solutions, web applications, and process automation.</p></div></div>
+    <div class="crumb"><div class="wrap"><span>Home</span><i>/</i><span>Portfolio</span></div></div>
+    <div class="body"><div class="wrap">
+      <div class="filters"><span class="on">All</span><span>Application</span><span>Management</span></div>
+      <div class="cards three">
+        <div class="proj" style="background:linear-gradient(135deg,#1f5a3a,#2f8a5a)">Weather Dashboard</div>
+        <div class="proj" style="background:linear-gradient(135deg,#1f4a5a,#2f7a8a)">Expense Tracker</div>
+        <div class="proj" style="background:linear-gradient(135deg,#3a2f6a,#5a4a9a)">Onboarding Redesign</div>
+        <div class="proj" style="background:linear-gradient(135deg,#5a3a1f,#8a5a2f)">Recipe Finder</div>
+        <div class="proj" style="background:linear-gradient(135deg,#6a2f4a,#9a4a6a)">Habit Planner</div>
+        <div class="proj" style="background:linear-gradient(135deg,#3a5a1f,#5a8a2f)">Roadmap Workshop</div>
+      </div>
+      <div class="note">Also: Inventory Manager, Community Meetup (8 tiles total).</div>
+    </div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>7. Site map</h2>
+  <p class="meta">Current pages, all in the top nav. Every page has the header, footer, chat button and scroll-to-top.</p>
+  <div class="site" style="padding:16px;font-size:14px">
+    Home (/) &rarr; hero + AI usage activity<br>Technical Skill (/skill)<br>Framework (/framework)<br>Resume (/resume)<br>Portfolio (/portfolio)
+  </div>
+</section>
+
+</div>
+<div class="ver v1" id="v1"><div class="vhead"><span class="vtag">v1</span><h2>v1: Traverser, red accent, Home and Logs</h2><p>Brand renamed, accent green to red, nav reduced. Yellow dashed outline = planned for later.</p></div>
+
+
+<section class="frame">
+  <h2>Change list</h2>
+  <div class="chg">
+    <div class="h">#</div><div class="h">Before</div><div class="h">After</div>
+    <div>1</div><div>Brand: Tech Portfolio</div><div>Brand: Traverser</div>
+    <div>2</div><div><span class="sw" style="background:#18d26e"></span>Green accent #18d26e</div><div><span class="sw" style="background:#ff5c5c"></span>Red accent #ff5c5c</div>
+    <div>3</div><div>Nav: Home, Technical Skill, Framework, Resume, Portfolio</div><div>Nav: Home, Logs (Logs gets a sub menu later)</div>
+    <div>4</div><div>Pages /skill /framework /resume /portfolio</div><div>Removed from nav. Routes are not deleted yet (see open questions)</div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>1. Home, desktop</h2>
+  <p class="meta">Route /. Hero and AI usage activity kept as they are. Only brand, accent and nav change.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span class="on">Home</span><span>Logs</span></div></div></div>
+    <div class="hero"><div class="wrap">
+      <h1>Alex Morgan</h1>
+      <p class="role">Data &amp; Product <span class="typed">Explorer|</span></p>
+      <p class="note2">Sample portfolio generated for demonstration purposes.</p>
+      <div class="icons"><span class="icon">in</span><span class="icon">GH</span></div>
+    </div></div>
+    <div class="act"><div class="wrap"><div class="card">
+      <h2>AI usage activity</h2>
+      <p>A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.</p>
+      <div class="ctl"><span class="pill"><b>Tokens</b> Prompts</span><span class="sel">Period</span><span class="sel">Tool</span><span class="sel">Model</span><span class="sel">Task type</span></div>
+      <div class="tiles"><div class="tile"><b>0</b>Total</div><div class="tile"><b>0</b>Active days</div><div class="tile"><b>0</b>Longest streak</div><div class="tile"><b>0</b>Current streak</div></div>
+      <div class="grid"></div>
+      <div class="split"><div class="box">Split by model</div><div class="box">Split by task type</div></div>
+    </div></div></div>
+    <div class="ftr"><div class="wrap"><div class="icons"><span class="icon">in</span><span class="icon">GH</span></div><div class="copy">Copyright 2027 <b>Personal</b> All Rights Reserved</div></div></div>
+    <div class="floaters"><span class="chip chat">Chat button</span><span class="chip top">Scroll to top</span></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>2. Home, phone (360 px)</h2>
+  <p class="meta">Menu button lists only Home and Logs.</p>
+  <div class="site phone">
+    <div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Traverser</span><span class="burger">&#9776;</span></div></div>
+    <div class="hero"><div class="wrap">
+      <h1>Alex Morgan</h1>
+      <p class="role">Data &amp; Product <span class="typed">Explorer|</span></p>
+      <p class="note2">Sample portfolio generated for demonstration purposes.</p>
+      <div class="icons"><span class="icon">in</span><span class="icon">GH</span></div>
+    </div></div>
+    <div class="act"><div class="wrap"><div class="card" style="padding:16px">
+      <h2 style="font-size:24px">AI usage activity</h2><p>Intro text</p>
+      <div class="ctl"><span class="pill"><b>Tokens</b> Prompts</span><span class="sel">Filters</span></div>
+      <div class="grid"></div>
+    </div></div></div>
+    <div class="ftr"><div class="wrap"><div class="copy">Copyright 2027</div></div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>3. Phone menu open</h2>
+  <div class="site phone">
+    <div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Traverser</span><span class="burger">&#10005;</span></div></div>
+    <div style="background:var(--surface);border:1px solid var(--line);margin:8px 16px;border-radius:6px;padding:6px 0;font:500 17px 'Poppins',sans-serif">
+      <div style="padding:10px 20px;color:var(--accent)">Home</div><div style="padding:10px 20px">Logs</div>
+    </div>
+    <div style="height:120px"></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>4. Logs page (/logs), placeholder</h2>
+  <p class="meta">Same page title and breadcrumb pattern as the other inner pages. Content is not decided yet.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span>Home</span><span class="on">Logs</span></div></div></div>
+    <div class="ptitle"><div class="wrap"><h1>Logs</h1><p>Short description of what Logs contains.</p></div></div>
+    <div class="crumb"><div class="wrap"><span>Home</span><i>/</i><span>Logs</span></div></div>
+    <div class="body"><div class="wrap"><div class="placeholder">Logs content to be defined</div></div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>5. Future: Logs with a sub menu (not built now)</h2>
+  <p class="meta">Shows where the sub menu would sit so the nav leaves room for it. Item names are placeholders.</p>
+  <div class="site desktop" style="min-height:210px">
+    <div class="hdr"><div class="wrap"><span class="brand">Traverser</span>
+      <div class="nav"><span>Home</span><span class="on future">Logs <i class="caret">&#9660;</i>
+        <div class="menu"><span>Sub item A</span><span>Sub item B</span><span>Sub item C</span></div></span></div>
+    </div></div>
+  </div>
+  <p class="note">On phone, the sub items would appear indented under Logs in the open menu.</p>
+</section>
+
+<section class="frame">
+  <h2>6. Site map</h2>
+  <div class="site" style="padding:16px;font-size:14px">
+    Home (/) &rarr; hero + AI usage activity<br>Logs (/logs) &rarr; placeholder now, sub menu later
+  </div>
+</section>
+
+<section class="frame">
+  <h2>Open questions</h2>
+  <div class="site" style="padding:16px;font-size:14px">
+    1. What should the Logs page contain first? I assumed an empty placeholder. Should the AI usage activity section move there from Home?<br>
+    2. Should the four removed pages be deleted, or only hidden from the nav? They have tests and content in the app.<br>
+    3. The hero still shows the sample name and tagline. Should it change?<br>
+    4. Should the footer and the browser tab title also say Traverser? (The tab title is currently "Tech Portfolio".)
+  </div>
+</section>
+</div>
+<div id="v2"><div class="ver v2">
+<div class="vhead"><span class="vtag">v2</span><h2>v2: About page, Home / About / Logs nav</h2><p>Builds on v1 (Traverser, red accent). Adds About and uses your topics and setup. Bracketed text is placeholder copy for you to write.</p></div>
+
+<section class="frame">
+  <h2>v2 change list (on top of v1)</h2>
+  <div class="chg">
+    <div class="h">#</div><div class="h">v1</div><div class="h">v2</div>
+    <div>1</div><div>Nav: Home, Logs</div><div>Nav: Home, About, Logs (Logs gets a sub menu later)</div>
+    <div>2</div><div>Four old pages removed, nothing in their place</div><div>One new About page, a personal essay with a side column. Old pages are not carried over</div>
+    <div>3</div><div>Logs placeholder</div><div>Logs unchanged. About links to the latest entries</div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>v2-1. About, desktop</h2>
+  <p class="meta">Route /about. Reading column on the left, sticky side column on the right (bio, links, setup). Bracketed text is a placeholder.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span>Home</span><span class="on">About</span><span>Logs</span></div></div></div>
+    <div class="ptitle" style="padding:80px 0 40px"><div class="wrap" style="text-align:left"><h1>About</h1><p style="margin:8px 0 0;max-width:640px">[One line on what this site is: notes and experiments on running AI locally.]</p></div></div>
+    <div class="body" style="padding-top:8px"><div class="wrap"><div class="about">
+      <article>
+        <div class="eyebrow">Why this site exists</div>
+        <p class="prose">[Two or three short paragraphs in first person. Why run models locally, why write it down, what you hope a reader gets from it.]</p>
+        <div class="eyebrow" style="margin-top:32px">What I'm exploring</div>
+        <ul class="topics">
+          <li><b>Agentic software development</b><span>[Current question, one line]</span></li>
+          <li><b>Local open-source models</b><span>[Current question, one line]</span></li>
+          <li><b>Agentic workflows in general</b><span>[Current question, one line]</span></li>
+          <li><b>How models differ</b><span>[e.g. giving different models a personality test and comparing answers]</span></li>
+        </ul>
+        <div class="eyebrow" style="margin-top:32px">How I work</div>
+        <p class="prose">[Two or three sentences on method: how you test, what you record, what you don't claim.]</p>
+        <p class="latest">Latest from Logs: <span class="lnk">[Entry title]</span> &middot; <span class="lnk">[Entry title]</span> &middot; <span class="lnk">All logs &rarr;</span></p>
+      </article>
+      <aside class="side">
+        <div class="sbox"><h3>Who's behind it</h3><p>[Name, role, location. Two sentences.]</p>
+          <div class="icons" style="margin-top:12px"><span class="icon">in</span><span class="icon">GH</span></div></div>
+        <div class="sbox"><h3>My setup</h3>
+          <dl class="kv">
+            <dt>Machine</dt><dd>Mac Studio, M5 Max, 128 GB RAM</dd>
+            <dt>Model serving</dt><dd>Ollama, MLX-serve</dd>
+            <dt>Containers</dt><dd>Rancher Desktop</dd>
+            <dt>Coding</dt><dd>opencode</dd>
+          </dl></div>
+      </aside>
+    </div></div></div>
+    <div class="ftr"><div class="wrap"><div class="icons"><span class="icon">in</span><span class="icon">GH</span></div><div class="copy">Copyright 2027 <b>Personal</b> All Rights Reserved</div></div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>v2-2. About, phone (360 px)</h2>
+  <p class="meta">Single column. Side column content moves below the essay: bio first, then setup.</p>
+  <div class="site phone">
+    <div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Traverser</span><span class="burger">&#9776;</span></div></div>
+    <div class="ptitle" style="padding:60px 0 24px"><div class="wrap" style="text-align:left"><h1 style="font-size:30px">About</h1><p style="margin:8px 0 0">[One line on what this site is.]</p></div></div>
+    <div class="body" style="padding-top:8px"><div class="wrap">
+      <div class="eyebrow">Why this site exists</div><p class="prose">[Short paragraphs.]</p>
+      <div class="eyebrow" style="margin-top:24px">What I'm exploring</div>
+      <ul class="topics"><li><b>Agentic software development</b><span>[One line]</span></li><li><b>Local open-source models</b><span>[One line]</span></li><li><b>Agentic workflows</b><span>[One line]</span></li><li><b>How models differ</b><span>[One line]</span></li></ul>
+      <div class="eyebrow" style="margin-top:24px">How I work</div><p class="prose">[Method.]</p>
+      <div class="sbox"><h3>Who's behind it</h3><p>[Bio.]</p><div class="icons" style="margin-top:12px"><span class="icon">in</span><span class="icon">GH</span></div></div>
+      <div class="sbox"><h3>My setup</h3><dl class="kv"><dt>Machine</dt><dd>Mac Studio, M5 Max, 128 GB</dd><dt>Serving</dt><dd>Ollama, MLX-serve</dd><dt>Containers</dt><dd>Rancher Desktop</dd><dt>Coding</dt><dd>opencode</dd></dl></div>
+    </div></div>
+    <div class="ftr"><div class="wrap"><div class="copy">Copyright 2027</div></div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>v2-3. Phone menu open</h2>
+  <div class="site phone">
+    <div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Traverser</span><span class="burger">&#10005;</span></div></div>
+    <div style="background:var(--surface);border:1px solid var(--line);margin:8px 16px;border-radius:6px;padding:6px 0;font:500 17px 'Poppins',sans-serif">
+      <div style="padding:10px 20px">Home</div><div style="padding:10px 20px;color:var(--accent)">About</div><div style="padding:10px 20px">Logs</div>
+    </div>
+    <div style="height:100px"></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>v2-4. Desktop nav with Logs sub menu (future, not built now)</h2>
+  <div class="site desktop" style="min-height:190px">
+    <div class="hdr"><div class="wrap"><span class="brand">Traverser</span>
+      <div class="nav"><span>Home</span><span>About</span><span class="on future">Logs <i class="caret">&#9660;</i>
+        <div class="menu"><span>Sub item A</span><span>Sub item B</span><span>Sub item C</span></div></span></div>
+    </div></div>
+  </div>
+</section>
+
+<section class="frame">
+  <h2>v2-5. Site map</h2>
+  <div class="site" style="padding:16px;font-size:14px">
+    Home (/) &rarr; hero + AI usage activity<br>About (/about) &rarr; essay + side column (bio, setup)<br>Logs (/logs) &rarr; placeholder now, sub menu later<br>
+    Removed: /skill, /framework, /resume, /portfolio
+  </div>
+</section>
+
+<section class="frame">
+  <h2>v2 open questions</h2>
+  <div class="site" style="padding:16px;font-size:14px">
+    1. Should the AI usage activity section stay on Home or move to Logs?<br>
+    2. Do you want a "Latest from Logs" strip on Home as well as on About?<br>
+    3. Should the hero name and tagline be rewritten for the new direction?<br>
+    4. The four old routes: redirect to /about, or return not found?<br>
+    5. Should the browser tab title and footer also say Traverser?
+  </div>
+</section>
+</div>
+</div>
+</div>
+</body>
+</html>
