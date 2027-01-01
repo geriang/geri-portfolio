@@ -86,6 +86,53 @@ finds its file and `.env` whatever working directory the scheduler starts it
 from; register it by the repo-relative path above (or its absolute equivalent
 on the owner's host).
 
+## One-off backfill and reclassify (operator timing)
+
+US-15 ships two on-demand commands beside the daily import: the first-run
+`import:backfill` (history load) and `import:reclassify` (re-run the current
+task rules over the stored span). Both write the same `activity.db` as the
+daily import and follow the same single-writer discipline (ADR-7 Concurrency).
+
+- **When:** run them **outside the US-14 daily window** — not in the minutes
+  around the scheduled `deploy/run-import.sh` run shortly after midnight
+  `Asia/Singapore`. Nothing in the stack coordinates the two kinds of run: an
+  import and a reclassify overlapping means two writers on one
+  `activity.db`, which both designs forbid. Pick a minute the schedule never
+  uses. The daily schedule itself is unchanged and stays the owner's
+  Agent-tool job (section above).
+- **How:** through the compose `importer` service (ADR-6) — same image, same
+  read-only tool mounts, same environment; only the entry point and flags
+  change. From `deploy/`:
+
+  ```sh
+  docker compose run --rm importer \
+    node dist/import/backfillCli.js \
+    --tool opencode --db /tool-data/opencode/${OPENCODE_DB_FILENAME:-opencode.db} \
+    --tool agent-tool --db /tool-data/agent/${AGENT_TOOL_DB_FILENAME}
+  ```
+
+  ```sh
+  docker compose run --rm importer \
+    node dist/import/reclassifyCli.js \
+    --tool opencode --db /tool-data/opencode/${OPENCODE_DB_FILENAME:-opencode.db} \
+    --tool agent-tool --db /tool-data/agent/${AGENT_TOOL_DB_FILENAME}
+  ```
+
+  Reclassify reads the same versioned task-rules config as the daily import
+  (`TASK_RULES_CONFIG_PATH`, or a `--rules-config <path-in-container>` flag
+  that takes precedence over it) — point it at a rules file already visible
+  inside the importer container. It never writes that file.
+- **What you report back:** the command's exit code and its single sanitised
+  summary line — counts, window dates and day list, plus ` wall_ms=` and,
+  for a reclassify that aged rows, ` sources_aged=` as a bare `name=number`.
+  Counts and shapes only: no row content, no config content, no database
+  path ever appears in the output.
+- **What is safe to repeat:** a second backfill over the same window changes
+  0 rows, and a second reclassify under unchanged rules changes 0 rows; both
+  are safe to rerun after a failure. A malformed rules config makes
+  reclassify exit 1 with one line naming the config file and the failure
+  kind — before it opens `activity.db`, so a refused run changes nothing.
+
 ## Environment variables
 
 Every machine-specific value comes from `.env`; compose documents the

@@ -8,6 +8,8 @@
     "test": "jest",
     "scrape": "ts-node src/scraper.ts",
     "import:usage": "ts-node src/import/cli.ts",
+    "import:backfill": "ts-node src/import/backfillCli.ts",
+    "import:reclassify": "ts-node src/import/reclassifyCli.ts",
     "import:timing": "ts-node scripts/importTiming.ts",
     "lint": "eslint .",
     "build": "tsc",
