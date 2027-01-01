@@ -144,4 +144,35 @@ None. No new component, inter-component dependency, data store or deployment cha
 
 ## Progress log
 
-(empty)
+- Task 1 DONE — `deploy/.env.example` profile comments added; `npx jest tests/dockerCompose` green (29 tests); `git check-ignore` reports `deploy/.env.internal` and `deploy/.env.production` ignored. Commit 31d43f8.
+- Task 2 DONE — `frontend/.env.example` profile note added; `npx jest` in `frontend/` matches the main baseline (557 passed / 2 pre-existing ChatOverlay failures, identical on a clean origin/main tree — see Deviations); `git check-ignore frontend/.env.production` ignored. Commit dedd460.
+- Task 3 DONE — `size-report:production` script added verbatim; exits 1 with no `frontend/.env.production`; with a scratch RFC 2606 profile file it builds and prints the `[size-report]` PASS line (scratch deleted after); `npm run size-report` loopback green (delta +13679 B vs +30000 B budget). Commit 45b239e.
+- Task 4 DONE — RUNBOOK "Production profiles and bring-up (US-16)" section added (profile files + full-copy rule, per-profile `--env-file` api bring-up, production build, outside-host probe list with statuses/counts only, Lighthouse pair, owner-written record locations); manual read-through against the env-contract table done; forbidden-pattern pre-check clean (formal scan is task 5). Commit ef4b4e3.
+- Task 5 DONE — `backend/tests/productionConfig.test.ts` green (31 tests); fault injection all caught and reverted: non-allowlisted hostname token in the runbook fails the hostname-allowlist case, non-loopback IPv4 in `frontend/.env.example` fails the IPv4 case, a filled `deploy/cloudflared/activity-tunnel.yml` (git-ignored, still caught by the directory pin) fails the tunnel-directory case; `tests/dockerCompose tests/tunnelConfig tests/importWrapperScript` green unmodified (4 suites / 86 tests with the new suite); `.gitignore` carries the two tunnel-copy lines (example stays un-ignored per `git check-ignore`). Commit c0e4d93.
+- Task 6 PARTIAL — diff review Met: `git diff origin/main...HEAD` touches exactly the six Files-likely-touched files, `frontend/package.json` delta is the one added script line (no dependency entries), no `backend/src/**`/`frontend/src/**`/`frontend/scripts/**`/compose/cloudflared hunk; pinned suites run green unmodified (backend hardening/deploy suites 10 suites / 139 tests; frontend activity suites 31 suites / 544 tests); loopback size-report PASS retained as the PR artifact. Full-suite totals: backend 901 passed / 1 skipped / 1 failed, frontend 557 passed / 2 failed — the 3 failures reproduce identically on a fresh origin/main (e86b07c) checkout in this container (see Deviations) and are not fixable in scope.
+- Task 7 — owner's Manual host sequence; not attempted in the container, per the spec. Runbook documents it (task 4).
+
+Acceptance-criteria evidence:
+
+| AC | Status | Evidence |
+| --- | --- | --- |
+| AC-1 | Met | `npx jest tests/productionConfig` green (31 tests, commit c0e4d93); `tests/dockerCompose` (29) and `tests/tunnelConfig` green unmodified; `git check-ignore` covers both compose profile files, the frontend production profile and filled tunnel copies; fault injections (bad hostname, bare IPv4, filled tunnel copy) each fail the scan |
+| AC-2 | Manual (user) | Runbook section documents the fresh-visitor check (task 4); the container cannot reach the deployed page/tunnel edge — not attempted |
+| AC-3 | Manual (user) | Probe list (statuses/counts only) documented in the runbook (task 4); probes must run outside the owner's host — not attempted |
+| AC-4 | Automated half Met; production/Lighthouse half Manual (user) | `npm run size-report` PASS stdout (loopback artifact, delta +13679 B vs +30000 B budget); `size-report:production` guard proven non-zero without the profile file and PASS with an RFC 2606 scratch profile; production build with the real origin + Lighthouse pair run on the owner's host (task 7) — not attempted here |
+| AC-5 | Met for the runs in scope; full-suite "fully green" Not met in this container (pre-existing) | Diff review as above; pinned US-4/US-5/US-6/US-13/US-14 suites run green with empty diffs except `importerEntrypoint.test.ts` (1 test) and frontend `ChatOverlay.test.tsx` (2 tests), which fail identically on fresh origin/main e86b07c in this container (see Deviations) |
+
+## Deviations
+
+- Task 6's "fully green" full-suite gate is not attainable in this container at the
+  base commit: `backend/tests/importerEntrypoint.test.ts` (US-13 suite, 1 test —
+  per-day totals mismatch against its pinned `--now` fixture) and
+  `frontend/src/components/__tests__/ChatOverlay.test.tsx` (2 tests —
+  `jest.spyOn(global, 'fetch')` cannot work: the lockfile-pinned jsdom 26.1.0
+  provides no `fetch` and `jest-environment-jsdom` 30.5.2 installs none) fail
+  identically on a clean origin/main (e86b07c) checkout (verified in a fresh
+  worktree and after `git stash` + strict `npm ci`). Both suites are outside
+  this story's scope (fixing them would edit `backend/src`-adjacent pinned
+  fixtures or `frontend/src/**`), so they are reported, not fixed; every other
+  suite passes.
+
