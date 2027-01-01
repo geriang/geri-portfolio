@@ -227,11 +227,54 @@ only, with the focus ring visible and moving between controls.
   operable keyboard-only, the focus ring stayed visible at every stop, and Clear filters
   stayed clear of the chip band and the heading. UI-16's zoom and narrow-width checks met.
 
-### US-11/AC-8 — NOT RUN
+### US-11/AC-8 — FAILED (cache-cap defect found by the manual gate)
 
-Both states remain outstanding: loading with the api up and then blocking the api port to
-show cached data with the offline notice and a working Retry, and clearing site storage
-while blocked to show the empty state. The two must render differently.
+Environment: the same review stack, seeded fixture database (300 days × two tools, 600
+rows), served over the loopback port substituted for the spec's dev-server port. The
+console showed the dev-mode hot-reloader, matching AC-8's dev-server wording.
+
+Observations on the owner's host, in order:
+
+1. A fully successful load (figures and last-updated line rendered) leaves
+   `Object.keys(localStorage)` equal to `['ally-supports-cache']` — no
+   `activity.payload.*` key.
+2. A storage probe (`setItem`/`getItem`/`removeItem`) succeeds: storage is neither
+   disabled nor quota-blocked.
+3. The served payload serializes to 100,345 characters against the gateway's raw-char
+   cap of 100,000, so `writeCachedPayload` answers false silently — its never-throw
+   guard, as designed.
+
+Root cause (design, not UI): the cap pins uncompressed characters to NFR-2's 100 KB
+*gzipped* response bound. Gzip compresses this JSON shape severalfold, so a payload
+legitimate under NFR-2 necessarily exceeds the raw-char pin; at full twelve-month size
+the offline fallback cannot store a copy, and the visitors with the most activity
+history silently lose offline resilience.
+
+AC-8 outcome: leg (a) cannot reach the offline state at all — with the api request
+blocked the section renders the unavailable notice (no cached copy exists), and leg (b)
+renders the identical view, so the two states AC-8 requires to differ are the same
+view. The UI is correct for a cacheless payload; the missing write is the defect.
+
+Why automation missed it: the RTL storage case uses a fixture under the cap and pins
+that fixture's size rather than the payload format's, and the Playwright suites *seed*
+localStorage via `addInitScript`, never exercising the writer. Recorded as design
+feedback: the fix's regression case must run a realistic-size payload through the
+writer and assert the key exists.\
+
+Further owner observations, same session: with the api blocked, the section renders the
+unavailable notice (`Activity data is not available right now. Please try again later.`)
+with a Retry, figures absent; a Retry while blocked issues one request and the notice
+persists; after unblocking, one Retry restores the full section (the request revalidated
+with a 304 — one request per activation, confirmed in the network log). Because no
+cached copy can ever be written at fixture size, clearing site storage is a no-op and
+leg (b) renders the identical view to leg (a) — which is precisely the distinction AC-8
+requires and this build cannot make. After a successful Retry, focus remained inside the
+grid (observed on a day cell; UI-7's pin names the grid scroll container — recorded for
+reconciliation in the fix spec, behavior judged acceptable pending that review).
+
+Disposition: not passable on this data. Fix tracked via its own spec (interview →
+implement); after it merges, this gate is re-run on a freshly built review stack, and
+only then may US-11/AC-8 read PASSED. This entry is the gate's evidence until then.
 
 ### US-12/AC-6 — PASSED (owner agreement; trace depth recorded per width)
 
