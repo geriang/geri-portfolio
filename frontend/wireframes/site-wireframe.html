@@ -84,6 +84,7 @@
   .ver.v1, .ver.v2 { --accent:#ff5c5c; --onaccent:#0a0a0a; }
   .vhead { border-top:3px solid var(--accent); padding-top:12px; margin-bottom:20px; } .vhead h2 { font-size:22px; display:inline; } .vhead p { color:var(--muted); font-size:13px; margin:6px 0 0; }
   .vtag { display:inline-block; background:var(--accent); color:var(--onaccent); font:700 13px "Poppins",sans-serif; padding:2px 10px; border-radius:999px; margin-right:10px; vertical-align:middle; }
+  .brief { background:#1a1a1a; border:1px solid #3d3d3d; border-left:4px solid #ffd479; border-radius:6px; padding:16px 20px; margin:0 0 40px; font-size:14px; } .brief h2 { font-size:20px; margin-bottom:8px; } .brief p { margin:10px 0; } .brief table { border-collapse:collapse; width:100%; font-size:13px; } .brief th, .brief td { text-align:left; vertical-align:top; padding:8px; border-bottom:1px solid #3d3d3d; } .brief code { background:#262626; padding:1px 5px; border-radius:3px; font-size:12px; }
   .toc { font-size:14px; } .toc a { color:#fff; }
   .about { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:48px; align-items:start; } .phone .about { grid-template-columns:1fr; }
   .prose { font-size:17px; line-height:1.7; color:#e5e5e5; max-width:62ch; margin:12px 0 0; } .phone .prose { font-size:15px; }
@@ -98,6 +99,23 @@
 <div class="doc">
 <h1>Site wireframe</h1>
 <p class="lede toc">One file, three versions, newest last. Jump to: <a href="#v0">baseline (current site)</a> &middot; <a href="#v1">v1 (Traverser, red, Home/Logs)</a> &middot; <a href="#v2">v2 (About page)</a></p>
+<section class="brief">
+<h2>Implementation brief (read this first)</h2>
+<p><b>How to read this file:</b> the wireframe shows layout and structure only. Bracketed text like [Bio] is placeholder: build it as clearly marked placeholder copy, do not invent content. Always implement the <b>newest version</b> (v2). Baseline and v1 are history for comparison. Use existing components and Tailwind classes, not the CSS in this file.</p>
+<table>
+<tr><th>#</th><th>Change</th><th>Where in the code</th></tr>
+<tr><td>1</td><td>Rename brand "Tech Portfolio" to "Traverser"</td><td><code>SITE.title</code> in <code>src/data/content.ts</code>; page title in <code>src/app/layout.tsx</code>; <code>Layout.test.tsx</code> expects the old name</td></tr>
+<tr><td>2</td><td>Accent green to red <code>#ff5c5c</code>. Text on accent fills becomes <code>#0a0a0a</code></td><td><code>--color-accent</code> in <code>src/app/globals.css</code> (one variable). Check hard-coded <code>text-black</code> on accent fills in <code>Layout.tsx</code>, <code>SocialLinks.tsx</code>, <code>Framework</code> page (being removed)</td></tr>
+<tr><td>3</td><td>Nav becomes Home, About, Logs</td><td><code>NAV</code> in <code>src/data/content.ts</code>. Layout reads it, so no layout change</td></tr>
+<tr><td>4</td><td>New page /about (v2-1, v2-2)</td><td>New <code>src/app/about/page.tsx</code> using <code>Layout</code>. Side column is sticky from lg up; single column below. Setup list is real content, the rest is placeholder</td></tr>
+<tr><td>5</td><td>New page /logs: title, breadcrumb, placeholder box (v1)</td><td>New <code>src/app/logs/page.tsx</code> using <code>Layout</code> and <code>PageTitle</code></td></tr>
+<tr><td>6</td><td>Remove /skill, /framework, /resume, /portfolio</td><td>Delete the four folders with their tests. Remove them from <code>ChatButtonAllPages.test.tsx</code>. Drop unused data in <code>content.ts</code> and unused components (<code>SkillGlyph</code>, <code>ProjectCard</code>, <code>Reveal</code> only if nothing else uses them)</td></tr>
+</table>
+<p><b>Do not change:</b> the Home hero and the AI usage activity section (<code>src/components/activity/</code>), the chat button and overlay, API calls, and anything under <code>docs/</code>.</p>
+<p><b>Constraints to know:</b> the app uses a static export (<code>output: 'export'</code>), so server redirects for the old routes are not available; removed routes simply return not found. The future Logs sub menu (yellow dashed outline) is <b>not</b> built now, but keep the nav data shaped so children can be added later (for example an optional <code>children</code> array on a nav item).</p>
+<p><b>Done when:</b> <code>npm test</code> and lint pass in <code>frontend/</code>; the nav shows only Home, About, Logs at desktop and phone widths; no green remains; /about and /logs render; Playwright screenshots of /, /about, /logs at 1280 px and 360 px match this file. Add a "Backend impact" line to the PR (expected: none).</p>
+<p><b>Still undecided (ask the owner, do not guess):</b> see "v2 open questions" at the end of v2.</p>
+</section>
 <div class="ver v0" id="v0"><div class="vhead"><span class="vtag">baseline</span><h2>Baseline: current site</h2><p>Frontend as built today, live-site style with green accent. Kept for comparison.</p></div>
 
 
