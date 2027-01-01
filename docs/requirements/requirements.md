@@ -1,6 +1,6 @@
 # Requirements: AI Usage Activity Heatmap (portfolio frontend feature)
 
-Status: approved
+Status: draft
 
 ## Vision
 The portfolio owner uses open-source AI models and several AI tools day to day, but visitors cannot see that work. The owner wants a public activity section, modelled on the GitHub contribution graph, that shows how much AI they use (tokens, prompts, models and kinds of task) as a heatmap of days. It shows visitors a steady, verifiable record of hands-on AI work without exposing what was asked. Source: user request in this session.
@@ -60,8 +60,8 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | FR-21 | The system shall let a visitor view an earlier period than the default. | Could | Assumption (user did not select range/year choice) |
 | FR-22 | The system shall let a visitor see which AI tool each usage came from. | Could | Assumption (several tools tracked; not explicitly requested) |
 | FR-23 | The system shall show the site name "Traverser" as the brand in the header and in the browser tab title on every page. | Must | Wireframe change 1 |
-| FR-24 | The system shall show the footer text "Copyright <year> Traverser" on every page, without the words "Personal All Rights Reserved". | Must | Wireframe change 1 |
-| FR-25 | The system shall use a red accent (#ff5c5c) in place of the green accent everywhere the accent is used, with dark text (#0a0a0a) on accent-filled elements. | Must | Wireframe change 2 |
+| FR-24 | The system shall show the footer text "Copyright <year> Traverser" on every page, where <year> is the current calendar year and updates by itself each year, without the words "Personal All Rights Reserved". | Must | Wireframe change 1; user answer (year updates automatically, not hard-coded) |
+| FR-25 | The system shall use a red accent (#ff5c5c) in place of the green accent everywhere the accent is used, with dark text (#0a0a0a) on accent-filled elements; the activity section's colours already follow this red design and stay as they are. | Must | Wireframe change 2 |
 | FR-26 | The system shall offer exactly three navigation entries, Home, About and Logs, at desktop and phone widths. | Must | Wireframe change 3; user priority answer |
 | FR-27 | The system shall show on the home hero the name "Traverser", a pronunciation-and-definition line, the line "Traversing" followed by typed words cycling through domains, roles and environments, and the note "A personal outlet for thinking out loud about open-source AI." | Must | Wireframe change 4 |
 | FR-28 | The system shall keep the existing LinkedIn and GitHub links in the hero and footer. | Must | Wireframe copy rules |
@@ -90,7 +90,7 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | BR-6 | The task types are a fixed list owned by the site owner. The initial candidates are Coding/implementation, Debugging/fixing, Planning/design, Research/questions, Writing/documentation and Review/testing. The final list is limited to what the source logs let the owner tell apart. | User answers (candidate list; "depends on what is being logged") |
 | BR-7 | The backend and database are to be hosted locally by the owner, and usage is exported from the owner's tools by a daily scheduled task run by an agent. This is the owner's stated plan; the architect decides how. | User answer |
 | BR-8 | Data up to one day old is acceptable. | User answer |
-| BR-9 | The site owner's real name must not appear anywhere on the site; the name shown is "Traverser". | Wireframe copy rules |
+| BR-9 | The site owner's real name must not appear anywhere on the site; the name shown is "Traverser". The current name "Alex Morgan" is a sample name, not the owner's real name. | Wireframe copy rules; user answer (sample name is not the real name) |
 | BR-10 | Site copy about the owner is written in the third person or neutrally. | Wireframe copy rules |
 | BR-11 | Text in square brackets in the wireframe is neutral placeholder copy; all other wireframe text is final and used as written. | Wireframe brief |
 | BR-12 | The owner has chosen to publish the Setup box and the statement that the site is built through an agentic coding workflow on the About page, and has waived the repository rule against naming tools for this content. | Wireframe "Owner decision" |
@@ -151,9 +151,9 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | Accent | The highlight colour used for active items, underlines and buttons |
 
 ## Open questions
-- Redesign: what is the final pronunciation text, and should the year in the footer update automatically each year? (wireframe shows 2027)
+- Redesign: is the pronunciation text in the wireframe final?
 - Redesign: when will real log entries and the Logs sub menu be built, and should they be a separate requirements update?
-- Redesign: should the chat overlay's content about the old pages or old owner name be reviewed for consistency? (not covered by the wireframe)
+- Redesign: should the sample name "Alex Morgan" and mentions of the removed pages be replaced in the chat overlay, backend scraped content and page metadata? (not covered by the wireframe; the sample name is not the owner's real name)
 - Which AI tools will be tracked first, and which of them record token counts, model names and task context? (decides the final task type list, BR-6)
 - Which time zone is the owner's fixed time zone (BR-4)?
 - Should the section have a heading and intro text, and what should it say? (not asked)
@@ -166,3 +166,4 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 |---|---|
 | Initial version | Created from the user's request and four interview rounds |
 | Added FR-23 to FR-41, BR-9 to BR-13, redesign scope, risks, assumptions and open questions; Status set back to draft | New business requirement: redesign the frontend to the state in the wireframe (user request and interview, one round) |
+| FR-24 year now updates automatically; FR-25 notes the activity section already follows the red design; BR-9 clarifies "Alex Morgan" is a sample name; open questions adjusted; Status set back to draft | User decisions after review of the redesign requirements |
