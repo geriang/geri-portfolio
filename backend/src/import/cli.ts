@@ -2,6 +2,7 @@ import fs from 'fs';
 import { ToolAdapter, clearToolAdapters, registerToolAdapter } from './adapter';
 import { OPENCODE_TOOL, OpenCodeAdapter } from './adapters/opencodeAdapter';
 import { AGENT_TOOL, AgentToolAdapter } from './adapters/agentToolAdapter';
+import { CHAT_TOOL, ChatToolAdapter } from './adapters/chatToolAdapter';
 import {
   DEFAULT_WINDOW_DAYS,
   ImportWindow,
@@ -38,6 +39,7 @@ export type AdapterFactory = (options: AdapterFactoryOptions) => ToolAdapter;
 export const ADAPTER_FACTORIES: Record<string, AdapterFactory> = {
   [OPENCODE_TOOL]: (options) => new OpenCodeAdapter(options),
   [AGENT_TOOL]: (options) => new AgentToolAdapter(options),
+  [CHAT_TOOL]: (options) => new ChatToolAdapter(options),
 };
 
 export const USAGE =
@@ -158,6 +160,8 @@ export function summaryLine(summary: {
   instantsTruncated?: number;
   instantsRescaled?: number;
   rowsFolded?: number;
+  tokensMissing?: number;
+  usageSkipped?: number;
 }): string {
   const line =
     `import:${summary.status} tools=${summary.tools.join(',')} ` +
@@ -190,9 +194,21 @@ export function summaryLine(summary: {
   // US-26: the fold tally follows the same contract and prints last, so the
   // line stays byte-identical for adapters without the counter (opencode)
   // and for runs without folds.
-  return (summary.rowsFolded ?? 0) > 0
-    ? `${withRescaled} rows_folded=${summary.rowsFolded}`
-    : withRescaled;
+  const withFolded =
+    (summary.rowsFolded ?? 0) > 0
+      ? `${withRescaled} rows_folded=${summary.rowsFolded}`
+      : withRescaled;
+  // US-18: the two usage signals follow the same pattern — success-only,
+  // numbers-only, printed only when > 0, tokens_missing then usage_skipped
+  // — so adapters without them (opencode, agent-tool) keep their line
+  // byte-identical.
+  const withMissing =
+    (summary.tokensMissing ?? 0) > 0
+      ? `${withFolded} tokens_missing=${summary.tokensMissing}`
+      : withFolded;
+  return (summary.usageSkipped ?? 0) > 0
+    ? `${withMissing} usage_skipped=${summary.usageSkipped}`
+    : withMissing;
 }
 
 /**

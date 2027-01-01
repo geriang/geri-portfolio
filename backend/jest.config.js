@@ -19,6 +19,8 @@ module.exports = {
     './src/import/adapters/opencodeAdapter.ts': { lines: 80 },
     './src/import/adapters/agentToolMap.ts': { lines: 80 },
     './src/import/adapters/agentToolAdapter.ts': { lines: 80 },
+    './src/import/adapters/chatToolMap.ts': { lines: 80 },
+    './src/import/adapters/chatToolAdapter.ts': { lines: 80 },
     './src/activity/timeRange.ts': { lines: 80 },
     './src/activity/activityService.ts': { lines: 80 },
     './src/hardening/activityHardening.ts': { lines: 80 },

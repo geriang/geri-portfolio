@@ -175,6 +175,18 @@ export interface ImportRunSummary {
    */
   rowsFolded?: number;
   /**
+   * US-18: summed adapter tokenMissingCount (yielded rows with no usable
+   * token key on either side). Adapters without a counter contribute 0.
+   * Success runs only, numbers only (NFR-5).
+   */
+  tokensMissing?: number;
+  /**
+   * US-18: summed adapter usageSkippedCount (in-window rows skipped for a
+   * present-but-unusable usage value). Adapters without a counter contribute
+   * 0. Success runs only, numbers only (NFR-5).
+   */
+  usageSkipped?: number;
+  /**
    * US-15 (ADR-7): stored window-scope rows the adapters did not re-yield —
    * rows whose source record aged out. A number and nothing else (NFR-5):
    * no ids, no values. Reclassify success runs only; absence means 0.
@@ -336,6 +348,18 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
           total + ((adapter as { foldedRowCount?: number }).foldedRowCount ?? 0),
         0,
       );
+      // US-18: the two usage signals, duck-typed exactly like the five above;
+      // adapters without a counter contribute 0.
+      const tokensMissing = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { tokenMissingCount?: number }).tokenMissingCount ?? 0),
+        0,
+      );
+      const usageSkipped = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { usageSkippedCount?: number }).usageSkippedCount ?? 0),
+        0,
+      );
       const finishedAt = stamp().toISOString();
       if (kind === 'reclassify') {
         // FR-18 (ADR-7): the reclassify row is distinguishable — it carries
@@ -364,6 +388,8 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
         instantsTruncated,
         instantsRescaled,
         rowsFolded,
+        tokensMissing,
+        usageSkipped,
         ...(sourcesAged === undefined ? {} : { sourcesAged }),
       };
     } catch (err) {
