@@ -1,6 +1,6 @@
 # Requirements: AI Usage Activity Heatmap (portfolio frontend feature)
 
-Status: approved
+Status: draft
 
 ## Vision
 The portfolio owner uses open-source AI models and several AI tools day to day, but visitors cannot see that work. The owner wants a public activity section, modelled on the GitHub contribution graph, that shows how much AI they use (tokens, prompts, models and kinds of task) as a heatmap of days. It shows visitors a steady, verifiable record of hands-on AI work without exposing what was asked. Source: user request in this session.
@@ -25,7 +25,8 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 - Real log entries and a Logs sub menu: the Logs page and the "Latest from Logs" cards are placeholders in this release (user answer; the wireframe says the sub menu comes later).
 - Redirects from the removed pages (user answer: remove with no redirects).
 - Any change to the activity section other than its intro line, and any change to the chat button and overlay (wireframe "Do not change").
-- Backend changes for the redesign (wireframe expects none).
+- New backend behaviour for the redesign: no new endpoints, data structures or services. Only the wording of the chat starter prompts changes on the backend (FR-42; user answer).
+- Changing the backend's stored (scraped) content: the owner chose to keep it for now because it still describes the owner's experience and technical abilities (user answer).
 - Visitors' own chat usage on the portfolio (user chose the site owner's usage only).
 - Showing prompt text or any content of prompts or responses (user answer: counts and metadata only).
 - Estimated cost figures (not selected by the user).
@@ -78,6 +79,8 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | FR-39 | The system shall keep the chat button, chat overlay and scroll-to-top control available on every page. | Must | Wireframe sections 1 and 5 ("Do not change") |
 | FR-40 | The system shall present Home, About and Logs so that each matches the wireframe layout at 1280 px and at 360 px viewport widths. | Must | Wireframe "Done when"; user success answer |
 | FR-41 | The system shall, on phones, collapse the navigation into a menu button that opens a list of Home, About and Logs with the current page highlighted. | Must | Wireframe sections 2 and 5 |
+| FR-42 | The system shall show chat starter prompts worded for the Traverser site and its topics, without mentioning the removed pages or a person's name. | Should | User answer (reworded to fit Traverser and its topics) |
+| FR-43 | The system shall show the browser tab title "Traverser" and the page description "A personal outlet for thinking out loud about open-source AI." on every page. | Must | User answers (follow new brand; use the hero note as description); FR-23 |
 
 ## Business rules and constraints
 | ID | Rule or constraint | Source |
@@ -95,6 +98,7 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | BR-11 | Text in square brackets in the wireframe is neutral placeholder copy; all other wireframe text is final and used as written. | Wireframe brief |
 | BR-12 | The owner has chosen to publish the Setup box and the statement that the site is built through an agentic coding workflow on the About page, and has waived the repository rule against naming tools for this content. | Wireframe "Owner decision" |
 | BR-13 | The redesign changes the presentation only; the site remains a static site with no server-side redirects. | Wireframe brief |
+| BR-14 | The chat keeps answering from the existing stored content about the owner's experience and technical abilities; that content is not rewritten for the redesign. | User answer |
 
 ## Quality expectations (for the architect)
 - Redesign: the existing tests and lint checks continue to pass (wireframe "Done when").
@@ -151,9 +155,9 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | Accent | The highlight colour used for active items, underlines and buttons |
 
 ## Open questions
-- Redesign: is the pronunciation text in the wireframe final?
+- Redesign: the pronunciation line and typed words in the wireframe are draft copy and not final; they ship as drafts for now (owner answer). Final wording to be supplied later.
 - Redesign: when will real log entries and the Logs sub menu be built, and should they be a separate requirements update?
-- Redesign: should the sample name "Alex Morgan" and mentions of the removed pages be replaced in the chat overlay, backend scraped content and page metadata? (not covered by the wireframe; the sample name is not the owner's real name)
+- Closed: the chat starter prompts are reworded (FR-42), page metadata follows the new brand (FR-43) and the stored content is kept (BR-14). Decided by the owner in the interview.
 - Which AI tools will be tracked first, and which of them record token counts, model names and task context? (decides the final task type list, BR-6)
 - Which time zone is the owner's fixed time zone (BR-4)?
 - Should the section have a heading and intro text, and what should it say? (not asked)
@@ -167,3 +171,4 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | Initial version | Created from the user's request and four interview rounds |
 | Added FR-23 to FR-41, BR-9 to BR-13, redesign scope, risks, assumptions and open questions; Status set back to draft | New business requirement: redesign the frontend to the state in the wireframe (user request and interview, one round) |
 | FR-24 year now updates automatically; FR-25 notes the activity section already follows the red design; BR-9 clarifies "Alex Morgan" is a sample name; open questions adjusted; Status set back to draft | User decisions after review of the redesign requirements |
+| Added FR-42 (chat starter prompts) and FR-43 (tab title and description), BR-14 (stored content kept); narrowed the out-of-scope backend line; closed the open question; pronunciation and typed words recorded as draft; Status set back to draft | Owner's decisions on brand consistency, after the architecture flagged the gap |
