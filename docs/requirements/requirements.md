@@ -1,6 +1,6 @@
 # Requirements: AI Usage Activity Heatmap (portfolio frontend feature)
 
-Status: draft
+Status: approved
 
 ## Vision
 The portfolio owner uses open-source AI models and several AI tools day to day, but visitors cannot see that work. The owner wants a public activity section, modelled on the GitHub contribution graph, that shows how much AI they use (tokens, prompts, models and kinds of task) as a heatmap of days. It shows visitors a steady, verifiable record of hands-on AI work without exposing what was asked. Source: user request in this session.
