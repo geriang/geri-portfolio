@@ -263,6 +263,140 @@ No tunnel runs in compose. The tunnel is a host daemon following the
 `/activity` to the loopback port above, with the documented path allowlist
 and an `http_status:404` catch-all.
 
+## Production profiles and bring-up (US-16)
+
+Real hostnames and real origins never enter this repository — they live in
+the git-ignored profile files named below, on the owner's host. Everything
+here is bring-up procedure; the records the checks produce are written by
+the owner under `docs/product/` (see "Where each record is written"), never
+by an implementation PR.
+
+### The two compose profile files (full-copy rule)
+
+Alongside the machine's `deploy/.env` live two git-ignored files, each a
+**complete copy** of it differing **only** in `ACTIVITY_ALLOWED_ORIGINS`:
+
+- `deploy/.env.internal` — the allowlist carries the loopback frontend
+  origin (the origin the internal check serves the frontend from, e.g.
+  `http://localhost:3000`).
+- `deploy/.env.production` — the allowlist carries the portfolio origin:
+  the `https://` origin of the real tunnel hostname (the committed
+  placeholder shape is `https://activity.example.com`, an RFC 2606 domain).
+
+Create both (as full copies of the machine's `.env`, itself made from
+`.env.example` per First-time setup above) after every change to it:
+
+```sh
+cp .env .env.internal
+cp .env .env.production
+```
+
+then edit `ACTIVITY_ALLOWED_ORIGINS` in each and nothing else. The
+full-copy rule exists because compose `--env-file` *replaces* `deploy/.env`
+for **all** interpolations: a partial profile fails on the no-default
+mount variables, which is at least a loud failure, not a silent one.
+
+### Bring the api up per profile
+
+From `deploy/` (`deploy/docker-compose.yml` itself is untouched — only the
+env file feeding its interpolation changes):
+
+```sh
+docker compose --env-file .env.internal up -d api    # internal checks
+```
+
+```sh
+docker compose --env-file .env.production up -d api  # production checks
+```
+
+Run the internal check (the local frontend against the api) while the api
+runs from the internal profile, and the production checks while it runs
+from the production profile — flipping the allowlist to the portfolio
+origins otherwise denies the internal check (deny-all on unknown origins).
+The daily cadence is unaffected: `deploy/run-import.sh` keeps plain
+`docker compose run --rm importer` against the default `.env` — the
+importer consumes no allowlist value, and the US-14 scheduler registration
+does not learn about profiles.
+
+### Production frontend build (AC-4's production artifact)
+
+The frontend's production origin is baked at build time (ADR-1) from the
+git-ignored `frontend/.env.production`, which defines
+`NEXT_PUBLIC_API_URL` as the `https://` origin of the real tunnel hostname.
+From `frontend/`:
+
+```sh
+npm run size-report:production
+```
+
+The script's guard (`test -f` + `grep`) fails when the profile file or the
+variable is missing, so a production report can never be produced from a
+loopback or unset base URL. Attach the report output to the PR as AC-4's
+production artifact; the loopback artifact comes from `npm run size-report`
+in CI. Pitfall: do not leave `NEXT_PUBLIC_API_URL` in `frontend/.env.local`
+when this runs — it outranks the profile file and silently bakes the
+loopback URL into the production bundle.
+
+### Public-surface probes (AC-3) — from **outside** the host
+
+First confirm the host tunnel daemon serves its private config copy (the
+filled copy of `cloudflared/activity-tunnel.example.yml`, per the README
+route in that directory; the hostname comes from the owner's private
+tunnel config — never from a committed file). Then run the probes below
+from **outside** the host, reporting **status codes and counts only** —
+never headers, payload values or config content:
+
+```sh
+for p in /activity / /import_run /activity/deep /<one-random-path>; do
+  curl -s -o /dev/null -w "%{http_code} $p\n" \
+    "https://${ACTIVITY_TUNNEL_HOSTNAME}$p"
+done
+```
+
+Expect `GET /activity` = `200` with the metadata+rows payload shape, and
+`404` at the tunnel for every other path (the catch-all).
+
+```sh
+for m in POST PUT DELETE; do
+  curl -s -o /dev/null -w "%{http_code} $m\n" -X "$m" \
+    "https://${ACTIVITY_TUNNEL_HOSTNAME}/activity"
+done
+```
+
+Expect all three rejected — the public surface serves reads only (US-5).
+
+```sh
+for i in $(seq 61); do
+  curl -s -o /dev/null -w "%{http_code}\n" \
+    "https://${ACTIVITY_TUNNEL_HOSTNAME}/activity"
+done | sort | uniq -c
+```
+
+Expect the 61st request within one minute from the same address to answer
+`429` (the 60-per-minute limit), then, after the window has passed, a
+re-probe of `GET /activity` to answer `200` again (recovery).
+
+### Paired Lighthouse runs (AC-4, Manual (user) half)
+
+On the production URL, run Lighthouse twice on the home page — with the
+activity section and without it. Report the **score delta only**: the
+home-page performance score may drop at most 3 points, and no request
+from the section may precede first paint in the report. The +30 KB
+gzipped figure stays the owner-confirmed planning stand-in, re-confirmed
+with this pair.
+
+### Where each record is written (owner-written)
+
+`docs/product/**` files are owner/PO-owned; an implementation PR only
+documents where records belong. The owner writes:
+
+- the AC-2 fresh-visitor pass and the AC-3 probe list (statuses and
+  counts) into `docs/product/stories/US-16-production-tunnel-hostname.md`,
+  and — closing US-5/AC-5's deferred check — the same AC-3 pass into
+  `docs/product/stories/US-5-public-surface-hardening.md`;
+- the Lighthouse score delta and the +30 KB stand-in re-confirmation into
+  the sprint-7 file under `docs/product/sprints/`.
+
 ## Troubleshooting
 
 - **`importer` cannot write `/data/activity.db` (permission denied):** a

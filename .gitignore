@@ -13,6 +13,10 @@ backend/src/routes/*.js
 .env.local
 .env*
 !deploy/.env.example
+# US-16: a filled copy of the tunnel recipe is private and never committed;
+# only the placeholder example may exist under deploy/cloudflared/.
+deploy/cloudflared/*.yml
+!deploy/cloudflared/activity-tunnel.example.yml
 frontend/tests/**/output.txt
 frontend/test-results/**
 
