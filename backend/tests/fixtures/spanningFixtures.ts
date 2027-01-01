@@ -73,11 +73,13 @@ export const SPANNING_FIXTURE_MARKER = 'MK-span-content-3d9e77a1';
 
 /**
  * Bulk scale used by the AC-2/AC-3 wall-time runs (thousands per tool).
- * Kept at the smallest scale that still clears the >2 000 rows-per-tool
- * floor: each ingested row goes through a fresh per-call day formatter
- * in the ingest path, so the total row count drives memory directly.
+ * The generator's default: each ingested row builds a per-call day
+ * formatter in the merged ingest path, so total row count drives child
+ * memory directly — this is the largest scale that keeps every spawned
+ * CLI child inside this container's headroom while still clearing the
+ * >2 000 rows-per-tool floor with margin.
  */
-export const SPANNING_BULK_ROWS_PER_SESSION = 4;
+export const SPANNING_BULK_ROWS_PER_SESSION = 2;
 
 /** One shared session definition; the task types are config-relative facts. */
 export interface SpanningSessionDef {

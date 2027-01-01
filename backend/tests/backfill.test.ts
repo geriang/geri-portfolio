@@ -515,3 +515,53 @@ describe('backfill CLI contract (exit codes 0 / 1 / 2)', () => {
     180_000,
   );
 });
+
+/* ------------------------------------------------------------------ *
+ * In-process ingest wiring: the CLI's own success/failure print paths
+ * execute inside the jest module registry (the AC-1/AC-2 scale runs go
+ * through the npm script as child processes). Tiny fixture, so the
+ * in-process formatter churn stays minimal.
+ * ------------------------------------------------------------------ */
+
+describe('backfill in-process ingest (CLI wiring)', () => {
+  let tiny: ReturnType<typeof buildSources>;
+
+  beforeAll(() => {
+    tiny = buildSources('tiny', 1);
+  }, 300_000);
+
+  test('a success run through main() prints the single line with wall_ms', () => {
+    const dbPath = freshActivityPath();
+    const cap = capture();
+    let code = -1;
+    withEnv({ ACTIVITY_DB_PATH: dbPath, ACTIVITY_TIMEZONE: 'Asia/Singapore' }, () => {
+      code = main(backfillArgv(tiny.sources), cap.io);
+    });
+    expect(code).toBe(0);
+    expect(cap.outLines).toHaveLength(1);
+    expect(cap.outLines[0]).toMatch(/^import:success tools=\S+ window=\S+ events_seen=\d+ events_written=\d+ days=\S* wall_ms=\d+$/);
+    expect(cap.errLines).toEqual([]);
+    const runs = importRunRows(dbPath);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].status).toBe('success');
+    expect(runs[0].error).not.toBe(RECLASSIFY_RUN_MARKER);
+  });
+
+  test('an injected failure through main() prints the failed line without wall_ms', () => {
+    const dbPath = freshActivityPath();
+    const cap = capture();
+    let code = -1;
+    withEnv({ ACTIVITY_DB_PATH: dbPath, ACTIVITY_TIMEZONE: 'Asia/Singapore' }, () => {
+      code = main(backfillArgv(tiny.sources, ['--fail-after', '3']), cap.io);
+    });
+    expect(code).toBe(1);
+    expect(cap.outLines).toHaveLength(1);
+    expect(cap.outLines[0]).toMatch(/^import:failed tools=/);
+    expect(cap.outLines[0]).not.toContain('wall_ms');
+    expect(cap.errLines.join('\n')).toContain('backfill:failed run_id=');
+    expect(cap.errLines.join('\n')).toContain('ImportFailureInjectedError');
+    const runs = importRunRows(dbPath);
+    expect(runs).toHaveLength(1);
+    expect(runs[0].status).toBe('failed');
+  });
+});

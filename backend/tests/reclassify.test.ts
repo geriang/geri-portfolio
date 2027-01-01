@@ -799,3 +799,81 @@ describe('reclassify AC-5: the marker reaches no printed line, no run error, no 
     300_000,
   );
 });
+
+/* ------------------------------------------------------------------ *
+ * In-process ingest wiring: the CLI's own print paths execute inside the
+ * jest module registry (the AC-3 scale runs go through the npm script as
+ * child processes). Tiny fixture keeps the in-process churn minimal.
+ * ------------------------------------------------------------------ */
+
+describe('reclassify in-process ingest (CLI wiring)', () => {
+  const rulesV1File = writeJson(tmpRoot, 'wire-rules-v1.json', spanningRulesV1());
+  const rulesV2File = writeJson(tmpRoot, 'wire-rules-v2.json', spanningRulesV2());
+  let tiny: ReturnType<typeof buildSources>;
+
+  beforeAll(() => {
+    tiny = buildSources('wire-tiny', 1);
+  }, 300_000);
+
+  test('--tool without --db exits 2 naming the tool, before any config read', () => {
+    const cap = capture();
+    const dbPath = freshActivityPath();
+    let code = -1;
+    withEnv({ ACTIVITY_DB_PATH: dbPath, ACTIVITY_TIMEZONE: 'Asia/Singapore' }, () => {
+      code = main(['--tool', TOOLS[0], '--rules-config', rulesV2File], cap.io);
+    });
+    expect(code).toBe(2);
+    expect(cap.outLines).toEqual([]);
+    expect(cap.errLines.some((line) => line.includes(`--db <path> is required for --tool ${TOOLS[0]}`))).toBe(true);
+    expect(fs.existsSync(dbPath)).toBe(false);
+  });
+
+  test('a --db path that does not exist exits 2 naming the path', () => {
+    const cap = capture();
+    const dbPath = freshActivityPath();
+    const missing = path.join(tmpRoot, 'never', 'absent.db');
+    let code = -1;
+    withEnv({ ACTIVITY_DB_PATH: dbPath, ACTIVITY_TIMEZONE: 'Asia/Singapore' }, () => {
+      code = main(['--tool', TOOLS[0], '--db', missing, '--rules-config', rulesV2File], cap.io);
+    });
+    expect(code).toBe(2);
+    expect(cap.errLines.some((line) => line.includes('--db path not found for'))).toBe(true);
+  });
+
+  test('a success run through main() prints the single line with wall_ms and the tagged run row', () => {
+    const dbPath = freshActivityPath();
+    expect(spawnBackfill(tiny.sources, dbPath, [], { TASK_RULES_CONFIG_PATH: rulesV1File }).code).toBe(0);
+    const cap = capture();
+    let code = -1;
+    withEnv({ ACTIVITY_DB_PATH: dbPath, ACTIVITY_TIMEZONE: 'Asia/Singapore' }, () => {
+      code = main(reclassifyArgv(tiny.sources, ['--rules-config', rulesV2File]), cap.io);
+    });
+    expect(code).toBe(0);
+    expect(cap.outLines).toHaveLength(1);
+    expect(cap.outLines[0]).toMatch(/^import:success tools=\S+ window=\S+ events_seen=\d+ events_written=\d+ days=\S* wall_ms=\d+$/);
+    expect(cap.errLines).toEqual([]);
+    const runs = importRunRows(dbPath);
+    expect(runs[runs.length - 1].error).toBe(RECLASSIFY_RUN_MARKER);
+  });
+
+  test('an injected failure through main() prints the failed line and the prefixed run error', () => {
+    const dbPath = freshActivityPath();
+    expect(spawnBackfill(tiny.sources, dbPath, [], { TASK_RULES_CONFIG_PATH: rulesV1File }).code).toBe(0);
+    const cap = capture();
+    let code = -1;
+    withEnv({ ACTIVITY_DB_PATH: dbPath, ACTIVITY_TIMEZONE: 'Asia/Singapore' }, () => {
+      code = main(
+        reclassifyArgv(tiny.sources, ['--rules-config', rulesV2File, '--fail-after', '3']),
+        cap.io,
+      );
+    });
+    expect(code).toBe(1);
+    expect(cap.outLines).toHaveLength(1);
+    expect(cap.outLines[0]).toMatch(/^import:failed tools=/);
+    expect(cap.outLines[0]).not.toContain('wall_ms');
+    expect(cap.errLines.join('\n')).toContain('reclassify:failed run_id=');
+    const runs = importRunRows(dbPath);
+    expect(runs[runs.length - 1].status).toBe('failed');
+    expect(runs[runs.length - 1].error ?? '').toContain('reclassify: ');
+  });
+});
