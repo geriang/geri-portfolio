@@ -45,6 +45,11 @@ services:
       - ${OPENCODE_DATA_DIR_HOST}:/tool-data/opencode:ro
       - ${AGENT_TOOL_DATA_DIR_HOST}:/tool-data/agent:ro
       - chat-tool-data:/tool-data/chat:ro
+      # US-21: the verified activity.db copies go to a host directory OUTSIDE
+      # the activity-data volume, at the fixed contract mount the backup step
+      # writes (read-write by design; the source is a required variable, so
+      # compose refuses to start an importer run until the owner names it).
+      - ${ACTIVITY_BACKUP_DIR_HOST}:/backup
 volumes:
   activity-data:
     name: activity-data

@@ -133,6 +133,90 @@ daily import and follow the same single-writer discipline (ADR-7 Concurrency).
   reclassify exit 1 with one line naming the config file and the failure
   kind — before it opens `activity.db`, so a refused run changes nothing.
 
+## Activity database backups (US-21)
+
+After every **successful import** run the importer writes exactly one verified
+copy of `activity.db` to a destination **outside** the `activity-data` volume,
+through SQLite's own online-backup route (the same `.backup` path the owner's
+host probes use) — never a raw file copy of a live WAL database. The copy is
+then opened read-only and has to answer the integrity check with `ok` before
+it counts. A reclassify run never backs up, and a failed import run touches
+no backup at all: the step runs only after the run has committed.
+
+- **Destination.** Two variables, one per side:
+  - `ACTIVITY_BACKUP_DIR_HOST` (compose side, **required**, in the git-ignored
+    `.env`): the host directory the copies land in, outside the volume. compose
+    mounts it into the importer at the fixed container path `/backup`, which is
+    where the step writes; unset, compose refuses to start an importer run.
+  - `ACTIVITY_BACKUP_DIR` (process side): the destination for
+    compose-independent runs and tests. It overrides nothing in compose — the
+    container's destination is the `/backup` mount, present exactly when the
+    host directory is mounted there. Unset and unmounted, the step is simply
+    not configured: no copy, and the summary line stays as it is today.
+- **Retention:** the seven newest copies the step created itself, named
+  `activity-<UTC date-time>-<run id>.db` (e.g.
+  `activity-20261127T160000Z-000042.db`) so the name order is the chronological
+  order. Anything older than the seventh is removed, oldest first, and only
+  among the step's own names — a file it did not create in that directory is
+  never deleted, listed for pruning, or counted, and the newest copy is never
+  removed while the count is at or below seven.
+- **A failed backup never fails an import.** The data is already committed on
+  the volume, so a run whose copy could not be written still exits 0 and says
+  so on its one summary line: ` backups_failed=<n>` beside
+  `backup_failure=ACTIVITY_BACKUP_DIR:<kind>`, where `<kind>` is one of
+  `destination_missing`, `destination_unwritable`, `integrity_failed` or
+  `backup_error`. That message names the destination variable and the kind
+  only — never a path, never the operating system's reason.
+- **Integrity check** — the check the copy was written and verified with, run
+  on the host against the owner's directory (`.env` variable, never a literal
+  path in this file):
+
+  ```sh
+  sqlite3 "$ACTIVITY_BACKUP_DIR_HOST"/<chosen>.db "PRAGMA integrity_check;"
+  ```
+
+  It prints `ok` for a verified copy.
+
+### Restoring a copy
+
+1. **Stop the importer.** The importer is on-demand and profile-gated (it is
+   never started by `docker compose up`); make sure no
+   `docker compose run --rm importer` is in flight — one writer per
+   `activity.db` (ADR-3/ADR-7).
+2. **Restore the chosen verified copy** over the live file and clear the WAL
+   sidecars, through the same image:
+
+   ```sh
+   docker compose run --rm importer \
+     sh -c 'cp /backup/<chosen>.db /data/activity.db && rm -f /data/activity.db-wal /data/activity.db-shm'
+   ```
+
+3. **Restart the api** so it drops its handle on the replaced file:
+
+   ```sh
+   docker compose restart api
+   ```
+
+4. **Verify** `GET /activity` — status and counts only, never values — and
+   then the run history (the `import_run` tail):
+
+   ```sh
+   curl -s "http://127.0.0.1:${API_PORT:-8080}/activity"
+   ```
+
+   ```sh
+   docker compose run --rm importer node -e \
+     "const D=require('better-sqlite3');const db=new D('/data/activity.db',{readonly:true});console.log(db.prepare('SELECT id, started_at, status FROM import_run ORDER BY id DESC LIMIT 5').all());db.close()"
+   ```
+
+   The served `GET /activity` per-day figures should equal the restored copy's
+   own per-day sums.
+
+**CI/dev hygiene:** the step is env-driven, so a shell that exports
+`ACTIVITY_BACKUP_DIR` during `npm test` lets the spawned importer runs in the
+suite write real (bounded, seven-max) copies into it. Success lines are
+unaffected; keep the variable unset when running the suite.
+
 ## Environment variables
 
 Every machine-specific value comes from `.env`; compose documents the
@@ -151,6 +235,8 @@ defaults.
 | `AGENT_TOOL_DATA_DIR_HOST` | importer mount | *required* | host directory holding the Agent-tool database (bind-mounted data dir) |
 | `AGENT_TOOL_DB_FILENAME` | importer `--db` | *required* | database filename inside the read-only mount |
 | `CHAT_TOOL_DATA_VOLUME` | top-level volume | *required* | name of the existing Chat-tool named volume |
+| `ACTIVITY_BACKUP_DIR_HOST` | importer mount | *required* | host directory **outside** the `activity-data` volume holding the verified `activity.db` copies; compose mounts it at the fixed container path `/backup` (US-21) |
+| `ACTIVITY_BACKUP_DIR` | the backup step, process side | *(unset → not configured)* | not a compose value: the destination override for compose-independent runs and tests; the compose importer needs none (US-21) |
 
 Tunnel variables (`ACTIVITY_TUNNEL_NAME`, `ACTIVITY_TUNNEL_HOSTNAME`,
 `ACTIVITY_TUNNEL_CREDENTIALS_FILE`) are not compose values — see below.
