@@ -19,7 +19,7 @@ The redesign adds a Logs page and a "Latest from Logs" strip of three cards. Bot
 - Cons: a new third-party dependency, account and secret; cost and lock-in; more moving parts for a team of one.
 
 ## Decision
-Option A. This release keeps the placeholder entries as static data in the front end (CMP-12) with no network request. When real entries are built, they are Markdown files in the repository read at build time, so an agent manages them through file edits and pull requests. The choice for the later release is recommended, not final: the later story confirms it, and a backend option is weighed again only if live publishing without a deploy becomes a requirement.
+Option A. This release keeps the placeholder entries as static data in the front end (CMP-12) with no network request. When real entries are built, they are Markdown files in the repository read at build time, so an agent manages them through file edits and pull requests. The owner confirmed this direction on 2027-01-01. A backend option is weighed again only if live publishing without a deploy becomes a requirement.
 
 ## Consequences
 - Positive: no new runtime resource, no new exposure, no new failure mode on the owner's machine; the placeholder shape already matches what the later feature needs (date, title, summary).
