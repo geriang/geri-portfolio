@@ -1,6 +1,6 @@
 # Backlog: AI Usage Activity Heatmap
 
-Status: draft
+Status: approved
 
 Note: third-party tool names other than opencode are aliased as Agent-tool and Chat-tool in this repository; the real names are kept in a git-ignored local file.
 
