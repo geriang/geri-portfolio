@@ -6,10 +6,16 @@ import { CHAT_TOOL, ChatToolAdapter } from './adapters/chatToolAdapter';
 import {
   DEFAULT_WINDOW_DAYS,
   ImportWindow,
+  ImportRunSummary,
   computeWindow,
   runImport,
   sanitizeRunError,
 } from './runImport';
+import {
+  BACKUP_DESTINATION_ENV,
+  BackupFailureKind,
+  runBackupStep,
+} from './backupActivityDb';
 
 /**
  * Import CLI (Composition Root): the ONLY file that wires adapter factories
@@ -162,6 +168,14 @@ export function summaryLine(summary: {
   rowsFolded?: number;
   tokensMissing?: number;
   usageSkipped?: number;
+  /**
+   * US-21: the numeric backup-failure counter, success-only and printed only
+   * when > 0 (one step per run, so today it is 0 or 1). The fixed message
+   * beside it names the destination VARIABLE and the failure KIND only —
+   * never a path, never a reason string (NFR-5).
+   */
+  backupsFailed?: number;
+  backupFailureKind?: BackupFailureKind;
 }): string {
   const line =
     `import:${summary.status} tools=${summary.tools.join(',')} ` +
@@ -206,29 +220,60 @@ export function summaryLine(summary: {
     (summary.tokensMissing ?? 0) > 0
       ? `${withFolded} tokens_missing=${summary.tokensMissing}`
       : withFolded;
-  return (summary.usageSkipped ?? 0) > 0
-    ? `${withMissing} usage_skipped=${summary.usageSkipped}`
-    : withMissing;
+  const withSkipped =
+    (summary.usageSkipped ?? 0) > 0
+      ? `${withMissing} usage_skipped=${summary.usageSkipped}`
+      : withMissing;
+  // US-21: the backup signal follows the same success-only, numbers-only
+  // contract and prints LAST, so every pre-US-21 line stays byte-identical
+  // (a run with no destination configured, or a healthy copy, carries
+  // neither token). The message names the destination variable and the kind
+  // enum only: a failed backup never fails the committed import (AC-4).
+  return (summary.backupsFailed ?? 0) > 0
+    ? `${withSkipped} backups_failed=${summary.backupsFailed} ` +
+        `backup_failure=${BACKUP_DESTINATION_ENV}:${summary.backupFailureKind}`
+    : withSkipped;
 }
 
+const defaultOut = (line: string): void => {
+  process.stdout.write(`${line}\n`);
+};
+
+const defaultErr = (line: string): void => {
+  process.stderr.write(`${line}\n`);
+};
+
 /**
- * Run one import. Side-effect-free except the io out/err calls and the
- * import run itself; returns the process exit code. `main()` is re-entrant:
- * the adapter registry is cleared and refilled on every call.
+ * Outcome of the shared argv core. `printed: true` means the core already
+ * emitted every line it was going to (the flag/config error arms and the
+ * failed-run arms print exactly what the merged `main()` prints); `printed:
+ * false` hands the committed success summary back so the caller can print
+ * the one stdout line itself.
  */
-export function main(argv: readonly string[], io: CliIo = {}): number {
-  const out = io.out ?? ((line: string) => process.stdout.write(`${line}\n`));
-  const err = io.err ?? ((line: string) => process.stderr.write(`${line}\n`));
+type CoreOutcome =
+  | { printed: true; exitCode: number }
+  | { printed: false; exitCode: number; summary: ImportRunSummary };
+
+/**
+ * The argv core, shared by `main()` and `mainWithBackup()` (one code path,
+ * zero behavior change): parse → validate → register the factory-built
+ * adapters → `runImport` → print. Only the success line's print is deferred
+ * to the caller, which is what lets the US-21 backup step run between the
+ * committed run and the single stdout line.
+ */
+function runArgvCore(argv: readonly string[], io: CliIo): CoreOutcome {
+  const out = io.out ?? defaultOut;
+  const err = io.err ?? defaultErr;
 
   const parsed = parseFlags(argv, err);
-  if (!parsed.ok) return parsed.exitCode;
+  if (!parsed.ok) return { printed: true, exitCode: parsed.exitCode };
   const { tools, dbs, windowDays, nowIso, failAfter } = parsed.flags;
 
   for (const tool of tools) {
     if (!(tool in ADAPTER_FACTORIES)) {
       err(`import:error unknown tool "${tool}"`);
       err(USAGE);
-      return 2;
+      return { printed: true, exitCode: 2 };
     }
   }
   for (const [index, tool] of tools.entries()) {
@@ -236,12 +281,12 @@ export function main(argv: readonly string[], io: CliIo = {}): number {
     if (dbPath === undefined) {
       err(`import:error --db <path> is required for --tool ${tool}`);
       err(USAGE);
-      return 2;
+      return { printed: true, exitCode: 2 };
     }
     if (!fs.existsSync(dbPath)) {
       err(`import:error --db path not found for --tool ${tool}: ${dbPath}`);
       err(USAGE);
-      return 2;
+      return { printed: true, exitCode: 2 };
     }
   }
 
@@ -250,7 +295,7 @@ export function main(argv: readonly string[], io: CliIo = {}): number {
     window = computeWindow(nowIso === undefined ? new Date() : new Date(nowIso), windowDays);
   } catch (flagErr) {
     err(`import:error ${(flagErr as Error).message}`);
-    return 1;
+    return { printed: true, exitCode: 1 };
   }
 
   // Composition Root wiring: clear then register the factory-built adapters
@@ -267,18 +312,83 @@ export function main(argv: readonly string[], io: CliIo = {}): number {
   } catch (runErr) {
     // Config-level failure before any run row (e.g. ACTIVITY_DB_PATH unset).
     err(`import:failed ${sanitizeRunError(runErr)}`);
-    return 1;
+    return { printed: true, exitCode: 1 };
   }
 
-  out(summaryLine(summary));
   if (summary.status === 'failed') {
-    // The sanitized error line goes to stderr, never stdout (AC-6).
+    // Exactly one stdout line, and the sanitized error line goes to stderr,
+    // never stdout (AC-6).
+    out(summaryLine(summary));
     err(`import:failed run_id=${summary.runId} ${summary.error ?? 'see import_run.error'}`);
-    return 1;
+    return { printed: true, exitCode: 1 };
   }
-  return 0;
+  return { printed: false, exitCode: 0, summary };
+}
+
+/**
+ * Run one import. Side-effect-free except the io out/err calls and the
+ * import run itself; returns the process exit code. `main()` is re-entrant:
+ * the adapter registry is cleared and refilled on every call. It never
+ * touches the US-21 backup step — that is `mainWithBackup`'s job.
+ */
+export function main(argv: readonly string[], io: CliIo = {}): number {
+  const core = runArgvCore(argv, io);
+  if (core.printed) {
+    return core.exitCode;
+  }
+  (io.out ?? defaultOut)(summaryLine(core.summary));
+  return core.exitCode;
+}
+
+/** The commit↔backup seam (the documented AC-4(i) fault-injection point). */
+export interface BackupSeams {
+  beforeBackup?: () => void;
+}
+
+/**
+ * US-21 entry layer: the merged argv core plus the verified-copy step. The
+ * step runs ONLY after `runImport` returned a success summary (so a failed
+ * run never reaches it) and BEFORE the one stdout line prints, so the numeric
+ * backup signal can ride that line. A backup failure never fails a committed
+ * import: the exit code stays the core's (0) and the line carries the counter
+ * plus `backup_failure=<destination variable>:<kind>` (AC-4).
+ *
+ * The step is the async half of the CLI, which is why the merged synchronous
+ * `main()` above stays exactly as merged: `better-sqlite3`'s `db.backup()` is
+ * asynchronous and the merged core is pinned synchronous.
+ */
+export async function mainWithBackup(
+  argv: readonly string[],
+  io: CliIo = {},
+  seams?: BackupSeams,
+): Promise<number> {
+  const core = runArgvCore(argv, io);
+  if (core.printed) {
+    return core.exitCode;
+  }
+  const { summary } = core;
+
+  let backupsFailed = 0;
+  let backupFailureKind: BackupFailureKind | undefined;
+  // On a committed run ACTIVITY_DB_PATH is necessarily set (runImport opened
+  // it); the empty fallback only keeps the argument total, and an unopenable
+  // path yields a backup_error outcome, never a throw.
+  const outcome = await runBackupStep({
+    activityDbPath: process.env.ACTIVITY_DB_PATH ?? '',
+    runId: summary.runId,
+    now: () => new Date(summary.finishedAt),
+    destinationDir: undefined,
+    beforeBackup: seams?.beforeBackup,
+  });
+  if (outcome !== undefined && !outcome.ok) {
+    backupsFailed = 1;
+    backupFailureKind = outcome.kind;
+  }
+
+  (io.out ?? defaultOut)(summaryLine({ ...summary, backupsFailed, backupFailureKind }));
+  return core.exitCode;
 }
 
 if (require.main === module) {
-  process.exit(main(process.argv.slice(2)));
+  void mainWithBackup(process.argv.slice(2)).then((code) => process.exit(code));
 }
