@@ -6,11 +6,11 @@ import axios from 'axios';
 const router = Router();
 
 // Hard‑coded starter prompts for this phase
-const starterPrompts = [
-  'Explain the portfolio summary.',
-  'List the top three projects.',
-  'Describe the design philosophy.',
-  'Give a brief intro about the author.',
+export const starterPrompts = [
+  'What is the Traverser site about?',
+  'What can I find in the Traverser logs?',
+  'How is AI used on the Traverser site?',
+  'Which open-source AI topics does Traverser cover?',
 ];
 
 // Helper to build system prompt (simplified)

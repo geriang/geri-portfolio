@@ -1,7 +1,7 @@
 import request from 'supertest';
 import express from 'express';
 import cors from 'cors';
-import chatRouter from '../src/routes/chat';
+import chatRouter, { starterPrompts } from '../src/routes/chat';
 import { concurrencyLimit } from '../src/middleware/concurrency';
 
 // Helper to create an app instance for testing
@@ -38,7 +38,7 @@ describe('POST /chat endpoint', () => {
 
   test('caches starter prompt responses under 100ms', async () => {
     const app = createApp();
-    const starter = 'Explain the portfolio summary.';
+    const starter = starterPrompts[0];
     const startTime = Date.now();
     const first = await request(app).post('/chat').send({ prompt: starter });
     const firstDuration = Date.now() - startTime;
@@ -50,5 +50,30 @@ describe('POST /chat endpoint', () => {
     expect(second.status).toBe(200);
     // Expect second call to be fast (under 100ms)
     expect(secondDuration).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('starter prompts', () => {
+  const forbidden = ['resume', 'portfolio', 'technical skill', 'framework', 'alex', 'morgan'];
+
+  it('has four prompts', () => {
+    expect(starterPrompts.length).toBe(4);
+  });
+
+  it('refers to the Traverser site or its topics', () => {
+    for (const prompt of starterPrompts) {
+      expect(typeof prompt).toBe('string');
+      expect(prompt.length).toBeGreaterThan(0);
+      expect(prompt).toMatch(/traverser|about|logs|ai usage|open-source ai/i);
+    }
+  });
+
+  it('contains no forbidden words', () => {
+    for (const prompt of starterPrompts) {
+      const lower = prompt.toLowerCase();
+      for (const word of forbidden) {
+        expect(lower).not.toContain(word);
+      }
+    }
   });
 });
