@@ -3,6 +3,8 @@ import path from 'path';
 import Database from 'better-sqlite3';
 import { AGENT_TOOL } from '../../src/import/adapters/agentToolAdapter';
 import { OPENCODE_TOOL } from '../../src/import/adapters/opencodeAdapter';
+import { CHAT_TOOL } from '../../src/import/adapters/chatToolAdapter';
+import { writeChatToolFixture } from './chatToolDb';
 import {
   TaskRule,
   TaskRulesConfig,
@@ -553,12 +555,131 @@ export function writeSpanningAgentToolFixture(options: SpanningFixtureOptions): 
 }
 
 /* ------------------------------------------------------------------ *
+ * The Chat-tool-shaped source database (self-contained minimal DDL,
+ * written into the US-18 fixture builder's own chat_message shape).
+ * ------------------------------------------------------------------ */
+
+/** Chat-tool token figures: pure functions of (dayIndex, rowIndex). */
+function chatTokens(figure: { dayIndex: number; rowIndex: number }): {
+  input: number;
+  output: number;
+} {
+  return {
+    input: (figure.dayIndex * 11 + figure.rowIndex * 13) % 350,
+    output: (figure.dayIndex * 19 + figure.rowIndex * 13) % 220,
+  };
+}
+
+/**
+ * The third spanning source shape (US-15 registry × US-18 adapter): the
+ * per-message chat_message table as the US-18 Chat-tool fixture builder
+ * writes it (full inventory columns, the affinity-less bait columns),
+ * holding THIS generator's rows. The builder's canonical rows belong to the
+ * US-18 canonical window and are replaced wholesale, so every stored row
+ * and every expected total come from the same generatedRows arithmetic —
+ * never a hand-copied number.
+ *
+ * Row-shape decisions keeping every registry-relative assertion exact:
+ *  - every row carries a NATURAL id (the adapter's natural-bypass), so no
+ *    fold and a stable (tool, source_id) across re-reads — the aged-row
+ *    set-difference re-yields every row unchanged;
+ *  - created_at is whole epoch milliseconds physically written as INTEGER
+ *    (BigInt), so toInstantParts stores the exact toISOString() text shape
+ *    with no truncated/rescaled flag, and the window set-difference
+ *    compares stable text;
+ *  - usage is a plain JSON object on EVERY row (the first chain key of each
+ *    side; user rows carry the usable zero pair) — no row is absent,
+ *    malformed or brace-baited, so the Chat-tool contributes 0 to every
+ *    success-only summary suffix (tokens_missing / usage_skipped /
+ *    model_fallbacks / instant flags / rows_folded stay empty);
+ *  - role is exactly 'user' (prompt 1) or 'assistant' (prompt 0), and the
+ *    plain model name is stored as given.
+ * The marker bait lives only in the never-selected content columns
+ * (content/output/status_history/error/context_summary/meta).
+ */
+export function writeSpanningChatToolFixture(options: SpanningFixtureOptions): SpanningFixtureInfo {
+  const marker = options.marker ?? SPANNING_FIXTURE_MARKER;
+  const rowsPer = options.rowsPerSessionPerDay ?? 2;
+  const fileName = options.fileName ?? 'span-chat-tool.db';
+  const { rows, totalsByDay, oldDays } = generatedRows(
+    'cu',
+    rowsPer,
+    (rowIndex) => rowIndex % 2 === 1, // user rows prompt; assistant rows carry the tokens
+    chatTokens,
+    (figure) => (figure.rowIndex % 2 === 1 ? 1 : 0),
+  );
+
+  // The table comes from the US-18 builder itself (inventory DDL and the
+  // WAL-mode creation included); its canonical rows are removed below.
+  const base = writeChatToolFixture({ dir: options.dir, fileName, marker, usageCount: 0 });
+  const dbPath = base.dbPath;
+  base.close();
+
+  const db = new Database(dbPath);
+  try {
+    db.pragma('journal_mode = DELETE'); // sibling parity: no live -wal here
+    db.exec('DELETE FROM chat_message');
+    const insert = db.prepare(
+      `INSERT INTO chat_message (
+         id, chat_id, user_id, role, parent_id, content, output, model_id,
+         files, sources, embeds, done, status_history, error, usage,
+         created_at, updated_at, context_summary, meta
+       ) VALUES (
+         @id, @chatId, @userId, @role, NULL, @content, @output, @modelId,
+         NULL, NULL, NULL, 1, @statusHistory, @error, @usage,
+         @created, @updated, @contextSummary, @meta
+       )`,
+    );
+    const writeAll = db.transaction(() => {
+      for (const row of rows) {
+        const def = SPANNING_SESSIONS[row.sessionIndex];
+        insert.run({
+          id: row.id,
+          chatId: spanningSessionId(row.sessionIndex),
+          userId: 'usr_fixture_generated',
+          role: row.isUser ? 'user' : 'assistant',
+          content: composeText(marker, `${row.id}-content`),
+          output: composeText(marker, `${row.id}-output`),
+          modelId: def.model,
+          statusHistory: composeText(marker, `${row.id}-status`),
+          error: composeText(marker, `${row.id}-error`),
+          usage: JSON.stringify({
+            prompt_tokens: row.inputTokens,
+            completion_tokens: row.outputTokens,
+          }),
+          // INTEGER epoch millis: the Chat-tool's only instant role, stored
+          // verbatim in the toISOString() text shape the set-difference uses.
+          created: BigInt(row.instantMs),
+          updated: null, // volatile column: no adapter role reads it
+          contextSummary: composeText(marker, `${row.id}-summary`),
+          meta: JSON.stringify({ note: composeText(marker, `${row.id}-meta`) }),
+        });
+      }
+    });
+    writeAll();
+  } finally {
+    db.close();
+  }
+
+  return {
+    tool: CHAT_TOOL,
+    dbPath,
+    marker,
+    rowsWritten: rows.length,
+    totalsByDay,
+    inWindowDays: sortedDayKeys(totalsByDay),
+    oldDays,
+  };
+}
+
+/* ------------------------------------------------------------------ *
  * Registry-driven build: one source shape per registered adapter.
  * ------------------------------------------------------------------ */
 
 const SPANNING_BUILDERS: Record<string, SpanningBuilder> = {
   [OPENCODE_TOOL]: writeSpanningOpencodeFixture,
   [AGENT_TOOL]: writeSpanningAgentToolFixture,
+  [CHAT_TOOL]: writeSpanningChatToolFixture,
 };
 
 /**
