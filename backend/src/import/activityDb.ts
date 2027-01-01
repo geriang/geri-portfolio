@@ -16,6 +16,9 @@ export interface UpsertResult {
   written: number;
 }
 
+/** US-15: which DO UPDATE arm upsertUsageEvents uses (ADR-7). */
+export type ConflictUpdate = 'full' | 'taskTypeOnly';
+
 /** Schema DDL — matches the architecture data model column-for-column. */
 export const ACTIVITY_SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS usage_event (
@@ -75,12 +78,13 @@ export function initActivitySchema(db: Database.Database): void {
  * Insert or update events in a single transaction on UNIQUE(tool, source_id).
  * written counts inserted + updated rows (US-3's import_run counters).
  * Any error rolls the whole call's transaction back.
+ *
+ * US-15 (ADR-7): `conflictUpdate` picks the DO UPDATE arm. The default
+ * 'full' keeps the merged daily-import statement byte-for-byte; the
+ * 'taskTypeOnly' arm is reclassify's bounded re-import — same INSERT column
+ * list, same single transaction, only the conflict-update set differs.
  */
-export function upsertUsageEvents(
-  db: Database.Database,
-  events: readonly UsageEvent[],
-): UpsertResult {
-  const insert = db.prepare(`
+const UPSERT_FULL = `
     INSERT INTO usage_event (
       tool, source_id, occurred_at_utc, day_local,
       input_tokens, output_tokens, prompt_count, model, task_type
@@ -96,7 +100,32 @@ export function upsertUsageEvents(
       prompt_count    = excluded.prompt_count,
       model           = excluded.model,
       task_type       = excluded.task_type
-  `);
+  `;
+
+/**
+ * US-15 (ADR-7) settled conflict-update statement: only task_type appears in
+ * the DO UPDATE arm — token counts, prompt counts, ids, instants and
+ * day_local keep their stored values. No other column may join this arm.
+ */
+const UPSERT_TASK_TYPE_ONLY = `
+    INSERT INTO usage_event (
+      tool, source_id, occurred_at_utc, day_local,
+      input_tokens, output_tokens, prompt_count, model, task_type
+    ) VALUES (
+      @tool, @sourceId, @occurredAtUtc, @dayLocal,
+      @inputTokens, @outputTokens, @promptCount, @model, @taskType
+    )
+    ON CONFLICT(tool, source_id) DO UPDATE SET task_type = excluded.task_type
+  `;
+
+export function upsertUsageEvents(
+  db: Database.Database,
+  events: readonly UsageEvent[],
+  conflictUpdate: ConflictUpdate = 'full',
+): UpsertResult {
+  const insert = db.prepare(
+    conflictUpdate === 'taskTypeOnly' ? UPSERT_TASK_TYPE_ONLY : UPSERT_FULL,
+  );
   const run = db.transaction((rows: readonly UsageEvent[]) => {
     let written = 0;
     for (const event of rows) {
