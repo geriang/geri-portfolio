@@ -579,3 +579,276 @@ describe('the prompts measure reads from the user-role rows (AC-4)', () => {
   });
 });
 
+/* ------------------------------------------------------------------ *
+ * AC-2: token-less row tolerates, malformed row skips, whole column
+ * fails closed; the all-NULL column does not.
+ * ------------------------------------------------------------------ */
+
+describe('missing tokens tolerate, malformed usage skips, a broken column fails closed (AC-2)', () => {
+  const activity = freshActivityPath();
+  const adapter = chatAdapterFor(fixture.dbPath);
+  const summary = runImport({
+    adapters: [adapter],
+    activityDbPath: activity,
+    window: WINDOW,
+    rulesConfig: config,
+    now: NOW,
+  });
+  const rows = readEvents(activity);
+
+  test('the token-less row yields prompt-only 0/0 and is tallied, never silently skipped', () => {
+    const row = rows.find((event) => event.source_id === 'msg_missing_note');
+    expect({
+      input_tokens: row?.input_tokens,
+      output_tokens: row?.output_tokens,
+      prompt_count: row?.prompt_count,
+      task_type: row?.task_type,
+    }).toEqual({ input_tokens: 0, output_tokens: 0, prompt_count: 1, task_type: 'Uncategorised' });
+    expect(adapter.tokenMissingCount).toBe(fixture.expectedTokenMissing);
+    expect(summary.tokensMissing).toBe(4);
+    // The named four are all present in the stored rows.
+    for (const id of ['msg_oa_user', 'msg_ol_user', 'msg_missing_note', GROW_FACT.sourceId]) {
+      expect(rows.map((event) => event.source_id)).toContain(id);
+    }
+  });
+
+  test('the malformed-usage row is skipped with the numeric tally while the run continues', () => {
+    expect(rows.map((event) => event.source_id)).not.toContain('msg_bad_usage');
+    expect(adapter.usageSkippedCount).toBe(1);
+    expect(summary.usageSkipped).toBe(1);
+    expect(summary.status).toBe('success');
+    expect(summary.eventsWritten).toBe(fixture.expectedEvents);
+    // The run continued: the rows after msg_bad_usage are all there.
+    expect(rows.map((event) => event.source_id)).toContain(CHAT_FACTS.msg_dup_c.sourceId);
+  });
+
+  test('the whole-column unusable variant fails the run closed: 0 written, non-zero exit', () => {
+    const unusable = writeChatToolFixture({
+      dir: path.join(tmpRoot, 'ac2-unusable'),
+      allUsageUnusable: true,
+    });
+    const failed = freshActivityPath();
+    const run = runChat(failed, unusable.dbPath);
+    expect(run.status).toBe('failed');
+    expect(run.eventsWritten).toBe(0);
+    expect(readEvents(failed)).toHaveLength(0);
+
+    const errors = storedErrors(failed);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('ChatToolAdapterError');
+    expect(errors[0]).toContain('chat_message');
+    expect(errors[0]).toContain('usage');
+    expect(errors[0]).toMatch(/of \d+ rows/);
+    expect(errors[0]).toContain('string(len');
+    expect(errors[0]).not.toContain(unusable.marker);
+
+    // The exit-code half: main() returns non-zero, stderr stays content-free.
+    const mainRun = runMain(freshActivityPath(), [
+      '--tool',
+      CHAT_TOOL,
+      '--db',
+      unusable.dbPath,
+      '--now',
+      '2026-11-28T00:00:00Z',
+      '--window-days',
+      '4',
+    ]);
+    expect(mainRun.code).not.toBe(0);
+    expect(mainRun.out).toHaveLength(1);
+    expect(mainRun.out[0]).toMatch(/^import:failed tools=chat-tool /);
+    expect(mainRun.err.join('\n')).toContain('ChatToolAdapterError');
+    expect(mainRun.err.join('\n')).not.toContain(unusable.marker);
+    unusable.close();
+  });
+
+  test('the all-NULL column variant succeeds — NULL is a legitimate shape', () => {
+    const allNull = writeChatToolFixture({
+      dir: path.join(tmpRoot, 'ac2-allnull'),
+      allUsageNull: true,
+    });
+    const activity2 = freshActivityPath();
+    const run = runChat(activity2, allNull.dbPath);
+    expect(run.status).toBe('success');
+    expect(run.eventsWritten).toBe(allNull.expectedEvents);
+    expect(run.tokensMissing).toBe(allNull.expectedTokenMissing);
+    expect(run.usageSkipped).toBe(0);
+    expect(storedErrors(activity2)).toEqual([]);
+    allNull.close();
+  });
+
+  test('the CLI prints the numeric tallies on the line, values-free', () => {
+    const mainRun = runMain(freshActivityPath(), [
+      '--tool',
+      CHAT_TOOL,
+      '--db',
+      fixture.dbPath,
+      '--now',
+      '2026-11-28T00:00:00Z',
+      '--window-days',
+      '4',
+    ]);
+    expect(mainRun.code).toBe(0);
+    expect(mainRun.out[0]).toMatch(/ tokens_missing=4 usage_skipped=1$/);
+    expect(mainRun.out.join('\n')).not.toContain(CHAT_FIXTURE_MARKER);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * AC-3: every stored task_type is the classifier's own fallback, and
+ * no candidate names a folder/tag/meta column.
+ * ------------------------------------------------------------------ */
+
+describe('every Chat-tool event is honestly Uncategorised and folder/tag stay unread (AC-3)', () => {
+  const activity = freshActivityPath();
+  runChat(activity, fixture.dbPath);
+
+  test('every stored task_type is Uncategorised — supplied by the classifier, not the adapter', () => {
+    const rows = readEvents(activity);
+    expect(rows.length).toBe(fixture.expectedEvents);
+    for (const row of rows) {
+      expect(row.task_type).toBe('Uncategorised');
+    }
+    // The adapter record itself carries no task value at all.
+    const records = chatAdapterFor(fixture.dbPath).readEvents(WINDOW.sinceUtc, WINDOW.untilUtc);
+    for (const record of records) {
+      expect('taskType' in record).toBe(false);
+      expect(record.metadata).toEqual({});
+    }
+  });
+
+  test('no candidate string names a folder, tag or meta column (the review check, automated)', () => {
+    const names = [
+      ...MESSAGE_TABLE_CANDIDATES,
+      ...Object.values(CHAT_COLUMN_CANDIDATES).flat(),
+    ];
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      const lower = name.toLowerCase();
+      expect(lower).not.toContain('folder');
+      expect(lower).not.toContain('tag');
+      expect(lower).not.toContain('meta');
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * AC-5: idempotency — re-run, overlap, growing row, uniqueness pins.
+ * ------------------------------------------------------------------ */
+
+describe('re-runs and overlapping windows change nothing (AC-5)', () => {
+  function snapshot(activityPath: string) {
+    const db = openActivityDb({ path: activityPath, readonly: true });
+    try {
+      const count = (db.prepare('SELECT COUNT(*) AS c FROM usage_event').get() as { c: number }).c;
+      const totals = db
+        .prepare(
+          `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output,
+                  SUM(prompt_count) AS prompts
+           FROM usage_event GROUP BY day_local ORDER BY day_local`,
+        )
+        .all();
+      const pairs = (
+        db
+          .prepare(
+            `SELECT COUNT(*) AS total,
+                    COUNT(DISTINCT tool || source_id) AS distinct_pairs
+             FROM usage_event`,
+          )
+          .get() as { total: number; distinct_pairs: number }
+      );
+      return { count, totals, pairs };
+    } finally {
+      db.close();
+    }
+  }
+
+  /** A private build so the growing-row mutation cannot disturb the others. */
+  function growFixture(name: string): ChatFixtureInfo {
+    return writeChatToolFixture({ dir: path.join(tmpRoot, name) });
+  }
+
+  test('the same window twice keeps COUNT(*) and every per-day SUM at delta 0', () => {
+    const source = growFixture('ac5-same');
+    const activity = freshActivityPath();
+    runChat(activity, source.dbPath);
+    const before = snapshot(activity);
+    const again = runChat(activity, source.dbPath);
+    expect(again.status).toBe('success');
+    expect(snapshot(activity)).toEqual(before);
+    expect(again.eventsSeen).toBe(again.eventsWritten);
+    source.close();
+  });
+
+  test('an overlapping shifted window changes COUNT(*) and every SUM by 0', () => {
+    const source = growFixture('ac5-overlap');
+    const activity = freshActivityPath();
+    runChat(activity, source.dbPath);
+    const before = snapshot(activity);
+    const shifted = runChat(activity, source.dbPath, {
+      sinceUtc: '2026-11-23T00:00:00Z',
+      untilUtc: '2026-11-27T00:00:00Z',
+    });
+    expect(shifted.status).toBe('success');
+    expect(snapshot(activity)).toEqual(before);
+    // The derived ids stay stable across re-reads of unchanged rows.
+    const again = runChat(activity, source.dbPath, {
+      sinceUtc: '2026-11-25T00:00:00Z',
+      untilUtc: '2026-11-28T00:00:00Z',
+    });
+    expect(again.status).toBe('success');
+    expect(snapshot(activity)).toEqual(before);
+    source.close();
+  });
+
+  test('the growing row keeps its derived id and updates in place', () => {
+    const source = growFixture('ac5-grow');
+    const activity = freshActivityPath();
+    runChat(activity, source.dbPath);
+    const before = readEvents(activity).find((row) => row.source_id === GROW_FACT.sourceId);
+    expect(before).toBeDefined();
+    expect({ i: before?.input_tokens, o: before?.output_tokens }).toEqual({ i: 0, o: 0 });
+
+    // Fill the usage on the SOURCE between runs (assistant rows gain usage
+    // when the generation completes) — the volatile values stay out of the id.
+    const writer = new Database(source.dbPath);
+    try {
+      const info = writer
+        .prepare('UPDATE chat_message SET usage = ? WHERE id IS NULL AND chat_id = ?')
+        .run(GROWN_USAGE_TEXT, GROW_FACT.chatId);
+      expect(info.changes).toBe(1);
+    } finally {
+      writer.close();
+    }
+
+    const after = runChat(activity, source.dbPath);
+    expect(after.status).toBe('success');
+    const grown = readEvents(activity).find((row) => row.source_id === GROW_FACT.sourceId);
+    expect({ i: grown?.input_tokens, o: grown?.output_tokens, p: grown?.prompt_count }).toEqual({
+      i: 999,
+      o: 99,
+      p: 0,
+    });
+    // COUNT(*) unchanged: the row updated in place under the SAME derived id.
+    const db = openActivityDb({ path: activity, readonly: true });
+    try {
+      const count = (db.prepare('SELECT COUNT(*) AS c FROM usage_event').get() as { c: number }).c;
+      expect(count).toBe(fixture.expectedEvents);
+    } finally {
+      db.close();
+    }
+    source.close();
+  });
+
+  test('post-run UNIQUE(tool, source_id) holds and seen equals written', () => {
+    const source = growFixture('ac5-unique');
+    const activity = freshActivityPath();
+    const run = runChat(activity, source.dbPath);
+    expect(run.status).toBe('success');
+    const snap = snapshot(activity);
+    expect(snap.pairs.total).toBe(snap.pairs.distinct_pairs);
+    expect(snap.count).toBe(fixture.expectedEvents);
+    expect(run.eventsSeen).toBe(run.eventsWritten);
+    source.close();
+  });
+});
+
