@@ -109,12 +109,14 @@
 <tr><td>3</td><td>Nav becomes Home, About, Logs</td><td><code>NAV</code> in <code>src/data/content.ts</code>. Layout reads it, so no layout change</td></tr>
 <tr><td>4</td><td>New page /about (v2-1, v2-2)</td><td>New <code>src/app/about/page.tsx</code> using <code>Layout</code>. Side column is sticky from lg up; single column below. Setup list is real content, the rest is placeholder</td></tr>
 <tr><td>5</td><td>New page /logs: title, breadcrumb, placeholder box (v1)</td><td>New <code>src/app/logs/page.tsx</code> using <code>Layout</code> and <code>PageTitle</code></td></tr>
-<tr><td>6</td><td>Remove /skill, /framework, /resume, /portfolio</td><td>Delete the four folders with their tests. Remove them from <code>ChatButtonAllPages.test.tsx</code>. Drop unused data in <code>content.ts</code> and unused components (<code>SkillGlyph</code>, <code>ProjectCard</code>, <code>Reveal</code> only if nothing else uses them)</td></tr>
+<tr><td>6</td><td>Remove /skill, /framework, /resume, /portfolio</td><td>Decided by the owner: delete the code, no redirects. Delete the four folders with their tests. Remove them from <code>ChatButtonAllPages.test.tsx</code>. Drop unused data in <code>content.ts</code> and unused components (<code>SkillGlyph</code>, <code>ProjectCard</code>, <code>Reveal</code> only if nothing else uses them)</td></tr>
+<tr><td>7</td><td>Home hero wording (v2-0): name line "Traverser", pronunciation and definition line, lead-in "Traversing" with typed words, one-line note</td><td><code>SITE</code> in <code>src/data/content.ts</code> (<code>name</code>, <code>roleLead</code>, <code>roles</code>, <code>note</code>) and the hero block in <code>src/app/page.tsx</code> (add the definition line). Keep <code>Typed</code> as is</td></tr>
 </table>
 <p><b>Do not change:</b> the Home hero and the AI usage activity section (<code>src/components/activity/</code>), the chat button and overlay, API calls, and anything under <code>docs/</code>.</p>
 <p><b>Constraints to know:</b> the app uses a static export (<code>output: 'export'</code>), so server redirects for the old routes are not available; removed routes simply return not found. The future Logs sub menu (yellow dashed outline) is <b>not</b> built now, but keep the nav data shaped so children can be added later (for example an optional <code>children</code> array on a nav item).</p>
 <p><b>Done when:</b> <code>npm test</code> and lint pass in <code>frontend/</code>; the nav shows only Home, About, Logs at desktop and phone widths; no green remains; /about and /logs render; Playwright screenshots of /, /about, /logs at 1280 px and 360 px match this file. Add a "Backend impact" line to the PR (expected: none).</p>
-<p><b>Still undecided (ask the owner, do not guess):</b> see "v2 open questions" at the end of v2.</p>
+<p><b>Copy rules:</b> lines marked [DRAFT] are proposed wording from the owner interview. Use them as written and keep the [DRAFT] marker out of the shipped page. The real name of the owner must not appear anywhere; the site name is Traverser. Keep the LinkedIn and GitHub links from the existing site data. The hero definition is a paraphrase, with no dictionary named.</p>
+<p><b>Still undecided (ask the owner, do not guess):</b> see "v2 decisions" at the end of v2.</p>
 </section>
 <div class="ver v0" id="v0"><div class="vhead"><span class="vtag">baseline</span><h2>Baseline: current site</h2><p>Frontend as built today, live-site style with green accent. Kept for comparison.</p></div>
 
@@ -337,7 +339,7 @@
   <p class="meta">Same page title and breadcrumb pattern as the other inner pages. Content is not decided yet.</p>
   <div class="site desktop">
     <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span>Home</span><span class="on">Logs</span></div></div></div>
-    <div class="ptitle"><div class="wrap"><h1>Logs</h1><p>Short description of what Logs contains.</p></div></div>
+    <div class="ptitle"><div class="wrap"><h1>Logs</h1><p>Notes, experiments and findings from running AI locally. [DRAFT]</p></div></div>
     <div class="crumb"><div class="wrap"><span>Home</span><i>/</i><span>Logs</span></div></div>
     <div class="body"><div class="wrap"><div class="placeholder">Logs content to be defined</div></div></div>
   </div>
@@ -386,28 +388,45 @@
 </section>
 
 <section class="frame">
+  <h2>v2-0. Home hero, desktop (new wording)</h2>
+  <p class="meta">Only the hero text changes. Everything below the hero (AI usage activity) is unchanged from v1. The typed words keep the existing typing effect.</p>
+  <div class="site desktop">
+    <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span class="on">Home</span><span>About</span><span>Logs</span></div></div></div>
+    <div class="hero" style="min-height:360px"><div class="wrap">
+      <h1>Traverser</h1>
+      <p style="margin:4px 0 0;font:400 16px 'Roboto',sans-serif;color:var(--muted)">/trəˈvəːsə/ &middot; noun &middot; one who travels across, over or through something</p>
+      <p class="role">Traversing <span class="typed">local models|</span></p>
+      <p class="note2">Notes and experiments on running open-source AI. [DRAFT]</p>
+      <div class="icons"><span class="icon">in</span><span class="icon">GH</span></div>
+      <p class="note" style="margin-top:14px">Typed words cycle through: local models, agentic workflows, open source, ideas. [DRAFT]</p>
+    </div></div>
+    <div class="note" style="padding:12px 16px;background:var(--page)">Below: AI usage activity section, unchanged.</div>
+  </div>
+</section>
+
+<section class="frame">
   <h2>v2-1. About, desktop</h2>
   <p class="meta">Route /about. Reading column on the left, sticky side column on the right (bio, links, setup). Bracketed text is a placeholder.</p>
   <div class="site desktop">
     <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span>Home</span><span class="on">About</span><span>Logs</span></div></div></div>
-    <div class="ptitle" style="padding:80px 0 40px"><div class="wrap" style="text-align:left"><h1>About</h1><p style="margin:8px 0 0;max-width:640px">[One line on what this site is: notes and experiments on running AI locally.]</p></div></div>
+    <div class="ptitle" style="padding:80px 0 40px"><div class="wrap" style="text-align:left"><h1>About</h1><p style="margin:8px 0 0;max-width:640px">Notes, experiments and findings from running open-source AI on my own machine. [DRAFT]</p></div></div>
     <div class="body" style="padding-top:8px"><div class="wrap"><div class="about">
       <article>
         <div class="eyebrow">Why this site exists</div>
-        <p class="prose">[Two or three short paragraphs in first person. Why run models locally, why write it down, what you hope a reader gets from it.]</p>
+        <p class="prose">I believe we don't need frontier models for everything. The big labs push the edge of what AI can do, and I follow that closely. But I'm more interested in what open-source models can do when the benefit is data privacy, and in learning by building real applications on top of them. This site is where I write down what I try and what I find. [DRAFT, edit in your voice]</p>
         <div class="eyebrow" style="margin-top:32px">What I'm exploring</div>
         <ul class="topics">
-          <li><b>Agentic software development</b><span>[Current question, one line]</span></li>
-          <li><b>Local open-source models</b><span>[Current question, one line]</span></li>
-          <li><b>Agentic workflows in general</b><span>[Current question, one line]</span></li>
-          <li><b>How models differ</b><span>[e.g. giving different models a personality test and comparing answers]</span></li>
+          <li><b>Agentic software development</b><span>Where do agents help or get in the way when building software? [DRAFT]</span></li>
+          <li><b>Local open-source models</b><span>Which tasks can a local model handle well enough to replace a hosted one? [DRAFT]</span></li>
+          <li><b>Agentic workflows in general</b><span>What makes a good agentic workflow, beyond coding? [DRAFT]</span></li>
+          <li><b>How models differ</b><span>Same prompt, different models: how do they answer, for example, a Myers-Briggs personality test? [DRAFT]</span></li>
         </ul>
         <div class="eyebrow" style="margin-top:32px">How I work</div>
-        <p class="prose">[Two or three sentences on method: how you test, what you record, what you don't claim.]</p>
+        <p class="prose">I give different models the same prompts and compare what comes back. I write up findings in Logs as I go. These are observations, not benchmarks. This site is itself built and maintained through an agentic coding workflow. [DRAFT]</p>
         <p class="latest">Latest from Logs: <span class="lnk">[Entry title]</span> &middot; <span class="lnk">[Entry title]</span> &middot; <span class="lnk">All logs &rarr;</span></p>
       </article>
       <aside class="side">
-        <div class="sbox"><h3>Who's behind it</h3><p>[Name, role, location. Two sentences.]</p>
+        <div class="sbox"><h3>Who's behind it</h3><p><b style="color:#fff">Traverser</b>: one who travels across or through something. I've moved across psychology, business and technology, and now move across models, tools and ideas. [DRAFT]</p>
           <div class="icons" style="margin-top:12px"><span class="icon">in</span><span class="icon">GH</span></div></div>
         <div class="sbox"><h3>My setup</h3>
           <dl class="kv">
@@ -427,13 +446,13 @@
   <p class="meta">Single column. Side column content moves below the essay: bio first, then setup.</p>
   <div class="site phone">
     <div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Traverser</span><span class="burger">&#9776;</span></div></div>
-    <div class="ptitle" style="padding:60px 0 24px"><div class="wrap" style="text-align:left"><h1 style="font-size:30px">About</h1><p style="margin:8px 0 0">[One line on what this site is.]</p></div></div>
+    <div class="ptitle" style="padding:60px 0 24px"><div class="wrap" style="text-align:left"><h1 style="font-size:30px">About</h1><p style="margin:8px 0 0">Notes, experiments and findings from running open-source AI locally. [DRAFT]</p></div></div>
     <div class="body" style="padding-top:8px"><div class="wrap">
-      <div class="eyebrow">Why this site exists</div><p class="prose">[Short paragraphs.]</p>
+      <div class="eyebrow">Why this site exists</div><p class="prose">Open-source, privacy-first, learning by building. [Full text as on desktop]</p>
       <div class="eyebrow" style="margin-top:24px">What I'm exploring</div>
-      <ul class="topics"><li><b>Agentic software development</b><span>[One line]</span></li><li><b>Local open-source models</b><span>[One line]</span></li><li><b>Agentic workflows</b><span>[One line]</span></li><li><b>How models differ</b><span>[One line]</span></li></ul>
-      <div class="eyebrow" style="margin-top:24px">How I work</div><p class="prose">[Method.]</p>
-      <div class="sbox"><h3>Who's behind it</h3><p>[Bio.]</p><div class="icons" style="margin-top:12px"><span class="icon">in</span><span class="icon">GH</span></div></div>
+      <ul class="topics"><li><b>Agentic software development</b><span>[Same one-liner as desktop]</span></li><li><b>Local open-source models</b><span>[Same one-liner as desktop]</span></li><li><b>Agentic workflows</b><span>[Same one-liner as desktop]</span></li><li><b>How models differ</b><span>[Same one-liner as desktop]</span></li></ul>
+      <div class="eyebrow" style="margin-top:24px">How I work</div><p class="prose">[Same text as desktop]</p>
+      <div class="sbox"><h3>Who's behind it</h3><p><b style="color:#fff">Traverser</b>: one who travels across or through something. [Same text as desktop]</p><div class="icons" style="margin-top:12px"><span class="icon">in</span><span class="icon">GH</span></div></div>
       <div class="sbox"><h3>My setup</h3><dl class="kv"><dt>Machine</dt><dd>Mac Studio, M5 Max, 128 GB</dd><dt>Serving</dt><dd>Ollama, MLX-serve</dd><dt>Containers</dt><dd>Rancher Desktop</dd><dt>Coding</dt><dd>opencode</dd></dl></div>
     </div></div>
     <div class="ftr"><div class="wrap"><div class="copy">Copyright 2027</div></div></div>
@@ -470,13 +489,10 @@
 </section>
 
 <section class="frame">
-  <h2>v2 open questions</h2>
+  <h2>v2 decisions (from owner interview)</h2>
   <div class="site" style="padding:16px;font-size:14px">
-    1. Should the AI usage activity section stay on Home or move to Logs?<br>
-    2. Do you want a "Latest from Logs" strip on Home as well as on About?<br>
-    3. Should the hero name and tagline be rewritten for the new direction?<br>
-    4. The four old routes: redirect to /about, or return not found?<br>
-    5. Should the browser tab title and footer also say Traverser?
+    Decided: AI usage activity stays on Home. Removed pages return not found and their code is deleted. Tab title and footer say Traverser (brief item 1). Real name stays out of the site; the name is "Traverser".<br>
+    Still open: (a) Should Home get a "Latest from Logs" strip? (b) Final wording of every [DRAFT] line, which the owner edits.
   </div>
 </section>
 </div>
