@@ -16,6 +16,7 @@ module.exports = {
     './src/import/backfillCli.ts': { lines: 80 },
     './src/import/reclassifyCli.ts': { lines: 80 },
     './src/import/sourceCopy.ts': { lines: 80 },
+    './src/import/backupActivityDb.ts': { lines: 80 },
     './src/import/adapters/opencodeAdapter.ts': { lines: 80 },
     './src/import/adapters/agentToolMap.ts': { lines: 80 },
     './src/import/adapters/agentToolAdapter.ts': { lines: 80 },
