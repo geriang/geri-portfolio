@@ -5,6 +5,8 @@ Status: approved
 ## Vision
 The portfolio owner uses open-source AI models and several AI tools day to day, but visitors cannot see that work. The owner wants a public activity section, modelled on the GitHub contribution graph, that shows how much AI they use (tokens, prompts, models and kinds of task) as a heatmap of days. It shows visitors a steady, verifiable record of hands-on AI work without exposing what was asked. Source: user request in this session.
 
+**Site redesign (added):** the owner now wants the site's look, layout and content changed from the current state to the state shown in `frontend/wireframes/site-wireframe.html` (baseline vs final). The site becomes a personal outlet called "Traverser" for thinking out loud about open-source AI, with Home, About and Logs pages, a red accent, and the four old inner pages removed. Source: user request and `frontend/wireframes/site-wireframe.html`.
+
 ## Users and stakeholders
 | Role | Description | Needs |
 |---|---|---|
@@ -12,6 +14,7 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | Site owner | Owns the portfolio and the AI tools whose usage is tracked | Usage recorded without manual effort; prompt content kept private; a fixed, meaningful set of task types |
 
 ## Scope
+- Site redesign (FR-23 to FR-41): new brand, accent colour, navigation, home hero wording, a "Latest from Logs" strip, new About page, placeholder Logs page, removal of four old pages, and a third-person activity intro (source: wireframe).
 - A new activity section on the existing home page, directly below the hero (source: user answer, "in the homepage just below the hero").
 - A GitHub-style heatmap of daily AI usage, with details per day, summary figures and filters.
 - Usage measures: input tokens, output tokens, prompt count, model used and kind of task.
@@ -19,6 +22,10 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 - Public viewing with no login.
 
 ## Out of scope
+- Real log entries and a Logs sub menu: the Logs page and the "Latest from Logs" cards are placeholders in this release (user answer; the wireframe says the sub menu comes later).
+- Redirects from the removed pages (user answer: remove with no redirects).
+- Any change to the activity section other than its intro line, and any change to the chat button and overlay (wireframe "Do not change").
+- Backend changes for the redesign (wireframe expects none).
 - Visitors' own chat usage on the portfolio (user chose the site owner's usage only).
 - Showing prompt text or any content of prompts or responses (user answer: counts and metadata only).
 - Estimated cost figures (not selected by the user).
@@ -52,6 +59,25 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | FR-20 | The system shall show the most recent twelve months of activity by default. | Should | Assumption (mirrors GitHub's default view) |
 | FR-21 | The system shall let a visitor view an earlier period than the default. | Could | Assumption (user did not select range/year choice) |
 | FR-22 | The system shall let a visitor see which AI tool each usage came from. | Could | Assumption (several tools tracked; not explicitly requested) |
+| FR-23 | The system shall show the site name "Traverser" as the brand in the header and in the browser tab title on every page. | Must | Wireframe change 1 |
+| FR-24 | The system shall show the footer text "Copyright <year> Traverser" on every page, without the words "Personal All Rights Reserved". | Must | Wireframe change 1 |
+| FR-25 | The system shall use a red accent (#ff5c5c) in place of the green accent everywhere the accent is used, with dark text (#0a0a0a) on accent-filled elements. | Must | Wireframe change 2 |
+| FR-26 | The system shall offer exactly three navigation entries, Home, About and Logs, at desktop and phone widths. | Must | Wireframe change 3; user priority answer |
+| FR-27 | The system shall show on the home hero the name "Traverser", a pronunciation-and-definition line, the line "Traversing" followed by typed words cycling through domains, roles and environments, and the note "A personal outlet for thinking out loud about open-source AI." | Must | Wireframe change 4 |
+| FR-28 | The system shall keep the existing LinkedIn and GitHub links in the hero and footer. | Must | Wireframe copy rules |
+| FR-29 | The system shall show a "Latest from Logs" strip of three cards between the hero and the activity section on the home page, each with a date, title and one-line summary, and an "All logs" link to the Logs page. | Should | Wireframe change 5; user priority answer |
+| FR-30 | The system shall fill the "Latest from Logs" cards with static placeholder entries, without requesting data from the backend. | Should | Wireframe change 5; user answer (placeholders now) |
+| FR-31 | The system shall provide an About page at /about with the title "About", an intro line, and the sections "Why this site exists", "What Traverser is exploring" (four topics) and "How Traverser works", with the copy exactly as written in the wireframe. | Must | Wireframe change 6 |
+| FR-32 | The system shall show on the About page a side column with a "Who's behind it" box (including the LinkedIn and GitHub links) and a "Setup" box listing machine, model serving, containers and coding tool as written in the wireframe. | Must | Wireframe change 6; owner decision in wireframe |
+| FR-33 | The system shall show on the About page a "Latest" line linking to recent log entries and to all logs. | Could | Wireframe section 3 (placeholder entries) |
+| FR-34 | The system shall keep the About side column visible while scrolling at desktop widths from 1024 px up, and place it below the essay on phones. | Should | Wireframe change 6 and section 4 |
+| FR-35 | The system shall provide a Logs page at /logs with the title "Logs", an intro line, a breadcrumb (Home / Logs) and the placeholder text "Log entries to come". | Must | Wireframe change 7; user priority answer |
+| FR-36 | The system shall no longer provide the Technical Skill, Framework, Resume and Portfolio pages, and shall not redirect from their former addresses. | Should | Wireframe change 8; user answers (remove, no redirects) |
+| FR-37 | The system shall no longer show content that only the removed pages used. | Should | Wireframe change 8 |
+| FR-38 | The system shall keep the AI usage activity section unchanged except that its intro line reads "A daily record of how much Traverser works with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time." | Must | Wireframe "Do not change" |
+| FR-39 | The system shall keep the chat button, chat overlay and scroll-to-top control available on every page. | Must | Wireframe sections 1 and 5 ("Do not change") |
+| FR-40 | The system shall present Home, About and Logs so that each matches the wireframe layout at 1280 px and at 360 px viewport widths. | Must | Wireframe "Done when"; user success answer |
+| FR-41 | The system shall, on phones, collapse the navigation into a menu button that opens a list of Home, About and Logs with the current page highlighted. | Must | Wireframe sections 2 and 5 |
 
 ## Business rules and constraints
 | ID | Rule or constraint | Source |
@@ -64,8 +90,18 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | BR-6 | The task types are a fixed list owned by the site owner. The initial candidates are Coding/implementation, Debugging/fixing, Planning/design, Research/questions, Writing/documentation and Review/testing. The final list is limited to what the source logs let the owner tell apart. | User answers (candidate list; "depends on what is being logged") |
 | BR-7 | The backend and database are to be hosted locally by the owner, and usage is exported from the owner's tools by a daily scheduled task run by an agent. This is the owner's stated plan; the architect decides how. | User answer |
 | BR-8 | Data up to one day old is acceptable. | User answer |
+| BR-9 | The site owner's real name must not appear anywhere on the site; the name shown is "Traverser". | Wireframe copy rules |
+| BR-10 | Site copy about the owner is written in the third person or neutrally. | Wireframe copy rules |
+| BR-11 | Text in square brackets in the wireframe is neutral placeholder copy; all other wireframe text is final and used as written. | Wireframe brief |
+| BR-12 | The owner has chosen to publish the Setup box and the statement that the site is built through an agentic coding workflow on the About page, and has waived the repository rule against naming tools for this content. | Wireframe "Owner decision" |
+| BR-13 | The redesign changes the presentation only; the site remains a static site with no server-side redirects. | Wireframe brief |
 
 ## Quality expectations (for the architect)
+- Redesign: the existing tests and lint checks continue to pass (wireframe "Done when").
+- Redesign: no green accent remains; status colours such as success are unaffected (wireframe).
+- Redesign: pages should look correct at desktop and phone widths, with no horizontal scrolling on phones (wireframe; user success answer).
+- Redesign: the pull request for this work states its backend impact, expected to be none (wireframe).
+- Redesign: text on the red accent should stay readable (assumption, accessibility).
 - The owner plans to host the backend and database locally, so the public page may sometimes be unable to reach fresh data (the user's constraint). The page should degrade gracefully and still load.
 - The heatmap should work on phones as well as desktops, since the user asked for tap as well as hover.
 - The heatmap should look and feel like GitHub's contribution graph and fit the existing site's look.
@@ -75,6 +111,9 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 - Importing from several different tools needs a consistent way to represent usage across them.
 
 ## Assumptions
+- The redesign wireframe (`frontend/wireframes/site-wireframe.html`) is the agreed final design; where it conflicts with this file for the redesign, the wireframe wins (assumption).
+- Existing tests affected by the rebrand are updated as part of this work (from the wireframe brief).
+- The pronunciation/definition line and the typed words (domains, roles, environments) are as written in the wireframe (from the wireframe).
 - The owner uses open-source models, but any model may appear in the data (BR-5).
 - The tools used all keep local logs or a database that contains dates, token counts, model names and enough context to infer a task type.
 - A usage record's task type can be assigned by the owner's import process from source data, without reading prompt text on the public side.
@@ -83,6 +122,10 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 - No real personal data is needed in requirements, tests or demo data; generated data is used for any examples.
 
 ## Risks
+- Redesign: removed pages (Skill, Framework, Resume, Portfolio) will show as not found for anyone with old links or bookmarks, since there are no redirects (accepted by the owner).
+- Redesign: placeholder Logs content may look unfinished to visitors until real entries exist.
+- Redesign: publishing Setup details on the About page discloses the owner's equipment; this is an owner decision (BR-12).
+- Redesign: the new brand and copy could leave remnants of the old name or green accent in places the wireframe does not show (for example page metadata).
 - The owner's machine hosts the data, so downtime means stale data and visitors seeing an old last-updated date (mitigated by FR-18 and FR-19).
 - Source tools may log tokens, models or task context differently or incompletely, so some figures may be missing or approximate, and many days may fall under "Uncategorised".
 - Source logs may contain prompt text; extraction must make sure it is never stored or published (BR-1).
@@ -102,8 +145,15 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | Model | The AI model that handled a prompt, identified by name |
 | AI tool | An application the owner uses to work with models, such as a coding assistant |
 | Last updated | The date and time of the most recent successful import of usage data |
+| Traverser | The new site name and brand; "one who travels across or through something" |
+| Logs | The new section of the site for notes, experiments and findings; a placeholder for now |
+| Wireframe | `frontend/wireframes/site-wireframe.html`, which compares the baseline (current) and final (new) site |
+| Accent | The highlight colour used for active items, underlines and buttons |
 
 ## Open questions
+- Redesign: what is the final pronunciation text, and should the year in the footer update automatically each year? (wireframe shows 2027)
+- Redesign: when will real log entries and the Logs sub menu be built, and should they be a separate requirements update?
+- Redesign: should the chat overlay's content about the old pages or old owner name be reviewed for consistency? (not covered by the wireframe)
 - Which AI tools will be tracked first, and which of them record token counts, model names and task context? (decides the final task type list, BR-6)
 - Which time zone is the owner's fixed time zone (BR-4)?
 - Should the section have a heading and intro text, and what should it say? (not asked)
@@ -115,3 +165,4 @@ The portfolio owner uses open-source AI models and several AI tools day to day, 
 | Change | Reason |
 |---|---|
 | Initial version | Created from the user's request and four interview rounds |
+| Added FR-23 to FR-41, BR-9 to BR-13, redesign scope, risks, assumptions and open questions; Status set back to draft | New business requirement: redesign the frontend to the state in the wireframe (user request and interview, one round) |
