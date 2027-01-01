@@ -1,6 +1,6 @@
 # US-34: Activity section intro line in third person
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor, I want the activity section's intro to describe "Traverser" in the third person, so that the copy on the whole site reads consistently.

@@ -1,6 +1,6 @@
 # US-37: Navigation and phone menu
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor, I want a header with exactly Home, About and Logs, and a phone menu that shows the same three with the current page highlighted, so that I can find the pages on any device.

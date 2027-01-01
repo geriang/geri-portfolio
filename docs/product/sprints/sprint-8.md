@@ -1,6 +1,6 @@
 # sprint-8
 
-Status: draft
+Status: approved
 
 ## Goal
 Lay the foundation of the Traverser redesign: the shell (brand, red accent, footer year, metadata) and the three-entry navigation with phone menu, plus the two small wording changes that do not depend on them (activity intro line, chat starter prompts).

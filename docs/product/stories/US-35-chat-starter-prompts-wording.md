@@ -1,6 +1,6 @@
 # US-35: Reword the chat starter prompts
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor opening the chat, I want starter prompts written for the Traverser site and its topics, so that the suggestions match what the site is about.

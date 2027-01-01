@@ -1,6 +1,6 @@
 # US-28: Site shell: brand, red accent, footer year and page metadata
 
-Status: draft
+Status: approved
 
 ## Story
 As a visitor, I want every page to show the Traverser brand, a red accent, a current-year footer and matching tab title and description, so that the whole site presents one consistent identity.
