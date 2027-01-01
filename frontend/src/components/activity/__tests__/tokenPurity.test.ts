@@ -39,6 +39,16 @@ function listSourceFiles(dir: string): string[] {
   return found;
 }
 
+describe('US-34: no first-person intro wording in front-end source', () => {
+  test('"how much I work" does not appear in any non-test source file', () => {
+    const SRC_DIR = path.join(ACTIVITY_DIR, '..', '..');
+    const offenders = listSourceFiles(SRC_DIR)
+      .filter(file => fs.readFileSync(file, 'utf8').includes('how much I work'))
+      .map(file => path.relative(SRC_DIR, file));
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('hex purity (AC-4 lint scan)', () => {
   test('no #hex literals in any component or pure module', () => {
     const offenders = listSourceFiles(ACTIVITY_DIR)

@@ -8,7 +8,7 @@
 export const ACTIVITY_HEADING = 'AI usage activity';
 
 export const ACTIVITY_INTRO =
-  'A daily record of how much I work with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.';
+  'A daily record of how much Traverser works with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.';
 
 export const LOADING_TEXT = 'Loading activity…';
 

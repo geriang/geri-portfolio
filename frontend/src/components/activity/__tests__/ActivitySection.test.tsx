@@ -107,6 +107,19 @@ describe('AC-1: placement and reserved height container', () => {
   });
 });
 
+describe('US-34: intro line is in the third person', () => {
+  test('the rendered intro paragraph and the constant equal the exact text', () => {
+    fetchMock.mockImplementation(() => new Promise(() => undefined));
+    render(<ActivitySection />);
+    const expected =
+      'A daily record of how much Traverser works with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time.';
+    expect(ACTIVITY_INTRO).toBe(expected);
+    const intro = screen.getByText(expected);
+    expect(intro.tagName).toBe('P');
+    expect(intro.textContent).toBe(expected);
+  });
+});
+
 describe('AC-2: placeholder paints while the fetch is pending', () => {
   test('heading, intro and the status skeleton are in the document before the response resolves', async () => {
     let release: ((value: unknown) => void) | undefined;
