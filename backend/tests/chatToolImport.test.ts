@@ -852,3 +852,207 @@ describe('re-runs and overlapping windows change nothing (AC-5)', () => {
   });
 });
 
+/* ------------------------------------------------------------------ *
+ * AC-6: the marker byte scan — canonical success run AND an injected
+ * failure — over db bytes + sidecars, import_run.error, stdout/stderr.
+ * ------------------------------------------------------------------ */
+
+describe('no content marker survives anywhere, on success or injected failure (AC-6)', () => {
+  test('the canonical successful run leaves no marker in any artifact', () => {
+    const activity = freshActivityPath();
+    const run = runChat(activity, fixture.dbPath);
+    expect(run.status).toBe('success');
+    expect(scanForMarkers(activity, allMarkers)).toEqual([]);
+    expect(storedErrors(activity)).toEqual([]);
+    const mainRun = runMain(freshActivityPath(), [
+      '--tool',
+      CHAT_TOOL,
+      '--db',
+      fixture.dbPath,
+      '--now',
+      '2026-11-28T00:00:00Z',
+      '--window-days',
+      '4',
+    ]);
+    expect(mainRun.code).toBe(0);
+    expect(mainRun.out.join('\n')).not.toContain(CHAT_FIXTURE_MARKER);
+    expect(mainRun.err.join('\n')).not.toContain(CHAT_FIXTURE_MARKER);
+    // The bait phrases themselves are content columns only: check a sample.
+    const bytes = fs.readFileSync(activity).toString('latin1');
+    expect(bytes).not.toContain('never leaves the source');
+  });
+
+  test('an injected-failure run (failAfter seam) leaves 0 rows and no marker', () => {
+    const activity = freshActivityPath();
+    const run = runChat(activity, fixture.dbPath, WINDOW, 5);
+    expect(run.status).toBe('failed');
+    expect(run.eventsWritten).toBe(0);
+    expect(readEvents(activity)).toHaveLength(0);
+    expect(scanForMarkers(activity, allMarkers)).toEqual([]);
+    const errors = storedErrors(activity);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).not.toContain(CHAT_FIXTURE_MARKER);
+
+    // The same failure through the CLI: one stdout line, sanitized stderr,
+    // non-zero exit, nothing content-bearing on either stream.
+    const mainRun = runMain(freshActivityPath(), [
+      '--tool',
+      CHAT_TOOL,
+      '--db',
+      fixture.dbPath,
+      '--now',
+      '2026-11-28T00:00:00Z',
+      '--window-days',
+      '4',
+      '--fail-after',
+      '5',
+    ]);
+    expect(mainRun.code).not.toBe(0);
+    expect(mainRun.out).toHaveLength(1);
+    expect(mainRun.out[0]).toMatch(/^import:failed tools=chat-tool /);
+    expect(mainRun.err.join('\n')).not.toContain(CHAT_FIXTURE_MARKER);
+  });
+
+  test('the fail-closed D-U3 error names table, column, counts and TYPE only', () => {
+    const unusable = writeChatToolFixture({
+      dir: path.join(tmpRoot, 'ac6-unusable'),
+      allUsageUnusable: true,
+    });
+    const activity = freshActivityPath();
+    const run = runChat(activity, unusable.dbPath);
+    expect(run.status).toBe('failed');
+    const error = storedErrors(activity).join('\n');
+    // Every new message is values-free: the table and the column are named,
+    // the counts are numeric, the TYPE set carries string(len …) shapes only.
+    expect(error).toMatch(/chat_message/);
+    expect(error).toMatch(/column "usage"/);
+    expect(error).toMatch(/string\(len/);
+    expect(error).not.toContain(unusable.marker);
+    expect(scanForMarkers(activity, allMarkers)).toEqual([]);
+    unusable.close();
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * AC-7: three tools coexist as one merged series behind GET /activity.
+ * ------------------------------------------------------------------ */
+
+describe('the Chat-tool coexists with the two merged tools behind GET /activity (AC-7)', () => {
+  const W = { sinceUtc: '2026-11-24T00:00:00Z', untilUtc: '2026-11-28T00:00:00Z' };
+  const agent = writeAgentToolFixture({ dir: path.join(tmpRoot, 'ac7-agent') });
+  const opencode = writeOpencodeFixture({ dir: path.join(tmpRoot, 'ac7-opencode') });
+
+  function solo<T>(tool: string, sourcePath: string, make: () => T) {
+    const activity = freshActivityPath();
+    const run = runImport({
+      adapters: [make() as never],
+      activityDbPath: activity,
+      window: W,
+      rulesConfig: config,
+      now: NOW,
+    });
+    expect(run.status).toBe('success');
+    const db = openActivityDb({ path: activity, readonly: true });
+    try {
+      return {
+        activity,
+        totals: db
+          .prepare(
+            `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output
+             FROM usage_event WHERE tool = ? GROUP BY day_local ORDER BY day_local`,
+          )
+          .all(tool) as DayTotal[],
+      };
+    } finally {
+      db.close();
+    }
+  }
+
+  const soloChat = solo(CHAT_TOOL, fixture.dbPath, () => chatAdapterFor(fixture.dbPath));
+  const soloAgent = solo(AGENT_TOOL, agent.dbPath, () => agentAdapterFor(agent.dbPath));
+  const soloOpencode = solo('opencode', opencode.dbPath, () => opencodeAdapterFor(opencode.dbPath));
+
+  const together = freshActivityPath();
+  const run = runImport({
+    adapters: [
+      opencodeAdapterFor(opencode.dbPath),
+      agentAdapterFor(agent.dbPath),
+      chatAdapterFor(fixture.dbPath),
+    ],
+    activityDbPath: together,
+    window: W,
+    rulesConfig: config,
+    now: NOW,
+  });
+
+  test('one run over all three adapters writes all three tools under one schema', () => {
+    expect(run.status).toBe('success');
+    const db = openActivityDb({ path: together, readonly: true });
+    try {
+      const tools = (db.prepare('SELECT DISTINCT tool FROM usage_event').all() as Array<{ tool: string }>)
+        .map((row) => row.tool)
+        .sort();
+      expect(tools).toEqual([AGENT_TOOL, CHAT_TOOL, 'opencode']);
+    } finally {
+      db.close();
+    }
+    expect(scanForMarkers(together, allMarkers)).toEqual([]);
+  });
+
+  test('combined per-day totals equal the sum of the three tools solo totals', () => {
+    const byDay = new Map<string, { input: number; output: number }>();
+    for (const source of [soloChat, soloAgent, soloOpencode]) {
+      for (const row of source.totals) {
+        const held = byDay.get(row.day) ?? { input: 0, output: 0 };
+        held.input += row.input;
+        held.output += row.output;
+        byDay.set(row.day, held);
+      }
+    }
+    const expected = [...byDay.entries()]
+      .map(([day, sums]) => ({ day, ...sums }))
+      .sort((a, b) => a.day.localeCompare(b.day));
+    const db = openActivityDb({ path: together, readonly: true });
+    try {
+      const combined = db
+        .prepare(
+          `SELECT day_local AS day, SUM(input_tokens) AS input, SUM(output_tokens) AS output
+           FROM usage_event GROUP BY day_local ORDER BY day_local`,
+        )
+        .all() as Array<{ day: string; input: number; output: number }>;
+      expect(combined).toEqual(expected);
+      expect(combined.length).toBeGreaterThan(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('GET /activity metadata lists the Chat-tool among its tools', async () => {
+    const app = express();
+    app.use('/activity', createActivityRouter({ dbPath: together }));
+    const res = await request(app).get('/activity?from=2026-11-24&to=2026-12-31');
+    expect(res.status).toBe(200);
+    expect(res.body.metadata.tools).toContain(CHAT_TOOL);
+    expect(res.body.metadata.taskTypes).toContain('Uncategorised');
+    expect(res.text).not.toContain(CHAT_FIXTURE_MARKER);
+    expect(JSON.stringify(res.body)).not.toContain(CHAT_FIXTURE_MARKER);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * Sanity at volume: 20 000 generated message rows import bounded.
+ * ------------------------------------------------------------------ */
+
+describe('a bulk fixture imports well inside the budget', () => {
+  test('20k message rows import in under 30 seconds', () => {
+    const bulk = writeChatToolFixture({ dir: path.join(tmpRoot, 'bulk'), usageCount: 20_000 });
+    const activity = freshActivityPath();
+    const started = Date.now();
+    const run = runChat(activity, bulk.dbPath);
+    const elapsed = Date.now() - started;
+    expect(run.status).toBe('success');
+    expect(run.eventsSeen).toBeGreaterThan(20_000);
+    expect(elapsed).toBeLessThan(30_000);
+    bulk.close();
+  }, 120_000);
+});
