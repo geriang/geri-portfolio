@@ -76,7 +76,6 @@
   .proj { height:180px; position:relative; display:flex; align-items:flex-end; padding:12px; font:600 14px "Roboto",sans-serif; }
 
 
-  :root { --page:#000; --surface:#1a1a1a; --hero:#0f0f0f; --fg:#fafafa; --muted:#a3a3a3; --line:rgba(255,255,255,.1); }
   .ver { margin:0 0 56px; padding-top:8px; }
   .ver.v0 { --accent:#18d26e; --onaccent:#000; }
   .ver.v1, .ver.v2 { --accent:#ff5c5c; --onaccent:#0a0a0a; }
@@ -108,18 +107,19 @@
 <p>This file compares the <b>baseline</b> (current site) with the <b>final</b> design. Build the final. It shows layout and structure only: use existing components and Tailwind classes, not the CSS here. Placeholders in [brackets] ship as neutral placeholder copy. All other text is final copy: use it as written.</p>
 <table>
 <tr><th>#</th><th>Change</th><th>Where in the code</th></tr>
-<tr><td>1</td><td>Brand "Tech Portfolio" to "Traverser"; footer and browser tab title too</td><td><code>SITE.title</code> in <code>src/data/content.ts</code>; <code>src/app/layout.tsx</code>; update <code>Layout.test.tsx</code></td></tr>
+<tr><td>1</td><td>Brand "Tech Portfolio" to "Traverser" in the header and browser tab title. Footer becomes "Copyright &lt;year&gt; Traverser" (drops "Personal All Rights Reserved")</td><td><code>SITE.title</code> in <code>src/data/content.ts</code>; <code>src/app/layout.tsx</code>; footer text is hard-coded in <code>src/components/Layout.tsx</code>; update <code>Layout.test.tsx</code></td></tr>
 <tr><td>2</td><td>Accent green to red <code>#ff5c5c</code>; text on accent fills <code>#0a0a0a</code></td><td><code>--color-accent</code> in <code>src/app/globals.css</code>; check hard-coded <code>text-black</code> on accent fills in <code>Layout.tsx</code> and <code>SocialLinks.tsx</code></td></tr>
 <tr><td>3</td><td>Nav: Home, About, Logs. Keep nav data able to take optional <code>children</code> later (sub menu is not built now)</td><td><code>NAV</code> in <code>src/data/content.ts</code></td></tr>
-<tr><td>4</td><td>Home hero: "Traverser", pronunciation and definition line, "Traversing" + typed words (domains, roles, environments), note line</td><td><code>SITE</code> in <code>content.ts</code>; hero block in <code>src/app/page.tsx</code>; keep <code>Typed</code></td></tr>
+<tr><td>4</td><td>Home hero: "Traverser", pronunciation and definition line, "Traversing" + typed words (domains, roles, environments), note line</td><td><code>SITE</code> in <code>content.ts</code>; hero block in <code>src/app/page.tsx</code>; keep <code>Typed</code>; update <code>src/app/__tests__/home.test.tsx</code> (it expects the old name)</td></tr>
 <tr><td>5</td><td>Home: "Latest from Logs" strip of 3 cards between hero and activity. Static placeholder entries, no backend call</td><td>New small component used in <code>src/app/page.tsx</code>; placeholder data in <code>content.ts</code></td></tr>
 <tr><td>6</td><td>New /about page (sections 3 and 4)</td><td>New <code>src/app/about/page.tsx</code> using <code>Layout</code>; side column sticky from lg up</td></tr>
 <tr><td>7</td><td>New /logs placeholder page (section 5)</td><td>New <code>src/app/logs/page.tsx</code> using <code>Layout</code> and <code>PageTitle</code></td></tr>
-<tr><td>8</td><td>Delete /skill, /framework, /resume, /portfolio with their tests, no redirects</td><td>Remove the four folders; update <code>ChatButtonAllPages.test.tsx</code>; drop unused data and components (<code>SkillGlyph</code>, <code>ProjectCard</code>, <code>Reveal</code>) only if nothing else uses them</td></tr>
+<tr><td>8</td><td>Delete /skill, /framework, /resume, /portfolio with their tests, no redirects</td><td>Remove the four folders; update <code>ChatButtonAllPages.test.tsx</code>; remove data only the four pages used, plus <code>SkillGlyph</code> and <code>Reveal</code> if nothing else uses them. Keep <code>ProjectCard</code> (the chat overlay uses it)</td></tr>
 </table>
-<p><b>Do not change:</b> the AI usage activity section (<code>src/components/activity/</code>), chat button and overlay, API calls, and anything under <code>docs/</code>. The app is a static export, so no server redirects.</p>
-<p><b>Copy rules:</b> the owner's real name must not appear anywhere; the name is Traverser. Keep the existing LinkedIn and GitHub links. The hero definition is a paraphrase with no dictionary named. Site copy about the owner is in third person.</p>
-<p><b>Done when:</b> <code>npm test</code> and lint pass in <code>frontend/</code>; nav shows only Home, About, Logs at desktop and phone widths; no green remains; /, /about, /logs match this file in screenshots at 1280 px and 360 px. PR includes a "Backend impact" line (expected: none).</p>
+<p><b>Do not change:</b> the AI usage activity section except one line: <code>ACTIVITY_INTRO</code> in <code>src/components/activity/activityCopy.ts</code> becomes third person as shown (update any test that asserts the old text). Also leave the chat button and overlay, API calls, and anything under <code>docs/</code> alone. The app is a static export, so no server redirects.</p>
+<p><b>Copy rules:</b> the owner's real name must not appear anywhere; the name is Traverser. Keep the existing LinkedIn and GitHub links. The hero definition is a paraphrase with no dictionary named. Site copy about the owner is in third person or neutral.</p>
+<p><b>Owner decision:</b> the Setup box (machine, model serving, containers, coding tool) and the "built through agentic coding" sentence are published on purpose. The owner has waived the repo rule against naming tools for this About-page content; keep them as written.</p>
+<p><b>Done when:</b> <code>npm test</code> and lint pass in <code>frontend/</code>; nav shows only Home, About, Logs at desktop and phone widths; no green accent remains (status colours such as success are unaffected); /, /about, /logs match this file in screenshots at 1280 px and 360 px. PR includes a "Backend impact" line (expected: none).</p>
 </section>
 <div class="ver v0" id="v0"><div class="vhead"><span class="vtag">baseline</span><h2>Baseline: current site</h2><p>Home as built today, green accent. The four inner pages (Skill, Framework, Resume, Portfolio) are removed in the final.</p></div><section class="frame">
   <h2>1. Home, desktop</h2>
@@ -179,7 +179,7 @@
   </div>
 </section></div>
 <div class="ver v2" id="vf"><div class="vhead"><span class="vtag">final</span><h2>Final design</h2><p>Traverser, red accent, Home / About / Logs.</p></div>
-<section class="frame"><h2>1. Home, desktop</h2><p class="meta">Changes: new brand and nav, red accent, new hero wording, new "Latest from Logs" strip between hero and activity. Activity section unchanged.</p>
+<section class="frame"><h2>1. Home, desktop</h2><p class="meta">Changes: new brand and nav, red accent, new hero wording, new "Latest from Logs" strip between hero and activity. Activity section unchanged except its intro line, now third person.</p>
   <div class="site desktop"><div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span class="on">Home</span><span>About</span><span>Logs</span></div></div></div><div class="hero" style="min-height:380px"><div class="wrap">
       <h1>Traverser</h1>
       <p style="margin:4px 0 0;font:400 16px 'Roboto',sans-serif;color:var(--muted)">/trəˈvəːsə/ &middot; noun &middot; one who travels across, over or through something</p>
@@ -190,9 +190,9 @@
     </div></div><div class="lstrip"><div class="wrap"><div class="eyebrow">Latest from Logs</div>
       <div class="lcards"><div class="lc"><small>[Date]</small><b>[Entry title]</b><span>[One-line summary]</span></div><div class="lc"><small>[Date]</small><b>[Entry title]</b><span>[One-line summary]</span></div><div class="lc"><small>[Date]</small><b>[Entry title]</b><span>[One-line summary]</span></div></div>
       <span class="lmore">All logs &rarr;</span></div></div><div class="act"><div class="wrap"><div class="card">
-      <h2>AI usage activity</h2><p>Unchanged from the current site (intro, controls, totals, heatmap, splits, day details).</p>
+      <h2>AI usage activity</h2><p>A daily record of how much Traverser works with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time. [Only this intro line changes; controls, totals, heatmap, splits and day details are unchanged.]</p>
       <div class="tiles"><div class="tile"><b>0</b>Total</div><div class="tile"><b>0</b>Active days</div><div class="tile"><b>0</b>Longest streak</div><div class="tile"><b>0</b>Current streak</div></div>
-      <div class="grid"></div></div></div></div><div class="ftr"><div class="wrap"><div class="icons"><span class="icon">in</span><span class="icon">GH</span></div><div class="copy">Copyright 2027 <b>Personal</b> All Rights Reserved</div></div></div></div></section>
+      <div class="grid"></div></div></div></div><div class="ftr"><div class="wrap"><div class="icons"><span class="icon">in</span><span class="icon">GH</span></div><div class="copy">Copyright 2027 <b>Traverser</b></div></div></div></div></section>
 <section class="frame"><h2>2. Home, phone (360 px)</h2>
   <div class="site phone"><div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Traverser</span><span class="burger">&#9776;</span></div></div><div class="hero"><div class="wrap">
       <h1>Traverser</h1>
@@ -204,9 +204,9 @@
     </div></div><div class="lstrip"><div class="wrap"><div class="eyebrow">Latest from Logs</div>
       <div class="lcards"><div class="lc"><small>[Date]</small><b>[Entry title]</b><span>[One-line summary]</span></div><div class="lc"><small>[Date]</small><b>[Entry title]</b><span>[One-line summary]</span></div><div class="lc"><small>[Date]</small><b>[Entry title]</b><span>[One-line summary]</span></div></div>
       <span class="lmore">All logs &rarr;</span></div></div><div class="act"><div class="wrap"><div class="card">
-      <h2>AI usage activity</h2><p>Unchanged from the current site (intro, controls, totals, heatmap, splits, day details).</p>
+      <h2>AI usage activity</h2><p>A daily record of how much Traverser works with AI models and tools. It counts tokens and prompts only, never what was asked. Days are in Singapore time. [Only this intro line changes; controls, totals, heatmap, splits and day details are unchanged.]</p>
       <div class="tiles"><div class="tile"><b>0</b>Total</div><div class="tile"><b>0</b>Active days</div><div class="tile"><b>0</b>Longest streak</div><div class="tile"><b>0</b>Current streak</div></div>
-      <div class="grid"></div></div></div></div><div class="ftr"><div class="wrap"><div class="copy">Copyright 2027</div></div></div></div></section>
+      <div class="grid"></div></div></div></div><div class="ftr"><div class="wrap"><div class="copy">Copyright 2027 <b>Traverser</b></div></div></div></div></section>
 <section class="frame"><h2>3. About (/about), desktop</h2><p class="meta">New page. Reading column plus sticky side column from 1024 px up. Written in third person.</p>
   <div class="site desktop"><div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span>Home</span><span class="on">About</span><span>Logs</span></div></div></div>
     <div class="ptitle" style="padding:80px 0 40px"><div class="wrap" style="text-align:left"><h1>About</h1><p style="margin:8px 0 0;max-width:640px">Notes, experiments, findings and perspectives from running open-source AI on a personal machine.</p></div></div>
@@ -228,7 +228,7 @@
           <div class="icons" style="margin-top:12px"><span class="icon">in</span><span class="icon">GH</span></div></div>
         <div class="sbox"><h3>Setup</h3>
           <dl class="kv"><dt>Machine</dt><dd>Mac Studio, M5 Max, 128 GB RAM</dd><dt>Model serving</dt><dd>Ollama, MLX-serve</dd><dt>Containers</dt><dd>Rancher Desktop</dd><dt>Coding</dt><dd>opencode</dd></dl></div>
-      </aside></div></div></div><div class="ftr"><div class="wrap"><div class="icons"><span class="icon">in</span><span class="icon">GH</span></div><div class="copy">Copyright 2027 <b>Personal</b> All Rights Reserved</div></div></div></div></section>
+      </aside></div></div></div><div class="ftr"><div class="wrap"><div class="icons"><span class="icon">in</span><span class="icon">GH</span></div><div class="copy">Copyright 2027 <b>Traverser</b></div></div></div></div></section>
 <section class="frame"><h2>4. About, phone (360 px)</h2><p class="meta">Single column. Bio and setup move below the essay. Same text as desktop.</p>
   <div class="site phone"><div class="hdr"><div class="wrap"><span class="brand" style="font-size:24px">Traverser</span><span class="burger">&#9776;</span></div></div>
     <div class="ptitle" style="padding:60px 0 24px"><div class="wrap" style="text-align:left"><h1 style="font-size:30px">About</h1><p style="margin:8px 0 0">Same intro line as desktop.</p></div></div>
