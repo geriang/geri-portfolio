@@ -107,6 +107,18 @@ export interface ImportRunSummary {
    */
   rowsFolded?: number;
   /**
+   * US-18: summed adapter tokenMissingCount (yielded rows with no usable
+   * token key on either side). Adapters without a counter contribute 0.
+   * Success runs only, numbers only (NFR-5).
+   */
+  tokensMissing?: number;
+  /**
+   * US-18: summed adapter usageSkippedCount (in-window rows skipped for a
+   * present-but-unusable usage value). Adapters without a counter contribute
+   * 0. Success runs only, numbers only (NFR-5).
+   */
+  usageSkipped?: number;
+  /**
    * Sanitized error text (sanitizeRunError), present only on failed runs —
    * the CLI's stderr line needs it because runImport never throws for
    * run-level errors. Never contains source content (NFR-5).
@@ -218,6 +230,18 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
           total + ((adapter as { foldedRowCount?: number }).foldedRowCount ?? 0),
         0,
       );
+      // US-18: the two usage signals, duck-typed exactly like the five above;
+      // adapters without a counter contribute 0.
+      const tokensMissing = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { tokenMissingCount?: number }).tokenMissingCount ?? 0),
+        0,
+      );
+      const usageSkipped = options.adapters.reduce(
+        (total, adapter) =>
+          total + ((adapter as { usageSkippedCount?: number }).usageSkippedCount ?? 0),
+        0,
+      );
       const finishedAt = stamp().toISOString();
       db.prepare(
         'UPDATE import_run SET finished_at = ?, status = ?, events_seen = ?, events_written = ? WHERE id = ?',
@@ -236,6 +260,8 @@ export function runImport(options: ImportRunOptions): ImportRunSummary {
         instantsTruncated,
         instantsRescaled,
         rowsFolded,
+        tokensMissing,
+        usageSkipped,
       };
     } catch (err) {
       const finishedAt = stamp().toISOString();

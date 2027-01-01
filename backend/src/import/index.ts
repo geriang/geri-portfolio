@@ -60,3 +60,27 @@ export type {
   ResolvedSchema,
   SessionField,
 } from './adapters/agentToolAdapter';
+export {
+  CHAT_TOOL,
+  ChatToolMapError,
+  INPUT_CACHE_KEYS,
+  INPUT_USAGE_KEYS,
+  OUTPUT_USAGE_KEYS,
+  classifyUsage,
+  deriveSourceId as deriveChatSourceId,
+  describeRow,
+  describeValue,
+  mapRow as mapChatRow,
+  parseUsageObject,
+  resolveModel,
+  resolvePromptCount,
+  resolveUsageTokens,
+} from './adapters/chatToolMap';
+export type { ChatGrainExtra, ChatRow, UsageFate } from './adapters/chatToolMap';
+export {
+  ChatToolAdapter,
+  ChatToolAdapterError,
+  buildSourceQuery as buildChatSourceQuery,
+  resolveSourceSchema as resolveChatSourceSchema,
+} from './adapters/chatToolAdapter';
+export type { ChatToolAdapterOptions } from './adapters/chatToolAdapter';
