@@ -1,6 +1,6 @@
 # ADR-9: Remove old pages from the static export with a branded 404 and no redirects
 
-Status: proposed
+Status: accepted
 
 ## Context
 The redesign deletes /skill, /framework, /resume and /portfolio (FR-36). The owner chose no redirects. The site is a static export on Netlify (BR-13), so any redirect would need a host rule. Old links and bookmarks will still be followed by some visitors.

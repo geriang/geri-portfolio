@@ -1,6 +1,6 @@
 # ADR-8: Logs content source (placeholders now, file-based entries later)
 
-Status: proposed
+Status: accepted
 
 ## Context
 The redesign adds a Logs page and a "Latest from Logs" strip of three cards. Both are static placeholders in this release and must not request data from the backend (FR-29, FR-30, FR-35). The owner's later goal is that an agent can add, edit and remove entries without a UI. The public backend is reachable only through a tunnel that forwards `/activity` alone (ADR-2), and it runs on the owner's machine, so it can be down. The site is a static export (BR-13).

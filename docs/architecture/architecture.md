@@ -1,6 +1,6 @@
 # Architecture: AI Usage Activity Heatmap
 
-Status: draft
+Status: approved
 
 Input: docs/requirements/requirements.md (Status: approved). Host profile: generated 2026-11-27 on the host. The system runs in a memory-limited container VM on the owner's machine shared with the owner's other workloads (including memory-heavy jobs); the project's budget is recorded as NFR-3, NFR-14, NFR-15, NFR-16 and NFR-17 — see Resource feasibility.
 
