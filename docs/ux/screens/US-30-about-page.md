@@ -1,6 +1,6 @@
 # US-30 screen: About page
 
-Status: draft
+Status: approved
 
 ## Story and traceability
 - Story: `docs/product/stories/US-30-about-page.md` (Status: approved)

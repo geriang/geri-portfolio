@@ -1,6 +1,6 @@
 # US-29 screen: Home hero wording
 
-Status: draft
+Status: approved
 
 ## Story and traceability
 - Story: `docs/product/stories/US-29-home-hero-wording.md` (Status: approved)

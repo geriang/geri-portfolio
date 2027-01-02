@@ -1,6 +1,6 @@
 # US-31 screen: Logs placeholder page
 
-Status: draft
+Status: approved
 
 ## Story and traceability
 - Story: `docs/product/stories/US-31-logs-placeholder-page.md` (Status: approved)
