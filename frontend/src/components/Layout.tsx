@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ArrowUpIcon, Bars3Icon, XMarkIcon } from '@heroicons/react/24/outline';
@@ -9,12 +9,14 @@ import { ChatButton } from './ChatButton';
 import { NAV, SITE } from '../data/content';
 import { SocialLinks } from './SocialLinks';
 import { FooterYear } from './FooterYear';
+import { isCurrent } from './navCurrent';
 
 // The entire layout is wrapped with ChatProvider so that ChatButton and any page content share the same context
 export default function Layout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 100);
@@ -25,10 +27,28 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [menuOpen]);
+
+  // Close the panel on route change.
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  // Close the panel when the viewport reaches the wide breakpoint (xl, 1280 px).
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1280px)');
+    const onChange = (e: MediaQueryListEvent) => e.matches && setMenuOpen(false);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   return (
     <ChatProvider>
@@ -44,15 +64,27 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </Link>
 
             <nav aria-label="Main">
+              <button
+                type="button"
+                ref={menuButtonRef}
+                aria-label="Menu"
+                aria-expanded={menuOpen}
+                aria-controls="site-menu"
+                onClick={() => setMenuOpen(o => !o)}
+                className="flex h-11 w-11 items-center justify-center text-fg transition-colors motion-reduce:transition-none xl:hidden"
+              >
+                {menuOpen ? <XMarkIcon className="h-8 w-8" /> : <Bars3Icon className="h-8 w-8" />}
+              </button>
               <ul
+                id="site-menu"
                 className={`${
                   menuOpen
-                    ? 'absolute right-0 top-[60px] z-[9998] block w-64 rounded-md border border-white/10 bg-surface py-2'
+                    ? 'absolute right-0 top-[60px] z-[9998] block w-64 max-w-[calc(100vw-2rem)] rounded-md border border-white/10 bg-surface py-2'
                     : 'hidden'
                 } xl:static xl:flex xl:w-auto xl:items-center xl:border-0 xl:bg-transparent xl:p-0`}
               >
                 {NAV.map(item => {
-                  const active = item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href);
+                  const active = isCurrent(pathname, item.href);
                   return (
                     <li key={item.href} className="xl:px-[14px] xl:py-[15px]">
                       <Link
@@ -63,6 +95,9 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                           active ? 'text-accent' : 'text-fg'
                         }`}
                       >
+                        {active && (
+                          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-accent xl:hidden" />
+                        )}
                         {item.label}
                         <span
                           className={`absolute -bottom-1.5 left-0 hidden h-0.5 bg-accent transition-all duration-300 xl:block ${
@@ -74,15 +109,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   );
                 })}
               </ul>
-              <button
-                type="button"
-                aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen(o => !o)}
-                className="text-fg xl:hidden"
-              >
-                {menuOpen ? <XMarkIcon className="h-8 w-8" /> : <Bars3Icon className="h-8 w-8" />}
-              </button>
             </nav>
           </div>
         </header>
