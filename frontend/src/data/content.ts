@@ -2,10 +2,13 @@
 
 export const SITE = {
   title: 'Traverser',
+  // Sample resume content only (read by RESUME.summary.name); never rendered in the hero.
   name: 'Alex Morgan',
-  roleLead: 'Data & Product',
-  roles: ['Explorer', 'Designer', 'Maker', 'Mentor'],
-  note: 'Sample portfolio generated for demonstration purposes.',
+  // Draft copy (owner may change); the hero's only source for these lines.
+  heroPronunciation: '/trəˈvəːsə/ · noun · one who travels across, over or through something',
+  typedLead: 'Traversing',
+  typedWords: ['domains', 'roles', 'environments'],
+  note: 'A personal outlet for thinking out loud about open-source AI.',
   github: 'https://github.com/example',
   linkedin: 'https://www.linkedin.com/in/example',
 };
