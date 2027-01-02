@@ -8,7 +8,7 @@ Status: draft
 - Flows: F-8 in `docs/ux/screens/US-37-navigation-and-phone-menu.md` (visitor chooses Logs). No new flow.
 - Screen: SCR-L1 Logs page. Shell (header, footer, chat button, scroll-to-top, brand, accent) is defined in `US-28-site-shell-brand-accent-footer.md`; navigation in `US-37-navigation-and-phone-menu.md`. Not repeated here.
 - Baseline: `docs/ux/design-system.md`, `docs/ux/tokens.json` (approved), final design `frontend/wireframes/site-wireframe.html` section 5.
-- Interview: none (orchestrated run, no questions asked). The story and wireframe answer the layout; assumptions are in Open questions.
+- Interview: none (orchestrated run, no questions asked). The story and wireframe answer the layout; open questions are resolved under Decisions.
 
 ## Screens
 
@@ -16,7 +16,7 @@ Status: draft
 - Purpose: give the Logs navigation entry a sensible destination until real entries exist.
 - Layout by region, top to bottom, inside the shared shell:
   1. Header (shell). Logs is the current entry (`aria-current="page"`; accent text and underline on wide, accent text and left bar in the phone menu).
-  2. Page title block: 1 px top border `rgba(255,255,255,0.1)`, centred text. Padding 90 px top and 50 px bottom at 1280 px (60 px and 32 px at 360 px, assumed). Contains the `h1` "Logs" (Raleway 700, 38 px; 30 px at 360 px) and the intro paragraph (Roboto 14 px, `color.text`, max width 760 px, 8 px above).
+  2. Page title block: 1 px top border `rgba(255,255,255,0.1)`, centred text. Padding 90 px top and 50 px bottom at 1280 px (60 px and 32 px at 360 px, confirmed). Contains the `h1` "Logs" (Raleway 700, 38 px; 30 px at 360 px) and the intro paragraph (Roboto 14 px, `color.text`, max width 760 px, 8 px above).
   3. Breadcrumb bar directly under the title block: full-width band `rgba(255,255,255,0.1)`, 14 px vertical padding, content in the page gutter. Text Roboto 15 px weight 600: "Home" (link to `/`), a separator "/" in `rgba(255,255,255,0.3)` (decorative), then "Logs" (current, not a link). 10 px gap.
   4. Body: 48 px vertical padding. One placeholder box: 1 px dashed `#666` border, 8 px radius (`radius.lg`), 40 px vertical and 16 px horizontal padding, centred text "Log entries to come", Roboto 14 px, `color.textMuted`.
   5. Footer, chat button, scroll-to-top (shell).
@@ -25,7 +25,7 @@ Status: draft
 ## Content and microcopy
 | Where | Text |
 |---|---|
-| Browser tab title | Logs (assumed, with the site suffix used by other pages) |
+| Browser tab title | Logs (confirmed, OQ-5) |
 | Title (`h1`) | Logs |
 | Intro | Notes, experiments, findings and perspectives from running open-source AI on a personal machine. |
 | Breadcrumb | Home / Logs |
@@ -34,8 +34,8 @@ Status: draft
 ## Components
 - From the inventory: Card look is not used. The placeholder is a plain dashed box (no inventory item; it is static text).
 - Reused from the story: page-title pattern (CMP-13 as named in the story) and the shell from US-28 / US-37.
-- NEW-5 Breadcrumb (proposed, flagged for the owner): `nav aria-label="Breadcrumb"` with an ordered list; first item a link; last item plain text with `aria-current="page"`. States: D text `color.text`; H link text `color.primary`; F white focus ring 2 px, 2 px offset (`color.focusRing`); X, E, L n/a.
-- NEW-6 Empty placeholder box (proposed): static dashed box with muted text; no states.
+- NEW-5 Breadcrumb (approved for the inventory): `nav aria-label="Breadcrumb"` with an ordered list; first item a link; last item plain text with `aria-current="page"`. States: D text `color.text`; H link text `color.primary`; F white focus ring 2 px, 2 px offset (`color.focusRing`); X, E, L n/a.
+- NEW-6 Empty placeholder box (approved for the inventory): static dashed box with muted text; no states.
 
 ## States
 | State | SCR-L1 |
@@ -66,7 +66,7 @@ Status: draft
 - Landmarks: header `banner`, shell `nav` "Main", `main` holding the title, breadcrumb nav and placeholder, footer `contentinfo`. Exactly one `h1` ("Logs").
 - Breadcrumb: `nav aria-label="Breadcrumb"` (distinct from "Main"), `ol`; separators are decorative (CSS or `aria-hidden`), so screen readers hear "Home" then "Logs"; current item has `aria-current="page"`.
 - Focus order: skip link if the shell has one, brand, header nav (or menu button), "Home" breadcrumb link, then shell floating controls and footer links. The placeholder is not focusable.
-- Contrast: `#fafafa` on `#000` 19:1; muted `#a3a3a3` on `#000` 8.6:1; breadcrumb text on the translucent band (about `#1a1a1a`) `#fafafa` 16.7:1; separator is decorative. Breadcrumb link must be distinguishable from the current item by more than colour: the link is underlined (assumed, OQ-2).
+- Contrast: `#fafafa` on `#000` 19:1; muted `#a3a3a3` on `#000` 8.6:1; breadcrumb text on the translucent band (about `#1a1a1a`) `#fafafa` 16.7:1; separator is decorative. Breadcrumb link must be distinguishable from the current item by more than colour: the link is underlined (confirmed, OQ-2).
 - Keyboard: Tab and Enter on the breadcrumb link. No widgets, no traps.
 - Announcements: none; no live regions.
 - Reduced motion: no animation on this page.
@@ -80,14 +80,18 @@ Status: draft
 - UI-6 (AC-1): Given the breadcrumb, when a visitor tabs, then "Home" shows a visible 2 px `#fafafa` focus ring and Enter opens `/`. Test: Playwright, or Manual (user).
 - UI-7 (AC-7): Manual (user): Given the dev server, when the owner opens `/logs` at 1280 px and 360 px, then it matches `docs/ux/wireframes/US-31-logs-placeholder-page.html`.
 
+## Decisions (resolved from open questions)
+- OQ-1: Confirmed by the owner. At 360 px the title paddings are 60 px top and 32 px bottom and the `h1` is 30 px, as in the About phone frame.
+- OQ-2: Confirmed. The breadcrumb "Home" link is underlined.
+- OQ-3: Confirmed. The closed-menu phone frame is the primary phone view; the open-menu frame stays as reference.
+- OQ-4: Approved. NEW-5 Breadcrumb and NEW-6 Placeholder box are added to the component inventory.
+- OQ-5: Confirmed. The browser tab title is "Logs".
+
 ## Open questions
-- OQ-1: 360 px title paddings (60 px / 32 px) and `h1` 30 px are assumed, following the About phone frame in the wireframe; the Logs phone frame in the wireframe shows only the open menu. Owner to confirm.
-- OQ-2: Breadcrumb "Home" underlined to avoid colour-only distinction is assumed; the source wireframe shows no underline. Owner to confirm.
-- OQ-3: The wireframe shows the phone Logs frame with the menu open. This file adds a closed phone frame as the primary phone view and keeps the open-menu frame as the reference.
-- OQ-4: NEW-5 Breadcrumb and NEW-6 Placeholder box are proposals for the inventory. Owner to approve.
-- OQ-5: Tab title text "Logs" assumed; not stated in the story.
+None.
 
 ## Change log
 | Date | Change |
 |---|---|
 | 2027-01-02 | Initial draft |
+| 2027-01-02 | Owner answers applied: OQ-1 to OQ-5 confirmed or approved and moved to Decisions; no open questions remain. Wireframe unchanged. |
