@@ -16,8 +16,8 @@ const LinkedinGlyph = () => (
 export function SocialLinks({ variant }: { variant: 'hero' | 'footer' }) {
   const cls =
     variant === 'hero'
-      ? 'mr-5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-accent'
-      : 'mx-1 inline-flex h-9 w-9 items-center justify-center rounded-full bg-accent text-black hover:bg-accent/80';
+      ? 'mr-5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-accent hover:text-on-accent'
+      : 'mx-1 inline-flex h-9 w-9 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent-hover';
   return (
     <div className={variant === 'hero' ? 'mt-[25px]' : 'flex'}>
       <a href={SITE.linkedin} aria-label="LinkedIn" className={cls}>

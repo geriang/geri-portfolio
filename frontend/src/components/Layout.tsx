@@ -8,6 +8,7 @@ import { ChatProvider } from '../context/ChatContext';
 import { ChatButton } from './ChatButton';
 import { NAV, SITE } from '../data/content';
 import { SocialLinks } from './SocialLinks';
+import { FooterYear } from './FooterYear';
 
 // The entire layout is wrapped with ChatProvider so that ChatButton and any page content share the same context
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -94,8 +95,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <SocialLinks variant="footer" />
             </div>
             <div className="border-t border-white/10 pt-[25px]">
-              <span>Copyright {new Date().getFullYear()}</span>{' '}
-              <strong className="px-1">Personal</strong> <span>All Rights Reserved</span>
+              Copyright <FooterYear /> <strong>{SITE.title}</strong>
             </div>
           </div>
         </footer>
@@ -109,7 +109,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             e.preventDefault();
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className={`fixed right-[15px] z-40 flex h-11 w-11 items-center justify-center rounded-full bg-accent text-black transition-all duration-500 ${
+          className={`fixed right-[15px] z-40 flex h-11 w-11 items-center justify-center rounded-full bg-accent text-on-accent transition-all duration-500 ${
             scrolled ? 'bottom-[15px] visible opacity-100' : '-bottom-[15px] invisible opacity-0'
           }`}
         >

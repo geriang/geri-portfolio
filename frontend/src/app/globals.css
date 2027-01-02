@@ -4,7 +4,10 @@
   --color-page: #000000;
   --color-surface: #1a1a1a;
   --color-fg: #fafafa;
-  --color-accent: #18d26e;
+  --color-accent: #ff5c5c;
+  --color-accent-hover: #ff7a7a;
+  --color-on-accent: #0a0a0a;
+  --color-focus: #fafafa;
   --color-hero: rgba(15, 15, 15, 0.975);
   --font-sans: "Roboto", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
   --font-heading: "Raleway", sans-serif;
@@ -13,6 +16,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 80px;
 }
 
 body {
@@ -40,7 +44,7 @@ body {
 
   a:focus-visible,
   button:focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
 
