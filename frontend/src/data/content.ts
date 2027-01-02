@@ -10,12 +10,16 @@ export const SITE = {
   linkedin: 'https://www.linkedin.com/in/example',
 };
 
-export const NAV = [
+export interface NavItem {
+  href: string;
+  label: string;
+  children?: NavItem[];
+}
+
+export const NAV: NavItem[] = [
   { href: '/', label: 'Home' },
-  { href: '/skill', label: 'Technical Skill' },
-  { href: '/framework', label: 'Framework' },
-  { href: '/resume', label: 'Resume' },
-  { href: '/portfolio', label: 'Portfolio' },
+  { href: '/about', label: 'About' },
+  { href: '/logs', label: 'Logs' },
 ];
 
 export type SkillIcon =
