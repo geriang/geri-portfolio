@@ -12,7 +12,12 @@ function renderLayout() {
 test('renders layout with header and footer', () => {
   renderLayout();
   expect(screen.getByRole('link', { name: 'Traverser' })).toHaveAttribute('href', '/');
-  expect(screen.getByRole('link', { name: 'Resume' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
+  expect(screen.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about');
+  expect(screen.getByRole('link', { name: 'Logs' })).toHaveAttribute('href', '/logs');
+  for (const old of ['Technical Skill', 'Framework', 'Resume', 'Portfolio']) {
+    expect(screen.queryByText(old)).toBeNull();
+  }
   expect(screen.getByText('Test content')).toBeInTheDocument();
 });
 

@@ -48,12 +48,12 @@ US-37: the header shows exactly Home, About and Logs and the phone menu shows th
 ## Tasks
 - [x] 1. In `content.ts` add `export interface NavItem { href: string; label: string; children?: NavItem[] }` and set `NAV: NavItem[]` to Home, About, Logs. Add `nav.test.ts`: labels and hrefs in order, none of Technical Skill, Framework, Resume, Portfolio, and a sample item with `children` compiles. Verify: `npx jest nav` and `npx tsc --noEmit` pass. (AC-1, AC-6, AC-7, UI-1, UI-6, UI-7)
 - [x] 2. Create `navCurrent.ts` with `isCurrent(pathname: string | null, href: string): boolean` (`/` exact; others exact or followed by `/`; null gives false) and `navCurrent.test.ts` (`/about` not current on `/about-x`; Logs current on `/logs/x`). Verify: the test passes. (AC-3, UI-3)
-- [ ] 3. In `Layout.tsx` nav region only: use `isCurrent`; set button `aria-label="Menu"`, `aria-controls="site-menu"`, `ref`; `id="site-menu"` on the list; Escape handler also focuses the button; close on pathname change; close on `matchMedia('(min-width: 1280px)')` change (guard for missing `matchMedia`); add the 3 px left bar on the phone current entry (hidden at `xl`); panel `max-w-[calc(100vw-2rem)]`; 44 px button target; `motion-reduce:transition-none`. Do not render `children`. Verify: `git diff` shows changes only in the nav region; `npm run build` compiles. (AC-2, AC-3, AC-4, AC-6, UI-2, UI-3, UI-4, UI-8)
-- [ ] 4. Update `Layout.test.tsx`: remove the "Resume" assertion, assert Home, About, Logs links and that the four old names are absent; mock `next/navigation` if needed. Verify: the suite passes. (AC-1, AC-7, UI-1, UI-7)
-- [ ] 5. Add `LayoutNav.test.tsx` (mock `usePathname`): button named "Menu" with `aria-expanded` false then true then false on clicks; list toggles; per path `/`, `/about`, `/logs` exactly one `aria-current="page"` on the right link; keyboard: Tab reaches button, Enter and Space toggle, Tab reaches each entry, Escape closes and focus is on the button; `aria-controls` equals list id; old four names absent in both states; jest-axe on the header in both states. Verify: the suite passes. (AC-2, AC-3, AC-4, AC-7, UI-2, UI-3, UI-4, UI-7)
-- [ ] 6. Search the repo for "Open menu" and "Close menu" (`src`, `tests`) and update any hit to the name "Menu". Verify: grep returns nothing. (AC-4)
-- [ ] 7. Write `tests/e2e/navigation.spec.ts`: at 1280 px three visible links with the hrefs and no visible menu button; at 360 px the links are hidden, the button opens and closes the list; `document.documentElement.scrollWidth <= clientWidth` on `/` at both widths; axe (vendored `axe-core` via `addScriptTag`) on `header` reports no violations closed and open. Verify: `npx playwright test tests/e2e/navigation.spec.ts` if a browser is available, otherwise `npx tsc --noEmit` on the file and record "not run". (AC-1, AC-2, AC-4, AC-5, UI-1, UI-2, UI-4, UI-5)
-- [ ] 8. Run `npm test`, `npm run lint`, `npm run build` in `frontend/`; confirm the build has no redirect, rewrite or server setting and the diff lists only the files above. Verify: all green. (AC-8)
+- [x] 3. In `Layout.tsx` nav region only: use `isCurrent`; set button `aria-label="Menu"`, `aria-controls="site-menu"`, `ref`; `id="site-menu"` on the list; Escape handler also focuses the button; close on pathname change; close on `matchMedia('(min-width: 1280px)')` change (guard for missing `matchMedia`); add the 3 px left bar on the phone current entry (hidden at `xl`); panel `max-w-[calc(100vw-2rem)]`; 44 px button target; `motion-reduce:transition-none`. Do not render `children`. Verify: `git diff` shows changes only in the nav region; `npm run build` compiles. (AC-2, AC-3, AC-4, AC-6, UI-2, UI-3, UI-4, UI-8)
+- [x] 4. Update `Layout.test.tsx`: remove the "Resume" assertion, assert Home, About, Logs links and that the four old names are absent; mock `next/navigation` if needed. Verify: the suite passes. (AC-1, AC-7, UI-1, UI-7)
+- [x] 5. Add `LayoutNav.test.tsx` (mock `usePathname`): button named "Menu" with `aria-expanded` false then true then false on clicks; list toggles; per path `/`, `/about`, `/logs` exactly one `aria-current="page"` on the right link; keyboard: Tab reaches button, Enter and Space toggle, Tab reaches each entry, Escape closes and focus is on the button; `aria-controls` equals list id; old four names absent in both states; jest-axe on the header in both states. Verify: the suite passes. (AC-2, AC-3, AC-4, AC-7, UI-2, UI-3, UI-4, UI-7)
+- [x] 6. Search the repo for "Open menu" and "Close menu" (`src`, `tests`) and update any hit to the name "Menu". Verify: grep returns nothing. (AC-4)
+- [x] 7. Write `tests/e2e/navigation.spec.ts`: at 1280 px three visible links with the hrefs and no visible menu button; at 360 px the links are hidden, the button opens and closes the list; `document.documentElement.scrollWidth <= clientWidth` on `/` at both widths; axe (vendored `axe-core` via `addScriptTag`) on `header` reports no violations closed and open. Verify: `npx playwright test tests/e2e/navigation.spec.ts` if a browser is available, otherwise `npx tsc --noEmit` on the file and record "not run". (AC-1, AC-2, AC-4, AC-5, UI-1, UI-2, UI-4, UI-5)
+- [x] 8. Run `npm test`, `npm run lint`, `npm run build` in `frontend/`; confirm the build has no redirect, rewrite or server setting and the diff lists only the files above. Verify: all green. (AC-8)
 - [ ] 9. Manual (user): with the dev server, open the header at 1280 px and the menu at 360 px and compare with `docs/ux/wireframes/US-37-navigation-and-phone-menu.html`; check the white focus ring on the button and entries with Tab. Verify: owner confirms. (AC-9, UI-8, UI-9)
 
 ## Test plan
@@ -79,3 +79,23 @@ agent/us-37-navigation-and-phone-menu
 ## Progress log
 - Task 1 done: nav.test.ts passes; tsc shows only pre-existing errors in ChatOverlay and UnavailableNotice tests. Commit: see git log (task 1).
 - Task 2 done: navCurrent.test.ts passes.
+- Task 3 done: nav-region-only edits in Layout.tsx; build compiles.
+- Task 4 done: Layout.test.tsx updated; suite passes.
+- Task 5 done: LayoutNav.test.tsx (7 cases incl. jest-axe) passes.
+- Task 6 done: grep for "Open menu" and "Close menu" in src and tests returns nothing.
+- Task 7 written: navigation.spec.ts type-checks; Playwright not run (no browser installed in this container).
+- Task 8 done: npm test 593 passed, 2 failed (the known ChatOverlay tests); lint clean; build succeeds, no redirect, rewrite or server setting added.
+- Task 9 pending: Manual (user).
+
+### Acceptance criteria evidence
+| Criterion | Status | Evidence |
+|---|---|---|
+| AC-1 | Met (Jest); Playwright not run | nav.test.ts, Layout.test.tsx pass |
+| AC-2 | Met (Jest); Playwright not run | LayoutNav.test.tsx toggle test |
+| AC-3 | Met | LayoutNav.test.tsx per-path test |
+| AC-4 | Met (Jest); Playwright axe not run | keyboard test, jest-axe closed and open |
+| AC-5 | Not tested | Playwright scrollWidth check written, no browser in container |
+| AC-6 | Met | nav.test.ts and tsc |
+| AC-7 | Met | nav.test.ts, Layout.test.tsx, LayoutNav.test.tsx |
+| AC-8 | Met | npm run build succeeds; diff adds no redirect, rewrite or server setting |
+| AC-9 | Manual (user) | Compare header at 1280 px and menu at 360 px with the wireframe |
