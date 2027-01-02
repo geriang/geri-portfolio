@@ -47,7 +47,7 @@ US-37: the header shows exactly Home, About and Logs and the phone menu shows th
 
 ## Tasks
 - [x] 1. In `content.ts` add `export interface NavItem { href: string; label: string; children?: NavItem[] }` and set `NAV: NavItem[]` to Home, About, Logs. Add `nav.test.ts`: labels and hrefs in order, none of Technical Skill, Framework, Resume, Portfolio, and a sample item with `children` compiles. Verify: `npx jest nav` and `npx tsc --noEmit` pass. (AC-1, AC-6, AC-7, UI-1, UI-6, UI-7)
-- [ ] 2. Create `navCurrent.ts` with `isCurrent(pathname: string | null, href: string): boolean` (`/` exact; others exact or followed by `/`; null gives false) and `navCurrent.test.ts` (`/about` not current on `/about-x`; Logs current on `/logs/x`). Verify: the test passes. (AC-3, UI-3)
+- [x] 2. Create `navCurrent.ts` with `isCurrent(pathname: string | null, href: string): boolean` (`/` exact; others exact or followed by `/`; null gives false) and `navCurrent.test.ts` (`/about` not current on `/about-x`; Logs current on `/logs/x`). Verify: the test passes. (AC-3, UI-3)
 - [ ] 3. In `Layout.tsx` nav region only: use `isCurrent`; set button `aria-label="Menu"`, `aria-controls="site-menu"`, `ref`; `id="site-menu"` on the list; Escape handler also focuses the button; close on pathname change; close on `matchMedia('(min-width: 1280px)')` change (guard for missing `matchMedia`); add the 3 px left bar on the phone current entry (hidden at `xl`); panel `max-w-[calc(100vw-2rem)]`; 44 px button target; `motion-reduce:transition-none`. Do not render `children`. Verify: `git diff` shows changes only in the nav region; `npm run build` compiles. (AC-2, AC-3, AC-4, AC-6, UI-2, UI-3, UI-4, UI-8)
 - [ ] 4. Update `Layout.test.tsx`: remove the "Resume" assertion, assert Home, About, Logs links and that the four old names are absent; mock `next/navigation` if needed. Verify: the suite passes. (AC-1, AC-7, UI-1, UI-7)
 - [ ] 5. Add `LayoutNav.test.tsx` (mock `usePathname`): button named "Menu" with `aria-expanded` false then true then false on clicks; list toggles; per path `/`, `/about`, `/logs` exactly one `aria-current="page"` on the right link; keyboard: Tab reaches button, Enter and Space toggle, Tab reaches each entry, Escape closes and focus is on the button; `aria-controls` equals list id; old four names absent in both states; jest-axe on the header in both states. Verify: the suite passes. (AC-2, AC-3, AC-4, AC-7, UI-2, UI-3, UI-4, UI-7)
@@ -78,3 +78,4 @@ agent/us-37-navigation-and-phone-menu
 
 ## Progress log
 - Task 1 done: nav.test.ts passes; tsc shows only pre-existing errors in ChatOverlay and UnavailableNotice tests. Commit: see git log (task 1).
+- Task 2 done: navCurrent.test.ts passes.
