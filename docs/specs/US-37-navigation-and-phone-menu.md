@@ -100,3 +100,4 @@ agent/us-37-navigation-and-phone-menu
 | AC-8 | Met | npm run build succeeds; diff adds no redirect, rewrite or server setting |
 | AC-9 | Manual (user) | Compare header at 1280 px and menu at 360 px with the wireframe |
 - Review fixes: R1 known deviation, kept: navigation.spec.ts loads axe-core via require.resolve exactly like keyboard-table.spec.ts and filters.spec.ts (axe-core resolves via hoisting, no dependency added). R3 fixed: environment wording made neutral in spec and design.
+- CI fix: navigation.spec.ts closed-state checks now use includeHidden and assert the links exist before asserting hidden; lint passes, Playwright not run here (no browser installed).

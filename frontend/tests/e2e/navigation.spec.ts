@@ -47,9 +47,11 @@ test.describe('navigation at 360 px', () => {
     const nav = page.getByRole('navigation', { name: 'Main' });
     const button = page.getByRole('button', { name: 'Menu' });
     await expect(button).toBeVisible();
-    await expect(nav.getByRole('link')).toHaveCount(3);
+    await expect(nav.getByRole('link', { includeHidden: true })).toHaveCount(3);
     for (const name of ['Home', 'About', 'Logs']) {
-      await expect(nav.getByRole('link', { name })).toBeHidden();
+      const link = nav.getByRole('link', { name, includeHidden: true });
+      await expect(link).toHaveCount(1);
+      await expect(link).toBeHidden();
     }
     await button.click();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
@@ -58,7 +60,9 @@ test.describe('navigation at 360 px', () => {
     }
     await button.click();
     await expect(button).toHaveAttribute('aria-expanded', 'false');
-    await expect(nav.getByRole('link', { name: 'About' })).toBeHidden();
+    const about = nav.getByRole('link', { name: 'About', includeHidden: true });
+    await expect(about).toHaveCount(1);
+    await expect(about).toBeHidden();
     await noHorizontalScroll(page);
   });
 
