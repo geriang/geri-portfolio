@@ -8,7 +8,7 @@ Status: draft
 - Components: CMP-10, CMP-12 (architecture). The existing `Typed` component is kept.
 - Flows: no new flow. The hero is the first block of the home page (SCR-1 in `docs/ux/flows.md` terms: visitor opens `/`).
 - Baseline: `docs/ux/design-system.md` (approved), `docs/ux/tokens.json`, `frontend/wireframes/site-wireframe.html` (final design, Home, desktop and phone frames, change 4), and the current hero in `frontend/src/app/page.tsx`.
-- Interview: none (not allowed in this run). The wireframe and the story criteria answer layout and copy. Assumptions are in Open questions.
+- Interview: none (not allowed in this run). The wireframe and the story criteria answer layout and copy. The owner answered every open question on 2027-01-02; see Decisions.
 
 ## Screens
 
@@ -18,10 +18,10 @@ Status: draft
 - Layout by region (top to bottom, centred block inside the 1140 px container, 16 px gutter; hero surface `#0f0f0f`, left-aligned text):
   1. **Name**: h1 "Traverser", heading font (Raleway), 700, 64 px at 768 px and up, 32 px below.
   2. **Pronunciation line**: one paragraph, 4 px above it, body font 400, 16 px, `color.textMuted` (`#a3a3a3`), both widths. Text: "/trəˈvəːsə/ · noun · one who travels across, over or through something". It wraps at 360 px onto two or three lines and is never truncated or scrolled.
-  3. **Typed line**: "Traversing " followed by the typed word, 5 px above, 26 px at 768 px and up, 20 px below. The typed word has a 2 px `color.primary` underline (as in the wireframe) and a caret "|" while typing. Space for one line is reserved so the block does not jump when the word is empty between words.
+  3. **Typed line**: "Traversing " followed by the typed word, 5 px above, 26 px at 768 px and up, 20 px below. The typed word has a 2 px `color.primary` underline (as in the wireframe) and a caret "|" while typing (existing `Typed` behaviour, kept as is; OQ-4 confirmed). Space for one line is reserved so the block does not jump when the word is empty between words.
   4. **Note**: "A personal outlet for thinking out loud about open-source AI." 20 px above, 18 px at 768 px and up, 15 px below.
   5. **Social links** (existing, unchanged): LinkedIn and GitHub round buttons, 40 px, 20 px gap, 25 px above; hover fill accent with `#0a0a0a` glyph (US-28).
-- Hero height: the wireframe gives `min-height` 380 px (desktop) and 320 px (phone) with vertical centring and 80 px top padding (40 px bottom on phone). Today the code uses a full-screen hero (`min-h-screen`). Assumption: keep the wireframe values so the strip and activity section are reachable sooner (OQ-1).
+- Hero height (OQ-1 confirmed): `min-height` 380 px (desktop) and 320 px (phone) with vertical centring and 80 px top padding (40 px bottom on phone), following the wireframe and replacing the current full-screen (`min-h-screen`) behaviour, so the Latest from Logs strip (US-32) and the activity section below the hero are reachable sooner.
 
 ## Content and microcopy
 | Where | Text | Source |
@@ -49,7 +49,7 @@ No new component is proposed. One plain text row (the pronunciation line) is mar
 | Error | n/a. The hero has no network or form. |
 | Success | Name, pronunciation line, "Traversing" + cycling word, note and links visible. |
 | Disabled | n/a. |
-| Reduced motion | See OQ-2. The animation is kept as is (AC-2); the screen reader reads a stable text (Accessibility). |
+| Reduced motion | OQ-2 confirmed: the `Typed` component stays unchanged in this story (AC-2 keeps the animation); a reduced-motion follow-up may be raised later by the owner. The screen reader reads a stable text (Accessibility). |
 
 ## Interactions
 | Event | Result |
@@ -70,10 +70,10 @@ No new component is proposed. One plain text row (the pronunciation line) is mar
 ## Accessibility
 - Heading: one h1 "Traverser" on the page; the pronunciation line, typed line and note are paragraphs, not headings.
 - Contrast (WCAG formula): `#a3a3a3` on `#0f0f0f` about 7.6:1 (AA for 16 px text); `#fafafa` on `#0f0f0f` about 17:1; the `#ff5c5c` underline on the hero surface is a non-text cue above 3:1.
-- The typing animation must not flood screen readers: the typed word is not an ARIA live region (no announcements). Assumption: the animated span may be `aria-hidden` only if the line also exposes a stable readable text, which would change `Typed`; this is left to OQ-2 rather than specified as a change.
+- The typing animation must not flood screen readers: the typed word is not an ARIA live region (no announcements). OQ-2 confirmed: `Typed` is left unchanged in this story, including its markup; the owner may raise a reduced-motion / screen-reader follow-up later.
 - Focus order: (header), hero LinkedIn link, hero GitHub link, then the rest of the page. The hero text is not focusable.
 - Labels: social buttons keep names LinkedIn and GitHub; glyphs are `aria-hidden`.
-- Language: the pronunciation line contains IPA; assumption: no `lang` change is needed (OQ-3).
+- Language: the pronunciation line contains IPA; OQ-3 confirmed: no `lang` attribute or extra markup is needed.
 - Keyboard: links work with Enter; nothing else in the hero is interactive.
 
 ## UI criteria
@@ -87,13 +87,17 @@ No new component is proposed. One plain text row (the pronunciation line) is mar
 - UI-8 (AC-7, NFR-18): Given `/`, when loaded, then the hero makes no network request of its own. Test: Playwright request log.
 - UI-9 (AC-9): Manual (user): Given the dev server, when the owner opens `/` at 1280 px and 360 px, then the hero looks as in `docs/ux/wireframes/US-29-home-hero-wording.html`; the pronunciation line and typed words are draft copy the owner may change.
 
+## Decisions (resolved from open questions)
+- OQ-1: Confirmed by the owner (2027-01-02). The hero follows the wireframe `min-height`s — 380 px desktop, 320 px phone — replacing the current `min-h-screen` behaviour. Reason kept: the Latest from Logs strip (US-32) sits below the hero.
+- OQ-2: Confirmed. The `Typed` component stays unchanged in this story; a reduced-motion follow-up may be raised later by the owner.
+- OQ-3: Confirmed. The pronunciation line needs no `lang` attribute or extra markup.
+- OQ-4: Confirmed. The caret "|" is existing `Typed` behaviour and is not redesigned here.
+
 ## Open questions
-- OQ-1: Hero height. Wireframe: `min-height` 380 px (desktop) and 320 px (phone). Code today: `min-h-screen`. Assumed: follow the wireframe. The Latest from Logs strip (US-32) sits below the hero, which is why the shorter hero is shown.
-- OQ-2: Reduced motion and screen readers. The existing `Typed` animates always and has no reduced-motion handling. Assumed: unchanged in this story (AC-2 keeps it). The owner may want a follow-up so that under `prefers-reduced-motion` the first word shows without animation.
-- OQ-3: Assumed the IPA text needs no `lang` or `<span>` markup.
-- OQ-4: Assumed the caret "|" is the existing `Typed` behaviour; its look is not redesigned here.
+None.
 
 ## Change log
 | Date | Change |
 |---|---|
 | 2027-01-02 | Initial draft |
+| 2027-01-02 | Owner answers applied: OQ-1 to OQ-4 confirmed and moved to Decisions; no open questions remain. Wireframe unchanged. |
