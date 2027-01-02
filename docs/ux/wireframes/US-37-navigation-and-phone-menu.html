@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>US-37 wireframe</title>
+<style>
+  :root { --page:#000; --surface:#1a1a1a; --fg:#fafafa; --muted:#a3a3a3; --accent:#ff5c5c; --accent-hover:#ff7a7a; --line:rgba(255,255,255,0.1); }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#222; color:var(--fg); font-family:Roboto, system-ui, Arial, sans-serif; line-height:1.5; }
+  .doc { max-width:1240px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font:700 28px Raleway, sans-serif; margin:0; } h2 { font:700 18px Raleway, sans-serif; margin:0 0 4px; }
+  .lede,.meta { color:var(--muted); font-size:13px; } .note { color:#ffd479; font-size:12px; margin:8px 0 0; }
+  section.frame { margin:0 0 40px; }
+  .site { background:var(--page); border:1px dashed #555; position:relative; overflow:hidden; }
+  .desktop { max-width:1200px; } .phone { max-width:360px; }
+  .wrap { max-width:1140px; margin:0 auto; padding:0 16px; }
+  .hdr { padding:15px 0; border-bottom:1px solid var(--line); } .hdr .wrap { display:flex; justify-content:space-between; align-items:center; }
+  .brand { font:700 30px Raleway, sans-serif; } .phone .brand { font-size:24px; }
+  .nav { display:flex; gap:28px; font:400 15px Poppins, sans-serif; }
+  .nav span { position:relative; padding-bottom:6px; }
+  .nav .on { color:var(--accent); } .nav .on::after { content:""; position:absolute; left:0; bottom:0; width:25px; height:2px; background:var(--accent); }
+  .nav .hov { color:var(--accent); } .nav .hov::after { content:""; position:absolute; left:0; bottom:0; width:25px; height:2px; background:var(--accent); opacity:.6; }
+  .btn { width:44px; height:44px; display:grid; place-items:center; font-size:26px; border-radius:6px; }
+  .focus { outline:2px solid #fafafa; outline-offset:2px; }
+  .panel { background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:8px 0; margin:0 16px 8px auto; width:256px; max-width:calc(100% - 32px); font:500 17px Poppins, sans-serif; }
+  .panel div { height:44px; padding:0 20px; display:flex; align-items:center; border-left:3px solid transparent; }
+  .panel .on { color:var(--accent); border-left-color:var(--accent); }
+  .panel .hov { color:var(--accent); }
+  .body { min-height:120px; margin:16px; padding:32px 16px; border:1px dashed #666; color:var(--muted); font-size:13px; text-align:center; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>US-37 Navigation and phone menu: wireframe (placeholder content)</h1>
+  <p class="lede">Brand, footer and accent colours come from US-28. Grey boxes stand for page content.</p>
+
+  <section class="frame">
+    <h2>1. SCR-N1 Header at 1280 px, on Home</h2>
+    <p class="meta">Exactly three entries. Current page: accent text and a 25 px underline. No menu button, no sub menu.</p>
+    <div class="site desktop">
+      <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span class="on">Home</span><span>About</span><span>Logs</span></div></div></div>
+      <div class="body">[Page content]</div>
+    </div>
+  </section>
+
+  <section class="frame">
+    <h2>2. SCR-N1 on About and Logs, and a hover state</h2>
+    <div class="site desktop">
+      <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span>Home</span><span class="on">About</span><span>Logs</span></div></div></div>
+    </div>
+    <div class="site desktop" style="margin-top:12px">
+      <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><div class="nav"><span>Home</span><span class="hov">About</span><span class="on">Logs</span></div></div></div>
+    </div>
+    <p class="note">Second frame: Logs is current; About shows the hover state (accent text, underline growing in).</p>
+  </section>
+
+  <section class="frame">
+    <h2>3. SCR-N2 Phone menu at 360 px: closed, open, keyboard focus</h2>
+    <p class="meta">Closed: only the menu button shows. Open: the x icon and the panel with three entries; the current page has accent text and a left bar.</p>
+    <div class="row">
+      <div class="site phone">
+        <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><span class="btn">&#9776;</span></div></div>
+        <div class="body">[Closed]</div>
+      </div>
+      <div class="site phone">
+        <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><span class="btn">&#10005;</span></div></div>
+        <div class="panel"><div class="on">Home</div><div>About</div><div>Logs</div></div>
+        <div class="body">[Open on Home]</div>
+      </div>
+      <div class="site phone">
+        <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><span class="btn">&#10005;</span></div></div>
+        <div class="panel"><div>Home</div><div>About</div><div class="on">Logs</div></div>
+        <div class="body">[Open on Logs]</div>
+      </div>
+      <div class="site phone">
+        <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><span class="btn focus">&#9776;</span></div></div>
+        <div class="body">[Focus on the button: white 2 px ring, 2 px offset]</div>
+      </div>
+      <div class="site phone">
+        <div class="hdr"><div class="wrap"><span class="brand">Traverser</span><span class="btn">&#10005;</span></div></div>
+        <div class="panel"><div class="on">Home</div><div class="hov">About (hover)</div><div class="focus">Logs (focus)</div></div>
+        <div class="body">[Hover and focus on entries]</div>
+      </div>
+    </div>
+    <p class="note">Escape closes the panel and returns focus to the button. Choosing an entry closes the panel and opens the page.</p>
+  </section>
+
+  <section class="frame">
+    <h2>4. Removed entries</h2>
+    <div class="site" style="padding:16px;font-size:14px;color:var(--muted)">Technical Skill, Framework, Resume and Portfolio no longer appear in the header or the menu.</div>
+  </section>
+</div>
+</body>
+</html>
