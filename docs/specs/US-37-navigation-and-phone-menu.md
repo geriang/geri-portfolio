@@ -57,7 +57,7 @@ US-37: the header shows exactly Home, About and Logs and the phone menu shows th
 - [ ] 9. Manual (user): with the dev server, open the header at 1280 px and the menu at 360 px and compare with `docs/ux/wireframes/US-37-navigation-and-phone-menu.html`; check the white focus ring on the button and entries with Tab. Verify: owner confirms. (AC-9, UI-8, UI-9)
 
 ## Test plan
-Jest for data and helper; Testing Library for header, menu, keyboard, per-path current entry, with `usePathname` mocked; jest-axe on the header; Playwright for widths, scrollWidth and axe (written, may not run in the container); build for the static export; manual visual check.
+Jest for data and helper; Testing Library for header, menu, keyboard, per-path current entry, with `usePathname` mocked; jest-axe on the header; Playwright for widths, scrollWidth and axe (written, may not run in every environment); build for the static export; manual visual check.
 
 ## Assumptions
 - Menu breakpoint stays 1280 px (`xl`); no `md` change.
@@ -83,7 +83,7 @@ agent/us-37-navigation-and-phone-menu
 - Task 4 done: Layout.test.tsx updated; suite passes.
 - Task 5 done: LayoutNav.test.tsx (7 cases incl. jest-axe) passes.
 - Task 6 done: grep for "Open menu" and "Close menu" in src and tests returns nothing.
-- Task 7 written: navigation.spec.ts type-checks; Playwright not run (no browser installed in this container).
+- Task 7 written: navigation.spec.ts type-checks; Playwright not run (browser binaries may not be installed).
 - Task 8 done: npm test 593 passed, 2 failed (the known ChatOverlay tests); lint clean; build succeeds, no redirect, rewrite or server setting added.
 - Task 9 pending: Manual (user).
 
@@ -94,8 +94,9 @@ agent/us-37-navigation-and-phone-menu
 | AC-2 | Met (Jest); Playwright not run | LayoutNav.test.tsx toggle test |
 | AC-3 | Met | LayoutNav.test.tsx per-path test |
 | AC-4 | Met (Jest); Playwright axe not run | keyboard test, jest-axe closed and open |
-| AC-5 | Not tested | Playwright scrollWidth check written, no browser in container |
+| AC-5 | Not tested | Playwright scrollWidth check written, browser binaries may not be installed |
 | AC-6 | Met | nav.test.ts and tsc |
 | AC-7 | Met | nav.test.ts, Layout.test.tsx, LayoutNav.test.tsx |
 | AC-8 | Met | npm run build succeeds; diff adds no redirect, rewrite or server setting |
 | AC-9 | Manual (user) | Compare header at 1280 px and menu at 360 px with the wireframe |
+- Review fixes: R1 known deviation, kept: navigation.spec.ts loads axe-core via require.resolve exactly like keyboard-table.spec.ts and filters.spec.ts (axe-core resolves via hoisting, no dependency added). R3 fixed: environment wording made neutral in spec and design.
