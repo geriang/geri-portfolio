@@ -91,7 +91,7 @@ agent/us-28-site-shell-brand-accent-footer
 - Task 7: done; Layout.test.tsx passes.
 - Task 8: done; siteShellScan.test.ts passes and fails when the old accent literal is restored.
 - Task 9: done; contrast.test.ts passes: #0a0a0a on #ff5c5c = 6.54:1; #ff5c5c on #000000 = 6.94:1.
-- Task 10: spec written and listed by Playwright; Not run: browser binaries are not installed in this container.
+- Task 10: spec written and listed by Playwright; Not run: browser binaries are not installed.
 - Task 11: lint clean, build succeeds; npm test 579 passed, 2 failed (ChatOverlay snapshot and ProjectCard, which also fail on the clean base before any change).
 - Task 12: Manual (user), pending.
 
