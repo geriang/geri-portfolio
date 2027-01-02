@@ -3,8 +3,8 @@ import "./globals.css";
 import React from 'react';
 
 export const metadata: Metadata = {
-  title: "Tech Portfolio",
-  description: "A personal tech portfolio.",
+  title: "Traverser",
+  description: "A personal outlet for thinking out loud about open-source AI.",
 };
 
 const FONTS_URL =

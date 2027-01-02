@@ -1,7 +1,7 @@
 // Generated sample content (fictional person) used to replicate the gach.work layout.
 
 export const SITE = {
-  title: 'Tech Portfolio',
+  title: 'Traverser',
   name: 'Alex Morgan',
   roleLead: 'Data & Product',
   roles: ['Explorer', 'Designer', 'Maker', 'Mentor'],
